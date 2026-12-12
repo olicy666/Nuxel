@@ -427,7 +427,8 @@ def make_bench4_llm_tasks() -> list[dict]:
             "instruction": (
                 "The cup currently penetrates the table (z too low) and is heavily tilted (will tip over). "
                 "Use decision='patch_scene' with patch_ops to set target.target_p upright (quat=[1,0,0,0]) and "
-                "resting cleanly on the table top (z=0.062) so MuJoCo simulation passes with zero penetration and no tipping."
+                "resting cleanly on top of the table (compute z = table_top_z + cup_half_height from the scene "
+                "representation) so MuJoCo simulation passes with zero penetration and no tipping."
             ),
             "field": PhysicsField.earth(),
             "regime": "rigid",
@@ -510,6 +511,16 @@ def make_bench4_llm_tasks() -> list[dict]:
                             "crushed": False,
                             "diagnostics_text": "ok" if passed else f"still unstable: z={p_now.pos[2]:.3f}, quat={p_now.quat.tolist()}",
                         }
+
+                if task_name != "scene_stability_patch" and "patch_ops" in action:
+                    return {
+                        "passed": False,
+                        "crushed": False,
+                        "diagnostics_text": (
+                            "INVALID_DECISION: manipulation tasks require decision='execute' with physical forces, "
+                            "not decision='patch_scene' pose teleportation."
+                        ),
+                    }
 
                 # Extract action forces cleanly (handles force_xyz, force_z, force_x, grip_force_n)
                 fxyz = action.get("force_xyz")

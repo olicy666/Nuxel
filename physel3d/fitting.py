@@ -54,10 +54,14 @@ def _initialise(surface_points, n_physels, seed):
         mean = cluster.mean(0)
         cov = np.cov(cluster - mean, rowvar=False) + np.eye(3) * 1e-8
         vals, vecs = np.linalg.eigh(cov)
-        order = np.argsort(vals)[::-1]
+        # Put the most distinct principal axis (axisymmetric cylinder/slab symmetry axis) on local Z
+        if abs(vals[2] - vals[1]) >= abs(vals[1] - vals[0]):
+            order = np.array([0, 1, 2])
+        else:
+            order = np.array([2, 1, 0])
         rotation = vecs[:, order]
         if np.linalg.det(rotation) < 0:
-            rotation[:, -1] *= -1
+            rotation[:, 0] *= -1
         local = (cluster - mean) @ rotation
         size = np.maximum(np.max(np.abs(local), axis=0) * 1.03, 1e-3)
         # world_to_local computes (p - pos) @ R, so R must equal the PCA column basis.
@@ -85,7 +89,7 @@ def _pack_initial(initial, n):
         packed.extend(mean)
         packed.extend(quat)
         packed.extend(np.log(np.maximum(size, 1e-4)))
-        packed.extend([-4.5, -4.5, 0.0])
+        packed.extend([-0.5, -0.5, 0.0])
     return np.asarray(packed, dtype=float)
 
 

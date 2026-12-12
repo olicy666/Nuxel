@@ -305,8 +305,14 @@ class SafeActiveProber:
 
     def select_safe_probe(self, world, body_id, pid=None, k_safe=2.0, candidate_forces=None):
         p = world.get_physel(body_id, pid or world.get_body(body_id).physels[0].pid)
-        forces = candidate_forces or [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
         limit = max(0.5, p.belief.yield_force_n.lower_bound(k_safe))
+        if candidate_forces is None:
+            forces = sorted({
+                0.5, 1.0, 2.0, 4.0, 8.0, 15.0,
+                round(0.50 * limit, 2), round(0.80 * limit, 2), round(0.96 * limit, 2),
+            })
+        else:
+            forces = candidate_forces
         calibrator = HierarchicalBayesianCalibrator()
         candidates = []
         rejected = 0

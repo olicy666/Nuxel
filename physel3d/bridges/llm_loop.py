@@ -167,8 +167,31 @@ class PhysicsCompilerLoop:
         allow_probe = self.max_rounds > 1
         sys_prompt = build_physir_system_prompt(allow_probe=allow_probe)
         for round_index in range(self.max_rounds):
-            representation = (representation_fn(current_world) if representation_fn else
-                              current_world.to_physir("yaml", include_diagnostics=True))
+            if representation_fn is None:
+                current_world.compute_diagnostics()
+                if self.use_cbf_guard and current_world.diagnostics.get("high_uncertainty_vars"):
+                    recs = []
+                    for b_obj in current_world.bodies:
+                        if b_obj.regime == "fixed" or not b_obj.physels:
+                            continue
+                        if self.prober.needs_probing(current_world, b_obj.id, uncertainty_thresh=0.25):
+                            try:
+                                sel = self.prober.select_safe_probe(current_world, b_obj.id)
+                                p0 = b_obj.physels[0]
+                                recs.append({
+                                    "body_id": b_obj.id,
+                                    "pid": p0.pid,
+                                    **sel["probe_action"],
+                                    "cbf_safe_limit_n": round(float(p0.belief.yield_force_n.lower_bound(2.0)), 3),
+                                    "expected_info_gain_nats": round(float(sel["expected_info_gain_nats"]), 3),
+                                })
+                            except RuntimeError:
+                                pass
+                    if recs:
+                        current_world.diagnostics["cbf_safe_probe_recommendation"] = recs[0]
+                representation = current_world.to_physir("yaml", include_diagnostics=True)
+            else:
+                representation = representation_fn(current_world)
             prompt = build_physir_user_prompt(task_instruction, representation, feedback_history)
             try:
                 raw_text = self.backend.complete(sys_prompt, prompt, image_paths)
