@@ -7,6 +7,8 @@ import json
 import re
 from abc import ABC, abstractmethod
 
+import numpy as np
+
 from ..dynamics import HierarchicalBayesianCalibrator, SafeActiveProber, step_world
 from ..world import PhyselWorld
 
@@ -108,20 +110,38 @@ class ScriptedTestBackend(LLMBackend):
         return self.responses.pop(0)
 
 
-def build_physir_system_prompt() -> str:
+def build_physir_system_prompt(allow_probe: bool = True) -> str:
+    probe_clause = (
+        "Allowed decisions:\n"
+        '1. "probe" (use when physical properties have high uncertainty before acting): '
+        '{"reasoning":"...","decision":"probe","probe_action":{"body_id":"target","pid":"target_p",'
+        '"probe_type":"micro_lift"|"micro_push"|"micro_squeeze","force_n":<float>}}\n'
+        '2. "execute" (apply manipulation force/grip): '
+        '{"reasoning":"...","decision":"execute","execute_action":{"body_id":"target",'
+        '"force_xyz":[fx,fy,fz],"grip_force_n":<float>,"duration_s":0.4}}\n'
+        '3. "patch_scene" (repair pose/stability): '
+        '{"reasoning":"...","decision":"patch_scene","patch_ops":[{"op":"set_pose","body_id":"target",'
+        '"pid":"target_p","pos":[x,y,z],"quat":[w,x,y,z]}]}\n'
+        if allow_probe
+        else
+        "Single-shot open-loop mode (do NOT choose probe; respond directly with execute or patch_scene):\n"
+        '1. "execute": {"reasoning":"...","decision":"execute","execute_action":{"body_id":"target",'
+        '"force_xyz":[fx,fy,fz],"grip_force_n":<float>,"duration_s":0.4}}\n'
+        '2. "patch_scene": {"reasoning":"...","decision":"patch_scene","patch_ops":[{"op":"set_pose",'
+        '"body_id":"target","pid":"target_p","pos":[x,y,z],"quat":[w,x,y,z]}]}\n'
+    )
     return (
-        "You are a PhysIR physics compiler. Respond with one strict JSON object only. "
-        "Include reasoning and decision. decision must be probe, execute, or patch_scene. "
-        "For probe include probe_action, for execute include execute_action, and for "
-        "patch_scene include patch_ops. Never use markdown outside the JSON object."
+        "You are a robotic physics reasoning controller. Respond with one strict JSON object only. "
+        "Include reasoning and decision. Never use markdown outside the JSON object.\n"
+        + probe_clause
     )
 
 
 def build_physir_user_prompt(task_instruction: str, representation_text: str,
                              feedback_history: list[str]) -> str:
     feedback = "\n".join(feedback_history) if feedback_history else "(none)"
-    return (f"Task instruction:\n{task_instruction}\n\nPhysIR representation:\n{representation_text}\n\n"
-            f"Verifier and compiler feedback:\n{feedback}\n\nReturn the required JSON decision.")
+    return (f"Task instruction:\n{task_instruction}\n\nScene representation:\n{representation_text}\n\n"
+            f"Verifier and compiler feedback:\n{feedback}\n\nReturn the required strict JSON object.")
 
 
 class PhysicsCompilerLoop:
@@ -143,12 +163,16 @@ class PhysicsCompilerLoop:
         feedback_history, history = [], []
         probes_used = compiler_repairs = parse_errors = 0
         crushed = False
+        first_try_crushed = False
+        allow_probe = self.max_rounds > 1
+        sys_prompt = build_physir_system_prompt(allow_probe=allow_probe)
         for round_index in range(self.max_rounds):
             representation = (representation_fn(current_world) if representation_fn else
                               current_world.to_physir("yaml", include_diagnostics=True))
             prompt = build_physir_user_prompt(task_instruction, representation, feedback_history)
             try:
-                decision = parse_llm_json(self.backend.complete(build_physir_system_prompt(), prompt, image_paths))
+                raw_text = self.backend.complete(sys_prompt, prompt, image_paths)
+                decision = parse_llm_json(raw_text)
             except ValueError as exc:
                 parse_errors += 1
                 if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
@@ -159,38 +183,73 @@ class PhysicsCompilerLoop:
             kind = decision.get("decision")
             if kind == "probe":
                 action = dict(decision.get("probe_action") or {})
-                body_id = action.get("body_id")
-                body = current_world.get_body(body_id) if body_id else current_world.bodies[0]
-                pid = action.get("pid") or body.physels[0].pid
-                physel = current_world.get_physel(body.id, pid)
+                try:
+                    body_id = action.get("body_id")
+                    body = current_world.get_body(body_id) if body_id else current_world.bodies[-1]
+                    pid = action.get("pid") or body.physels[0].pid
+                    physel = current_world.get_physel(body.id, pid)
+                    force_n = float(action.get("force_n", 0.0))
+                    probe_type = str(action.get("probe_type", "micro_lift"))
+                    if probe_type not in {"micro_lift", "micro_push", "micro_squeeze"}:
+                        raise ValueError(f"unsupported probe_type {probe_type!r}")
+                    action["body_id"] = body.id
+                    action["pid"] = pid
+                    action["probe_type"] = probe_type
+                    action["force_n"] = force_n
+                except (ValueError, KeyError, TypeError) as exc:
+                    parse_errors += 1
+                    warning = f"invalid probe_action: {exc}"
+                    feedback_history.append(warning)
+                    history.append({"round": round_index + 1, "decision": "probe", "warning": warning})
+                    continue
                 limit = physel.belief.yield_force_n.lower_bound(2.0)
-                if self.use_cbf_guard and float(action.get("force_n", 0.0)) > limit:
-                    warning = f"probe rejected by safety guard: force exceeds {limit:.6g} N"
+                if self.use_cbf_guard and force_n > limit:
+                    warning = f"probe rejected by CBF safety guard: force {force_n:.3g} N exceeds 2-sigma safe limit {limit:.3g} N"
                     feedback_history.append(warning)
                     history.append({"round": round_index + 1, "decision": "probe", "warning": warning})
                     continue
                 if env_probe_fn is None:
                     raise RuntimeError("probe decision requires env_probe_fn")
                 observation = env_probe_fn(action)
-                calibration = self.calibrator.update(current_world, body.id, pid, action,
-                                                     observation.get("observation", observation)
-                                                     if isinstance(observation, dict) else observation)
+                obs_vec = observation.get("observation", observation) if isinstance(observation, dict) else observation
+                calibration = self.calibrator.update(current_world, body.id, pid, action, obs_vec)
                 probes_used += 1
                 current_world.compute_diagnostics()
+                b = physel.belief
+                feedback_history.append(
+                    f"Probe {probe_type} ({force_n:.2f}N) observed {np.round(obs_vec, 4).tolist()}; "
+                    f"calibrated belief -> mass_kg={b.mass_kg.to_list()}, friction={b.friction.to_list()}, "
+                    f"stiffness_npm={b.stiffness_npm.to_list()}, yield_force_n={b.yield_force_n.to_list()}"
+                )
                 history.append({"round": round_index + 1, "decision": "probe",
-                                "probe_action": action, "observation": observation,
+                                "probe_action": action, "observation": np.asarray(obs_vec).tolist(),
                                 "calibration": calibration})
                 continue
             if kind == "patch_scene":
                 patch_ops = decision.get("patch_ops") or []
-                current_world.apply_patch(patch_ops)
-                result = self.verifier.verify_rollout(current_world) if self.verifier else {"passed": True}
-                history.append({"round": round_index + 1, "decision": kind, "result": result})
+                try:
+                    current_world.apply_patch(patch_ops)
+                except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                    parse_errors += 1
+                    msg = f"invalid patch_ops: {exc}"
+                    history.append({"round": round_index + 1, "decision": kind, "error": msg})
+                    if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
+                        feedback_history.append(msg)
+                        compiler_repairs += 1
+                    continue
+                if eval_execute_fn:
+                    result = eval_execute_fn(current_world, {"patch_ops": patch_ops})
+                elif self.verifier:
+                    result = self.verifier.verify_rollout(current_world)
+                else:
+                    result = {"passed": True}
+                history.append({"round": round_index + 1, "decision": kind, "patch_ops": patch_ops, "result": result})
                 if result.get("passed", False):
                     return self._result(True, crushed, round_index + 1, probes_used,
-                                        compiler_repairs, parse_errors, current_world, history)
-                if self.use_compiler_feedback:
+                                        compiler_repairs, parse_errors, current_world, history, first_try_crushed)
+                if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
                     feedback_history.append(result.get("diagnostics_text", str(result)))
+                    compiler_repairs += 1
                 continue
             if kind == "execute":
                 action = decision.get("execute_action") or {}
@@ -202,12 +261,15 @@ class PhysicsCompilerLoop:
                     current_world, telemetry = step_world(current_world, actions=action.get("actions"))
                     result = {"passed": not telemetry["crush_events"], "crushed": bool(telemetry["crush_events"]),
                               "diagnostics_text": str(telemetry), **telemetry}
-                crushed = bool(result.get("crushed", result.get("crush_events")))
+                step_crushed = bool(result.get("crushed", result.get("crush_events")))
+                if round_index == 0 and step_crushed:
+                    first_try_crushed = True
+                crushed = step_crushed
                 history.append({"round": round_index + 1, "decision": kind, "execute_action": action,
                                 "result": result})
                 if result.get("passed", False):
                     return self._result(True, crushed, round_index + 1, probes_used,
-                                        compiler_repairs, parse_errors, current_world, history)
+                                        compiler_repairs, parse_errors, current_world, history, first_try_crushed)
                 if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
                     feedback_history.append(result.get("diagnostics_text", str(result)))
                     compiler_repairs += 1
@@ -216,11 +278,13 @@ class PhysicsCompilerLoop:
             parse_errors += 1
             feedback_history.append(error)
         return self._result(False, crushed, min(self.max_rounds, len(history)), probes_used,
-                            compiler_repairs, parse_errors, current_world, history)
+                            compiler_repairs, parse_errors, current_world, history, first_try_crushed)
 
     @staticmethod
     def _result(success, crushed, rounds_used, probes_used, compiler_repairs,
-                parse_errors, final_world, history):
-        return {"success": bool(success), "crushed": bool(crushed), "rounds_used": int(rounds_used),
+                parse_errors, final_world, history, first_try_crushed=False):
+        return {"success": bool(success), "crushed": bool(crushed),
+                "first_try_crushed": bool(first_try_crushed),
+                "rounds_used": int(rounds_used),
                 "probes_used": int(probes_used), "compiler_repairs": int(compiler_repairs),
                 "parse_errors": int(parse_errors), "final_world": final_world, "history": history}

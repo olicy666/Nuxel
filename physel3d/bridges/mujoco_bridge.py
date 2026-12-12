@@ -155,11 +155,19 @@ def compile_to_mujoco_xml(
             eff_mass = max(physel.belief.mass_kg.mean, 0.05)
             timeconst = float(np.clip(1.0 / np.sqrt(stiffness / eff_mass), 2.5 * timestep, 0.05))
             solref = f"{timeconst:.6g} {damping:.6g}"
-            ET.SubElement(node, "geom", name=f"{body.id}_{physel.pid}", type=kind,
-                          pos=_fmt(geom_pos), quat=_fmt(geom_quat), size=_fmt(size),
-                          rgba=_regime_rgba(body.regime),
-                          friction=f"{physel.belief.friction.mean:.9g} 0.005 0.0001",
-                          solref=solref)
+            geom_attrs = {
+                "name": f"{body.id}_{physel.pid}",
+                "type": kind,
+                "pos": _fmt(geom_pos),
+                "quat": _fmt(geom_quat),
+                "size": _fmt(size),
+                "rgba": _regime_rgba(body.regime),
+                "friction": f"{physel.belief.friction.mean:.9g} 0.005 0.0001",
+                "solref": solref,
+            }
+            if dynamic:
+                geom_attrs["priority"] = "1"
+            ET.SubElement(node, "geom", **geom_attrs)
     return ET.tostring(root, encoding="unicode")
 
 

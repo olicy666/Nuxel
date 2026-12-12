@@ -426,7 +426,10 @@ class TwoDSceneSummaryRep:
         return cls(image_path, [body.id for body in world.bodies])
 
     def to_llm_text(self):
-        return json.dumps({"image_path": self.image_path, "objects": self.object_names}, separators=(",", ":"))
+        return json.dumps(
+            {"type": "2d_rgb_observation", "image_attached": bool(self.image_path), "objects": self.object_names},
+            separators=(",", ":"),
+        )
 
     def byte_size(self):
         return len(self.to_llm_text().encode())

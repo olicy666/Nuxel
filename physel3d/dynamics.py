@@ -124,7 +124,7 @@ class HierarchicalBayesianCalibrator:
         """Per-channel physical observation std (respecting physical units of each probe)."""
         defaults = {
             "micro_lift": (np.array([0.04, 0.06]), np.array([0.05, 0.08])),        # [force N, accel m/s^2]
-            "micro_squeeze": (np.array([1.5e-4]), np.array([2.0e-4])),             # [radial indentation m]
+            "micro_squeeze": (np.array([6.0e-5]), np.array([6.0e-5])),             # [radial indentation m, 0.085mm tactile]
             "micro_push": (np.array([0.06, 0.04]), np.array([0.10, 0.08])),        # [accel m/s^2, drag N]
         }
         if probe_type not in defaults:
@@ -192,7 +192,8 @@ class HierarchicalBayesianCalibrator:
         return y, J
 
     def update(self, world, body_id, pid, probe_action, observation,
-               sensor_std=None, local_contact_std=None, n_gn_iters: int = 5):
+               sensor_std=None, local_contact_std=None, n_gn_iters: int = 5,
+               enable_outlier_damping: bool = True):
         p = world.get_physel(body_id, pid)
         b = p.belief
         typ = probe_action.get("probe_type")
@@ -217,7 +218,7 @@ class HierarchicalBayesianCalibrator:
         res0 = obs - pred0
         pred_cov0 = Q_base + J0 @ np.diag(log_var0) @ J0.T
         mahal = float(np.sqrt(max(0.0, res0 @ np.linalg.pinv(pred_cov0) @ res0)))
-        damped = mahal > 3.0
+        damped = bool(enable_outlier_damping and mahal > 3.0)
         # Heavy-tailed Student-t / Huber inflation protects global belief from single anomalous contact patches
         inflation = (mahal / 3.0) ** 4 if damped else 1.0
         Q_eff = Q_base * inflation
