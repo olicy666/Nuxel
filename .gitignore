@@ -6,6 +6,7 @@ __pycache__/
 dist/
 build/
 results/
+results_final/
 outputs/
 *.blend
 *.blend1
