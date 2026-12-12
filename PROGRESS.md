@@ -1,0 +1,19 @@
+# Physel-3D Implementation & Verification Progress
+
+**Orchestrator**: Antigravity (Review, Server Sync, GPU Experiments, Commits)  
+**Implementer**: OpenAI Codex CLI (`gpt-6.3-astra`)  
+**Remote GPU Host**: `hznu-server` (`/media/hznu-303/sde/xfy/physel3d`, RTX 4090)
+
+## Task Queue Status
+
+| ID | Task | Status | Commit | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| T0 | Repo scaffold, design spec & server venv (`torch`+`mujoco`+`bpy`) | in_progress | — | Local repo initialized; server venv installing |
+| T1 | Core Physel-3D math kernel & lossless `PhysIR` (`field`, `primitives`, `interactions`, `world`) | queued | — | — |
+| T2 | Differentiable perception fitting, forward dynamics, Bayesian online calibration & CBF active probing | queued | — | — |
+| T3 | 3-way bridges (`mujoco_bridge`, `blender_bridge`, `skin_bridge`, `llm_loop`) | queued | — | — |
+| T4 | Baseline 3D representations & 4-benchmark comparative experiment suite | queued | — | — |
+| T5 | Full RTX 4090 + MuJoCo + Blender + Real Frozen LLM experiments & final acceptance | queued | — | — |
+
+## Needs Your Eyes
+- (Populated during task reviews with Codex design decisions and non-blocking observations.)

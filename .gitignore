@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+dist/
+build/
+results/
+outputs/
+*.blend
+*.blend1
+.DS_Store
