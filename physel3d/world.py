@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field as dc_field
+
+import numpy as np
+import yaml
+from scipy.optimize import minimize
+
+from .field import PhysicsField
+from .interactions import ContactEdge, interaction_from_dict
+from .primitives import GaussianParam, PhyselBody, quat_normalize
+
+
+@dataclass
+class PhyselWorld:
+    physir_version: str = "0.1"
+    frame: str = "world_z_up"
+    field: PhysicsField = dc_field(default_factory=PhysicsField)
+    bodies: list[PhyselBody] = dc_field(default_factory=list)
+    interactions: list = dc_field(default_factory=list)
+    diagnostics: dict = dc_field(default_factory=dict)
+
+    def get_body(self, body_id):
+        for body in self.bodies:
+            if body.id == body_id:
+                return body
+        raise ValueError(f"unknown body {body_id}")
+
+    def get_physel(self, body_id, pid):
+        for physel in self.get_body(body_id).physels:
+            if physel.pid == pid:
+                return physel
+        raise ValueError(f"unknown physel {body_id}.{pid}")
+
+    def primitive_count(self):
+        return sum(len(body.physels) for body in self.bodies)
+
+    def _dict(self, include_diagnostics=True):
+        data = {
+            "physir_version": self.physir_version,
+            "frame": self.frame,
+            "field": self.field.to_dict(),
+            "bodies": [body.to_dict() for body in self.bodies],
+            "interactions": [interaction.to_dict() for interaction in self.interactions],
+        }
+        if include_diagnostics:
+            data["diagnostics"] = self.diagnostics
+        return data
+
+    def byte_size(self):
+        return len(self.to_physir("json").encode())
+
+    def token_estimate(self):
+        text = self.to_physir("json")
+        return {
+            "estimated_tokens": max(1, round(len(text) / 4)),
+            "chars_per_token_estimate": max(1, len(text) / 4),
+            "word_count": len(re.findall(r"\b\w+\b", text)),
+            "token_count": len(re.findall(r"\S+", text)),
+        }
+
+    @staticmethod
+    def _project_to_surface(physel, point):
+        distance, normal = physel.euclidean_sdf_and_normal(point)
+        return np.asarray(point, dtype=float) - float(distance) * np.asarray(normal)
+
+    @staticmethod
+    def _witness(physel_a, physel_b, starts):
+        beta = 200.0
+
+        def objective(point):
+            da, _ = physel_a.euclidean_sdf_and_normal(point)
+            db, _ = physel_b.euclidean_sdf_and_normal(point)
+            return np.logaddexp(beta * da, beta * db) / beta
+
+        best = None
+        for start in starts:
+            result = minimize(objective, np.asarray(start, dtype=float), method="L-BFGS-B",
+                              options={"maxiter": 200, "ftol": 1e-14, "gtol": 1e-10})
+            if best is None or result.fun < best.fun:
+                best = result
+        return np.asarray(best.x, dtype=float)
+
+    def detect_contacts(self, prox_thresh=0.015, update_interactions=False):
+        contacts = []
+        for index, body_a in enumerate(self.bodies):
+            for body_b in self.bodies[index + 1:]:
+                if body_a.regime == body_b.regime == "fixed":
+                    continue
+                if body_a.container_id == body_b.id or body_b.container_id == body_a.id:
+                    continue
+                for physel_a in body_a.physels:
+                    for physel_b in body_b.physels:
+                        center_a, radius_a = physel_a.pos, physel_a.bounding_radius()
+                        center_b, radius_b = physel_b.pos, physel_b.bounding_radius()
+                        center_distance = np.linalg.norm(center_b - center_a)
+                        if center_distance > radius_a + radius_b + prox_thresh:
+                            continue
+                        center_direction = (center_b - center_a) / max(center_distance, 1e-12)
+                        midpoint = (center_a + center_b) / 2.0
+                        starts = [
+                            self._project_to_surface(physel_a, center_b),
+                            self._project_to_surface(physel_b, center_a),
+                            self._project_to_surface(
+                                physel_a if radius_a <= radius_b else physel_b,
+                                physel_b.pos if radius_a <= radius_b else physel_a.pos,
+                            ),
+                            midpoint,
+                        ]
+                        witness = self._witness(physel_a, physel_b, starts)
+                        da, normal_a = physel_a.euclidean_sdf_and_normal(witness)
+                        db, normal_b = physel_b.euclidean_sdf_and_normal(witness)
+                        signed_gap = float(da + db)
+                        penetration = max(0.0, -signed_gap)
+                        gap = max(0.0, signed_gap)
+                        if gap > prox_thresh:
+                            continue
+                        raw_normal = np.asarray(normal_a) - np.asarray(normal_b)
+                        if np.linalg.norm(raw_normal) < 1e-12:
+                            raw_normal = center_direction
+                        normal = raw_normal / np.linalg.norm(raw_normal)
+                        if np.dot(normal, normal_a) < 0:
+                            normal = -normal
+                        relative_velocity = physel_b.lin_vel - physel_a.lin_vel
+                        tangential_speed = np.linalg.norm(relative_velocity - normal * np.dot(relative_velocity, normal))
+                        mode = "approaching" if gap > 0 else ("slip" if tangential_speed > 1e-5 else "stick")
+                        force = penetration * max(physel_a.belief.stiffness_npm.mean,
+                                                   physel_b.belief.stiffness_npm.mean)
+                        yield_force = min(physel_a.belief.yield_force_n.mean,
+                                           physel_b.belief.yield_force_n.mean)
+                        if force > yield_force:
+                            mode = "yielding"
+                        contacts.append(ContactEdge(
+                            f"c_{body_a.id}_{physel_a.pid}_{body_b.id}_{physel_b.pid}",
+                            (f"{body_a.id}.{physel_a.pid}", f"{body_b.id}.{physel_b.pid}"),
+                            mode, witness, normal, penetration, gap, force, 0.0,
+                            min(physel_a.belief.friction.mean, physel_b.belief.friction.mean),
+                        ))
+        if update_interactions:
+            self.interactions = [item for item in self.interactions if not isinstance(item, ContactEdge)] + contacts
+        return contacts
+
+    def compute_diagnostics(self, uncertainty_thresh=0.25, penetration_tol=1e-3):
+        high_uncertainty = []
+        violations = []
+        for body in self.bodies:
+            for physel in body.physels:
+                for name, values in physel.belief.to_dict().items():
+                    belief = GaussianParam.from_value(values)
+                    if belief.relative_uncertainty() > uncertainty_thresh:
+                        high_uncertainty.append(f"{body.id}.{physel.pid}.{name}")
+            for name, belief in (("fill_ratio", body.fill_ratio_belief), ("viscosity_pas", body.viscosity_pas)):
+                if belief is not None and belief.relative_uncertainty() > uncertainty_thresh:
+                    high_uncertainty.append(f"{body.id}.{name}")
+        for contact in self.detect_contacts():
+            if contact.penetration_m > penetration_tol:
+                violations.append({"eid": contact.eid, "penetration_m": contact.penetration_m})
+        self.diagnostics = {
+            "high_uncertainty_vars": high_uncertainty,
+            "penetration_violations": violations,
+            "safety_warnings": ["penetration detected"] if violations else [],
+        }
+        return self.diagnostics
+
+    def to_physir(self, fmt="yaml", include_diagnostics=True):
+        data = self._dict(include_diagnostics)
+        if fmt == "json":
+            return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        return yaml.safe_dump(data, sort_keys=False)
+
+    @classmethod
+    def from_physir(cls, text, fmt="auto"):
+        if fmt == "json" or (fmt == "auto" and text.lstrip().startswith("{")):
+            data = json.loads(text)
+        else:
+            data = yaml.safe_load(text)
+        return cls(
+            data.get("physir_version", "0.1"), data.get("frame", "world_z_up"),
+            PhysicsField.from_dict(data.get("field", {})),
+            [PhyselBody.from_dict(item) for item in data.get("bodies", [])],
+            [interaction_from_dict(item) for item in data.get("interactions", [])],
+            data.get("diagnostics", {}),
+        )
+
+    def apply_patch(self, patch_ops):
+        for operation in patch_ops:
+            kind = operation.get("op")
+            if kind == "set_field":
+                name = operation["field"]
+                if not hasattr(self.field, name):
+                    raise ValueError(f"unknown field {name}")
+                setattr(self.field, name, operation["value"])
+            elif kind in {"update_belief", "set_pose", "set_velocity"}:
+                physel = self.get_physel(operation["body_id"], operation["pid"])
+                if kind == "update_belief":
+                    for name, value in operation["belief"].items():
+                        if not hasattr(physel.belief, name):
+                            raise ValueError(f"unknown belief field {name}")
+                        setattr(physel.belief, name, GaussianParam.from_value(value))
+                elif kind == "set_pose":
+                    physel.pos = np.asarray(operation["pos"], dtype=float)
+                    physel.quat = quat_normalize(operation.get("quat", physel.quat))
+                else:
+                    physel.lin_vel = np.asarray(operation.get("lin", physel.lin_vel), dtype=float)
+                    physel.ang_vel = np.asarray(operation.get("ang", physel.ang_vel), dtype=float)
+            elif kind == "add_body":
+                self.bodies.append(PhyselBody.from_dict(operation["body"]))
+            elif kind == "remove_body":
+                self.get_body(operation["body_id"])
+                self.bodies = [body for body in self.bodies if body.id != operation["body_id"]]
+            elif kind == "add_interaction":
+                self.interactions.append(interaction_from_dict(operation["interaction"]))
+            else:
+                raise ValueError(f"unknown op {kind}")
+        return self.compute_diagnostics()

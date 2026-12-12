@@ -1,0 +1,103 @@
+from dataclasses import dataclass
+
+import numpy as np
+
+from .primitives import GaussianParam
+
+
+@dataclass
+class ContactEdge:
+    eid: str
+    pair: tuple[str, str]
+    mode: str
+    point: np.ndarray
+    normal: np.ndarray
+    penetration_m: float
+    gap_m: float
+    normal_force_n: float = 0.0
+    tangential_force_n: float = 0.0
+    friction_cone_mu: float = 0.5
+
+    def to_dict(self):
+        return {
+            "eid": self.eid, "kind": "contact", "pair": list(self.pair),
+            "mode": self.mode, "point": np.asarray(self.point).tolist(),
+            "normal": np.asarray(self.normal).tolist(), "penetration_m": self.penetration_m,
+            "gap_m": self.gap_m, "normal_force_n": self.normal_force_n,
+            "tangential_force_n": self.tangential_force_n,
+            "friction_cone_mu": self.friction_cone_mu,
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        force = data.get("force_n", {})
+        return cls(
+            data["eid"], tuple(data["pair"]), data["mode"], np.array(data["point"], float),
+            np.array(data["normal"], float), data.get("penetration_m", 0.0), data.get("gap_m", 0.0),
+            data.get("normal_force_n", force.get("normal", 0.0)),
+            data.get("tangential_force_n", force.get("tangential", 0.0)),
+            data.get("friction_cone_mu", 0.5),
+        )
+
+
+@dataclass
+class JointEdge:
+    eid: str
+    pair: tuple[str, str]
+    joint_type: str
+    axis: np.ndarray
+    anchor: np.ndarray
+    limits: tuple[float, float]
+    damping_belief: GaussianParam
+    static_friction_belief: GaussianParam
+
+    def to_dict(self):
+        return {
+            "eid": self.eid, "kind": "joint", "pair": list(self.pair),
+            "joint_type": self.joint_type, "axis": np.asarray(self.axis).tolist(),
+            "anchor": np.asarray(self.anchor).tolist(), "limits": list(self.limits),
+            "belief": {"damping": self.damping_belief.to_list(),
+                       "static_friction": self.static_friction_belief.to_list()},
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        belief = data.get("belief", {})
+        return cls(
+            data["eid"], tuple(data["pair"]), data["joint_type"], np.array(data["axis"], float),
+            np.array(data.get("anchor", [0, 0, 0]), float),
+            tuple(data.get("limits", data.get("limits_m", [0, 0]))),
+            GaussianParam.from_value(belief.get("damping", [0, 0])),
+            GaussianParam.from_value(belief.get("static_friction", [0, 0])),
+        )
+
+
+@dataclass
+class BondEdge:
+    eid: str
+    pair: tuple[str, str]
+    rest_rel_pos: np.ndarray
+    stiffness_npm: float
+    yield_strain: float
+    fractured: bool = False
+
+    def to_dict(self):
+        return {
+            "eid": self.eid, "kind": "bond", "pair": list(self.pair),
+            "rest_rel_pos": np.asarray(self.rest_rel_pos).tolist(),
+            "stiffness_npm": self.stiffness_npm, "yield_strain": self.yield_strain,
+            "fractured": self.fractured,
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data["eid"], tuple(data["pair"]), np.array(data["rest_rel_pos"], float),
+                   data["stiffness_npm"], data["yield_strain"], data.get("fractured", False))
+
+
+def interaction_from_dict(data):
+    classes = {"contact": ContactEdge, "joint": JointEdge, "bond": BondEdge}
+    try:
+        return classes[data.get("kind", "contact")].from_dict(data)
+    except KeyError as exc:
+        raise ValueError(f"unknown interaction kind {data.get('kind')}") from exc
