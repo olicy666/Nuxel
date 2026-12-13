@@ -877,6 +877,11 @@ def plot_v03_figures_and_summary(out_dir: Path, report: dict) -> None:
         for k, v in report["bench9b_hard_transfer"].items():
             lines.append(_fmt_row(k, v))
 
+    if report.get("bench9a_reverse_transfer"):
+        lines += ["", "## 4b. Bench 9A Reverse Zero-Shot Transfer (DerivedHard-Trained -> SI, N=48)", ""] + header
+        for k, v in report["bench9a_reverse_transfer"].items():
+            lines.append(_fmt_row(k, v))
+
     if b9b_sup:
         lines += ["", "## 5. Bench 9B-Hard Supervised Anti-Copying Physics Derivation (N=48)", ""] + header
         for k, v in b9b_sup.items():
@@ -950,6 +955,7 @@ def main():
         diagnostic_oracles[oname] = summarize_rows(rows)
 
     bench9a_si = {}
+    bench9a_reverse_transfer = {}
     bench9b_easy_transfer = {}
     bench9b_hard_transfer = {}
     bench9b_hard_supervised = {}
@@ -987,7 +993,10 @@ def main():
             all_details[f"{cname}::{split_name}"] = rows
 
             if split_name == "test_si":
-                bench9a_si[cname] = summ
+                if train_prompt_mode == "derived_hard":
+                    bench9a_reverse_transfer[cname] = summ
+                else:
+                    bench9a_si[cname] = summ
             elif split_name == "test_derived_easy":
                 bench9b_easy_transfer[cname] = summ
             elif split_name == "test_derived_hard":
@@ -1061,6 +1070,7 @@ def main():
         "codec_gt_references": codec_gt_refs,
         "diagnostic_oracles": diagnostic_oracles,
         "bench9a_si": bench9a_si,
+        "bench9a_reverse_transfer": bench9a_reverse_transfer,
         "bench9b_easy_transfer": bench9b_easy_transfer,
         "bench9b_hard_transfer": bench9b_hard_transfer,
         "bench9b_hard_supervised": bench9b_hard_supervised,
