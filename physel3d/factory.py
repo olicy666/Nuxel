@@ -1144,14 +1144,16 @@ def sample_procedural_world_v04(
         return float(np.round(rng.uniform(lo, hi), dec))
 
     def _probe_params(stiff: float, yf: float):
-        # Strictly enforce elastic probing (k * dx < 0.90 * F_yield and N_load < 0.90 * F_yield) within disjoint bands
-        max_n_c = int(math.ceil(0.90 * float(yf) * 100.0)) - 1
+        # Strictly enforce elastic probing (k * dx < 0.90 * F_yield and N_load < 0.90 * F_yield) via exact integer arithmetic
+        yf_cents = int(round(float(yf) * 100.0))
+        max_n_c = (9 * yf_cents - 1) // 10
         valid_n_bands = [(lo, min(hi, max_n_c)) for lo, hi in n_load_bands if lo <= min(hi, max_n_c)]
         if valid_n_bands:
             n_ld = round(_sample_int_band(rng, tuple(valid_n_bands), 0.01), 2)
         else:
             n_ld = round(n_load_bands[0][0] * 0.01, 2)
-        valid_dx = [dx for dx in dx_choices if float(stiff) * (dx / 1000.0) < 0.90 * float(yf)]
+        stiff_int = int(round(float(stiff)))
+        valid_dx = [dx for dx in dx_choices if stiff_int * int(round(dx * 10.0)) * 10 < 9 * yf_cents * 100]
         dx_pool = valid_dx if valid_dx else [min(dx_choices)]
         dx_mm = float(dx_pool[int(rng.integers(len(dx_pool)))])
         return n_ld, dx_mm

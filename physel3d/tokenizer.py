@@ -840,11 +840,7 @@ class PhyselTokenizer:
                     best_larg, best_rem = res[1], res[2]
                     break
         if best_rem is None:
-            res_id = _check_candidate(0, 0, 0, require_canon_cell=req_cell, larg=0)
-            if res_id is not None:
-                best_larg, best_rem = res_id[1], res_id[2]
-            else:
-                raise RuntimeError(f"Failed to find fixed-point decimal quaternion for q={qn.tolist()}")
+            raise RuntimeError(f"Failed to find fixed-point decimal quaternion for q={qn.tolist()}")
         return best_larg, best_rem
 
     @staticmethod

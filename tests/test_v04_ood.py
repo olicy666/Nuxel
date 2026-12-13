@@ -222,12 +222,26 @@ def test_v04_astra_h3_h5_symmetry_promotion_and_tiebreak_regressions():
 
 def test_v04_astra_h1_h2_h4_cf_strict_invariance_and_elastic_cap():
     """Regressions for Astra high audit H1 (exact decimal 2.0mm CF boundary), H2 (full cross-arm invariance), H4 (elastic cap)."""
-    # H4: newly sampled v0.4 train scenes enforce elastic probing (k*dx < F_yield and N_load < F_yield)
-    tr_new, _ = generate_v04_corpus(24, split="train", seed=777, verify_with_mujoco=False)
+    # H4: newly sampled v0.4 train scenes strictly enforce < 0.90 * F_yield via exact integer math (including yf=4.70!)
+    tr_new, _ = generate_v04_corpus(48, split="train", seed=777, verify_with_mujoco=False)
     for r in tr_new:
         for o in r["meta"]["objects"]:
-            assert o["stiffness"] * (o["probe_dx_mm"] / 1000.0) < o["yield_f"]
-            assert o["probe_normal_n"] < o["yield_f"]
+            assert o["stiffness"] * (o["probe_dx_mm"] / 1000.0) < 0.90 * o["yield_f"] - 1e-9
+            assert o["probe_normal_n"] < 0.90 * o["yield_f"] - 1e-9
+
+    # H3 (no silent identity fallback): fault-injected impossible canonical check must raise RuntimeError!
+    from physel3d import tokenizer as _tok_mod
+    orig_canon = _tok_mod.canonicalize_physel
+    try:
+        # Force canonicalize_physel to always rotate away from candidate so search exhausts without silent identity fallback
+        _tok_mod.canonicalize_physel = lambda p, mode="closest_identity": Physel(
+            p.pid, p.pos, quat_normalize([0.5, 0.5, 0.5, 0.5]), p.size + 0.1, p.eps,
+        )
+        p_dummy = Physel("p0", [0, 0, 0.05], [1, 0, 0, 0], [0.05, 0.05, 0.05], [0.2, 0.2])
+        with pytest.raises(RuntimeError):
+            _tok_mod.PhyselTokenizer._encode_quat_s3_dec(np.array([1.0, 0.0, 0.0, 0.0]), decimals=4, physel_for_canon_check=p_dummy)
+    finally:
+        _tok_mod.canonicalize_physel = orig_canon
 
     cf = generate_v04_counterfactual_pairs(seed=303, verify_with_mujoco=False)
     base_preds = {r["id"]: r["targets"]["full_decimal"] for r in cf}
