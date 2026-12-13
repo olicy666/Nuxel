@@ -93,7 +93,7 @@ def _generate_predictions(
     device: str,
     one_shot_example: dict | None = None,
     batch_size: int = 8,
-    max_new_tokens: int = 240,
+    max_new_tokens: int = 512,
 ) -> list[dict]:
     model.eval()
     orig_side = tokenizer.padding_side
@@ -223,6 +223,8 @@ def main():
     parser.add_argument("--out-json", required=True)
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--max-new-tokens", type=int, default=512)
+    parser.add_argument("--only-conditions", default="")
     args = parser.parse_args()
 
     from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
@@ -239,7 +241,7 @@ def main():
     print(f"Loading base model from {args.model_path} on {device} (bf16)...")
     base_model = Qwen3VLForConditionalGeneration.from_pretrained(
         args.model_path,
-        torch_dtype=torch.bfloat16,
+        dtype=torch.bfloat16,
         device_map=device,
         local_files_only=True,
     )
@@ -252,6 +254,9 @@ def main():
         ("LoRA_Canonical_N400", 400, "canonical_tokens"),
         ("LoRA_Canonical_N1200", min(1200, len(train_all)), "canonical_tokens"),
     ]
+    if args.only_conditions.strip():
+        keep = {c.strip() for c in args.only_conditions.split(",") if c.strip()}
+        conditions = [c for c in conditions if c[0] in keep]
 
     results = {"model_path": args.model_path, "n_test": len(test_records), "conditions": {}}
 
@@ -261,7 +266,8 @@ def main():
             base_model.config.use_cache = True
             t_inf = time.perf_counter()
             preds = _generate_predictions(
-                base_model, tokenizer, test_records, device=device, one_shot_example=train_all[0]
+                base_model, tokenizer, test_records, device=device,
+                one_shot_example=train_all[0], max_new_tokens=args.max_new_tokens,
             )
             results["conditions"][cname] = {
                 "train_info": {"n_samples": 0, "target_field": field_key, "epochs": 0, "optimizer_steps": 0},
@@ -285,7 +291,10 @@ def main():
             peft_model.gradient_checkpointing_disable()
             peft_model.config.use_cache = True
             t_inf = time.perf_counter()
-            preds = _generate_predictions(peft_model, tokenizer, test_records, device=device, one_shot_example=None)
+            preds = _generate_predictions(
+                peft_model, tokenizer, test_records, device=device,
+                one_shot_example=None, max_new_tokens=args.max_new_tokens,
+            )
             inf_s = float(time.perf_counter() - t_inf)
             print(f"  Done {cname}: train={train_info['train_time_s']:.1f}s (loss {train_info['initial_loss']:.3f}->{train_info['final_loss']:.3f}), infer={inf_s:.1f}s", flush=True)
             results["conditions"][cname] = {
