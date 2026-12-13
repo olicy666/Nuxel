@@ -1145,7 +1145,7 @@ def sample_procedural_world_v04(
 
     def _probe_params(stiff: float, yf: float):
         # Strictly enforce elastic probing (k * dx < 0.90 * F_yield and N_load < 0.90 * F_yield) within disjoint bands
-        max_n_c = int(math.floor(0.90 * float(yf) * 100.0))
+        max_n_c = int(math.ceil(0.90 * float(yf) * 100.0)) - 1
         valid_n_bands = [(lo, min(hi, max_n_c)) for lo, hi in n_load_bands if lo <= min(hi, max_n_c)]
         if valid_n_bands:
             n_ld = round(_sample_int_band(rng, tuple(valid_n_bands), 0.01), 2)

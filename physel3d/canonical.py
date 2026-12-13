@@ -237,6 +237,12 @@ def canonicalize_body(
         qsize = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.size)
         qeps = tuple(int(round(float(v) * 1000.0)) for v in p.eps)
         qquat = tuple(int(round(float(v) * 10000.0)) for v in p.quat)
+        exact_geom = (
+            tuple(round(float(v), 12) for v in p.pos),
+            tuple(round(float(v), 12) for v in p.size),
+            tuple(round(float(v), 12) for v in p.eps),
+            tuple(round(float(v), 12) for v in p.quat),
+        )
         mb = p.belief
         qmat = (
             round(float(mb.mass_kg.mean), 12),
@@ -251,7 +257,7 @@ def canonicalize_body(
             round(float(mb.yield_force_n.mean), 12),
             round(float(mb.yield_force_n.std), 12),
         )
-        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, qmat)
+        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, exact_geom, qmat)
 
     def _physel_key(p: Physel):
         # Resolve full structural parent lineage independent of input pid names (cycle-guarded)
@@ -383,6 +389,10 @@ def canonicalize_world(
                 tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in p.size),
                 tuple(int(round(float(v) * 1000.0)) for v in p.eps),
                 tuple(int(round(float(v) * 10000.0)) for v in p.quat),
+                tuple(round(float(v), 12) for v in p.pos),
+                tuple(round(float(v), 12) for v in p.size),
+                tuple(round(float(v), 12) for v in p.eps),
+                tuple(round(float(v), 12) for v in p.quat),
                 round(float(p.belief.mass_kg.mean), 12),
                 round(float(p.belief.mass_kg.relative_uncertainty()), 2),
                 round(float(p.belief.mass_kg.std), 12),

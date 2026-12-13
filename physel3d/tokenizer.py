@@ -840,7 +840,11 @@ class PhyselTokenizer:
                     best_larg, best_rem = res[1], res[2]
                     break
         if best_rem is None:
-            best_larg, best_rem = 0, (0.0, 0.0, 0.0)
+            res_id = _check_candidate(0, 0, 0, require_canon_cell=req_cell, larg=0)
+            if res_id is not None:
+                best_larg, best_rem = res_id[1], res_id[2]
+            else:
+                raise RuntimeError(f"Failed to find fixed-point decimal quaternion for q={qn.tolist()}")
         return best_larg, best_rem
 
     @staticmethod
@@ -935,7 +939,32 @@ class PhyselTokenizer:
                     stiffness_npm=GaussianParam(k_q, max(0.0, k_q * rk_q)),
                     yield_force_n=GaussianParam(yf_q, max(0.0, 0.15 * yf_q)),
                 )
-        return canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode)
+        w = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode)
+        # Also quantize quaternions and re-canonicalize to fixed point so AABB/support-graph edges
+        # computed after quaternion quantization match pass-2 decoding exactly (multi-body 1-round idempotence).
+        for _ in range(3):
+            changed = False
+            for b in w.bodies:
+                for p in b.physels:
+                    lq, rem = PhyselTokenizer._encode_quat_s3_dec(
+                        p.quat, decimals=4, physel_for_canon_check=p, canon_mode=canon_mode,
+                    )
+                    q_dec = PhyselTokenizer._decode_quat_s3_dec(lq, rem, strict=True)
+                    if not np.allclose(p.quat, q_dec, atol=1e-12):
+                        p.quat = q_dec
+                        changed = True
+            w_next = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode)
+            order_same = [
+                (b.regime, len(b.physels), tuple(tuple(np.round(p.pos, 6)) for p in b.physels), tuple(tuple(np.round(p.quat, 6)) for p in b.physels))
+                for b in w.bodies
+            ] == [
+                (b.regime, len(b.physels), tuple(tuple(np.round(p.pos, 6)) for p in b.physels), tuple(tuple(np.round(p.quat, 6)) for p in b.physels))
+                for b in w_next.bodies
+            ]
+            w = w_next
+            if not changed and order_same:
+                break
+        return w
 
     def encode_decimal_str(self, world: PhyselWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
         """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent."""

@@ -41,6 +41,6 @@
    - **Two-Wave 3× RTX 4090 Protocol (`seeds = 42, 123, 2026`, 1 GPU/seed, seed-isolated adapters & JSON keys)**:
      - **Wave 1 (Core Codec Matrix, 3 seeds × 3 primary codecs, `N=1200, S=150`)**: `Opaque10_Direct`, `FullDecimal_Direct`, `CompactJSON_Direct` evaluated on ALL 4 suites (`SI-48`, `Easy-48`, `OOD-Hard-48`, `CF-48` = 96 arms).
      - **Wave 2 (Controlled Ablations, 3 seeds)**:
-       - `FullDecimal_Calc` (`N=1200, S=150`): identical inputs/steps, model-emitted `<calc>...</calc>` before `<W>...</W>` (no external calculator or GT injection), isolating 4B continuous arithmetic vs. representation.
+       - `FullDecimal_Calc` (`N=1200, S=150`): identical inputs/steps, model-emitted `<calc>...</calc>` before `<W>...</W>` (no external calculator or GT injection), comparing explicit `<calc>` scratchpad vs. direct held-out parameter inversion.
        - `FullDecimal_OldCanon_N400_S100` (v0.3 size-sorted) vs. `FullDecimal_NewCanon_N400_S100` (v0.4 closest-identity) head-to-head canonicalization proof!
    - **Pre-Registered Statistics**: Primary metric = `S_joint_full` (plus `S_joint_dyn`, per-param exact/1%/3%/5% accuracy, `CF-48` joint pass, interpolation vs. extrapolation gravity breakdown, world-clustered & pair-clustered paired-difference bootstrap 95% CIs, and per-seed mean ± std across all 3 seeds).

@@ -31,8 +31,10 @@ from physel3d import (
     strip_calc_prefix,
 )
 from physel3d.canonical import D4_Z_GROUP, OCTAHEDRAL_GROUP
+from physel3d.interactions import JointEdge
 from experiments.eval_bench10 import (
     _build_cf_numerator_only_oracle,
+    clustered_paired_diff_ci,
     evaluate_v04_counterfactual_pairs,
     evaluate_world_against_gt,
 )
@@ -194,6 +196,29 @@ def test_v04_astra_h3_h5_symmetry_promotion_and_tiebreak_regressions():
         s_ba = encode_world_codec(PhyselWorld(bodies=[b_b, b_a]), codec=codec, canonicalize=True)
         assert s_ab == s_ba, f"H5 body-swap uniqueness failed on {codec}"
 
+    # H3c (re-audit): multi-body AABB shift from 4-dec quaternion quantization must be 1-round idempotent!
+    q_tiny = quat_normalize([np.cos(0.00204 / 2.0), 0.0, 0.0, np.sin(0.00204 / 2.0)])
+    w_h3c = PhyselWorld(bodies=[
+        PhyselBody("a", "elastoplastic", [Physel("p0", [0.0, 0.0, 0.05], q_tiny, [0.07, 0.05, 0.04], [0.20, 0.20])]),
+        PhyselBody("b", "rigid", [Physel("p0", [0.0702, 0.0, 0.16], [1, 0, 0, 0], [0.07, 0.05, 0.04], [0.20, 0.20])]),
+    ])
+    for codec in ("full_decimal", "compact_json"):
+        s1 = encode_world_codec(w_h3c, codec=codec, canonicalize=True)
+        w1 = decode_world_codec(s1, codec=codec, strict=True)
+        s2 = encode_world_codec(w1, codec=codec, canonicalize=True)
+        assert s1 == s2, f"H3c multi-body 1-round idempotence failed on {codec}"
+
+    # H5b (re-audit): 0.1 mm distinct positions (0.0000 vs 0.0001) across bodies AND within a body!
+    bp_a = PhyselBody("a", "rigid", [Physel("p0", [0.0000, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2])])
+    bp_b = PhyselBody("b", "rigid", [Physel("p0", [0.0001, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2])])
+    pa1 = Physel("p0", [0.0000, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2])
+    pa2 = Physel("p1", [0.0001, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2])
+    for codec in ("full_decimal", "compact_json"):
+        assert encode_world_codec(PhyselWorld(bodies=[bp_a, bp_b]), codec=codec, canonicalize=True) == \
+               encode_world_codec(PhyselWorld(bodies=[bp_b, bp_a]), codec=codec, canonicalize=True)
+        assert encode_world_codec(PhyselWorld(bodies=[PhyselBody("x", "rigid", [pa1, pa2])]), codec=codec, canonicalize=True) == \
+               encode_world_codec(PhyselWorld(bodies=[PhyselBody("x", "rigid", [pa2, pa1])]), codec=codec, canonicalize=True)
+
 
 def test_v04_astra_h1_h2_h4_cf_strict_invariance_and_elastic_cap():
     """Regressions for Astra high audit H1 (exact decimal 2.0mm CF boundary), H2 (full cross-arm invariance), H4 (elastic cap)."""
@@ -251,3 +276,38 @@ def test_v04_astra_h1_h2_h4_cf_strict_invariance_and_elastic_cap():
                         if p.sign < 0:
                             p.size[2] += 0.0020  # shifts dh by exact -2.0 mm (error == 2.0 mm, must NOT pass!)
     assert _eval_mutated(_exact_2mm_dh)["by_type_pct"]["cf_wall_only"] == 0.0
+
+    # H2e (re-audit): inserting an extra prismatic joint on Arm B must fail 0/48!
+    def _add_joint_b(r, w):
+        if r["cf_arm"] == "B":
+            w.interactions.append(JointEdge(
+                eid="j_extra", pair=(f"{w.bodies[0].id}.p0", f"{w.bodies[1].id}.p0"),
+                joint_type="prismatic", axis=np.array([1.0, 0.0, 0.0]), anchor=np.zeros(3), limits=(0.0, 0.25),
+                damping_belief=GaussianParam(1.0, 0.1), static_friction_belief=GaussianParam(1.0, 0.1),
+            ))
+    assert _eval_mutated(_add_joint_b)["overall_cf_pass_pct"] == 0.0
+
+    # H2f (re-audit): modifying table eps on Arm B must fail 0/48!
+    def _mod_table_eps_b(r, w):
+        if r["cf_arm"] == "B":
+            for b in w.bodies:
+                if b.regime == "fixed":
+                    b.physels[0].eps = np.array([0.40, 0.40])
+    assert _eval_mutated(_mod_table_eps_b)["overall_cf_pass_pct"] == 0.0
+
+    # H2g (re-audit): drifting non-intervened stiffness by +1 N/m on Arm B must fail all 32 non-stiffness CF pairs!
+    def _drift_stiff_1npm(r, w):
+        if r["cf_type"] not in ("cf_stiffness_num", "cf_stiffness_denom") and r["cf_arm"] == "B":
+            for b in w.bodies:
+                if b.regime != "fixed":
+                    for p in b.physels:
+                        p.belief.stiffness_npm = GaussianParam(p.belief.stiffness_npm.mean + 1.0, 50.0)
+    ev_stiff_drift = _eval_mutated(_drift_stiff_1npm)
+    for ct in ("cf_gravity_denom", "cf_friction_num", "cf_friction_denom", "cf_wall_only"):
+        assert ev_stiff_drift["by_type_pct"][ct] == 0.0
+
+    # M6 (re-audit): duplicate cluster IDs and mismatched seed counts must raise ValueError!
+    with pytest.raises(ValueError):
+        clustered_paired_diff_ci([[{"id": "w1", "ok": True}, {"id": "w1", "ok": False}]], [[{"id": "w1", "ok": True}, {"id": "w2", "ok": True}]], "ok")
+    with pytest.raises(ValueError):
+        clustered_paired_diff_ci([[{"id": "w1", "ok": True}]], [[{"id": "w1", "ok": True}], [{"id": "w1", "ok": True}]], "ok")

@@ -526,6 +526,8 @@ def clustered_paired_diff_ci(
     for s_idx, (ra, rb) in enumerate(zip(seed_rows_a, seed_rows_b)):
         ma = {r[id_key]: 100.0 * float(bool(r.get(metric_key, False))) for r in ra}
         mb = {r[id_key]: 100.0 * float(bool(r.get(metric_key, False))) for r in rb}
+        if len(ma) != len(ra) or len(mb) != len(rb):
+            raise ValueError(f"Duplicate cluster IDs detected on seed index {s_idx}")
         if set(ma.keys()) != set(mb.keys()) or len(ma) == 0:
             raise ValueError(f"Mismatched cluster IDs on seed index {s_idx}: {len(ma)} vs {len(mb)}")
         ids = set(ma.keys())
@@ -680,9 +682,12 @@ def evaluate_v04_counterfactual_pairs(
             and abs(float(gb_vec[2]) - gt_gz(rb)) < 0.30
             and (cf_type == "cf_gravity_denom" or abs(float(ga_vec[2]) - float(gb_vec[2])) < 1e-4)
         )
-        # Strict regime, topology, table position/extents, and cross-arm outer geometry/pose invariance
+        # Strict regime, topology, interactions, table position/extents/eps/pose, and cross-arm outer geometry invariance
         regime_topo_ok = bool(
             len(fa[0].physels) == 1 and len(fb[0].physels) == 1
+            and len(wa.interactions) == len(gt_wa.interactions)
+            and len(wb.interactions) == len(gt_wb.interactions)
+            and len(wa.interactions) == len(wb.interactions)
             and ba.regime == gt_ba.regime and bb.regime == gt_bb.regime and ba.regime == bb.regime
             and [p.sign for p in ba.physels] == [p.sign for p in gt_ba.physels]
             and [p.sign for p in bb.physels] == [p.sign for p in gt_bb.physels]
@@ -700,6 +705,10 @@ def evaluate_v04_counterfactual_pairs(
             and float(np.linalg.norm(ta.pos - gt_ta.pos)) < 0.005
             and float(np.linalg.norm(tb.pos - gt_tb.pos)) < 0.005
             and float(np.max(np.abs(ta.pos - tb.pos))) < 1e-4
+            and float(np.max(np.abs(ta.eps - gt_ta.eps))) < 1e-3
+            and float(np.max(np.abs(tb.eps - gt_tb.eps))) < 1e-3
+            and float(np.max(np.abs(ta.eps - tb.eps))) < 1e-3
+            and abs(float(np.dot(ta.quat, tb.quat))) > 0.9999
             and float(np.linalg.norm(_world_oriented_extents(ta) - _world_oriented_extents(gt_ta))) < 0.008
             and float(np.linalg.norm(_world_oriented_extents(tb) - _world_oriented_extents(gt_tb))) < 0.008
             and float(np.max(np.abs(_world_oriented_extents(ta) - _world_oriented_extents(tb)))) < 1e-4
@@ -724,7 +733,7 @@ def evaluate_v04_counterfactual_pairs(
                 and _err_ok(ma, mb, ga["mass"], gb["mass"], 0.05)
                 and abs(pr_ratio / gt_ratio - 1.0) < 0.08
                 and _inv_ok(mua, mub, ga["friction"], gb["friction"], abs_tol=1e-4)
-                and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=1.0)
+                and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=0.5)
                 and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
             )
             pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": passed, "m_A": ma, "m_B": mb, "gt_m_A": ga["mass"], "gt_m_B": gb["mass"]})
@@ -737,7 +746,7 @@ def evaluate_v04_counterfactual_pairs(
                 and _err_ok(mua, mub, ga["friction"], gb["friction"], 0.05)
                 and abs(pr_ratio / gt_ratio - 1.0) < 0.08
                 and _inv_ok(ma, mb, ga["mass"], gb["mass"], abs_tol=1e-4)
-                and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=1.0)
+                and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=0.5)
                 and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
             )
             pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": passed, "mu_A": mua, "mu_B": mub, "gt_mu_A": ga["friction"], "gt_mu_B": gb["friction"]})
@@ -795,7 +804,7 @@ def evaluate_v04_counterfactual_pairs(
                 mat_ok = (
                     _inv_ok(ma, mb, ga["mass"], gb["mass"], abs_tol=1e-4)
                     and _inv_ok(mua, mub, ga["friction"], gb["friction"], abs_tol=1e-4)
-                    and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=1.0)
+                    and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=0.5)
                     and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
                 )
                 passed = bool(grav_ok and hier_ok and abs_cav_ok and shift_ok and mat_ok)
@@ -1232,11 +1241,12 @@ def main():
         if ba in grouped_details and bb in grouped_details and sp in grouped_details[ba] and sp in grouped_details[bb]:
             da = dict(grouped_details[ba][sp])
             db = dict(grouped_details[bb][sp])
-            common_seeds = sorted(set(da.keys()) & set(db.keys()))
-            if common_seeds:
-                clustered_diffs[label] = clustered_paired_diff_ci(
-                    [da[s] for s in common_seeds], [db[s] for s in common_seeds], metric_key=mkey, id_key="id",
-                )
+            if set(da.keys()) != set(db.keys()) or len(da) == 0:
+                raise ValueError(f"Mismatched seed sets for {label}: {sorted(da.keys())} vs {sorted(db.keys())}")
+            common_seeds = sorted(da.keys())
+            clustered_diffs[label] = clustered_paired_diff_ci(
+                [da[s] for s in common_seeds], [db[s] for s in common_seeds], metric_key=mkey, id_key="id",
+            )
 
     for label, ba, bb in (
         ("FullDecimal_Direct - Opaque10_Direct (CF-48)", "FullDecimal_Direct", "Opaque10_Direct"),
@@ -1246,14 +1256,15 @@ def main():
         if ba in grouped_cf and bb in grouped_cf:
             da = dict(grouped_cf[ba])
             db = dict(grouped_cf[bb])
-            common_seeds = sorted(set(da.keys()) & set(db.keys()))
-            if common_seeds:
-                clustered_diffs[label] = clustered_paired_diff_ci(
-                    [da[s]["details"] for s in common_seeds],
-                    [db[s]["details"] for s in common_seeds],
-                    metric_key="passed",
-                    id_key="pair_id",
-                )
+            if set(da.keys()) != set(db.keys()) or len(da) == 0:
+                raise ValueError(f"Mismatched seed sets for {label}: {sorted(da.keys())} vs {sorted(db.keys())}")
+            common_seeds = sorted(da.keys())
+            clustered_diffs[label] = clustered_paired_diff_ci(
+                [da[s]["details"] for s in common_seeds],
+                [db[s]["details"] for s in common_seeds],
+                metric_key="passed",
+                id_key="pair_id",
+            )
 
     report = {
         "benchmark": "bench10_v04_ood_3seed",
