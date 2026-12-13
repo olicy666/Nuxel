@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import time
 from dataclasses import dataclass
 
@@ -394,8 +395,22 @@ def _refine_csg_pair(
         pts_t = torch.as_tensor(pts, dtype=torch.float64, device=dev)
         norms_t = None if norms is None else torch.as_tensor(norms, dtype=torch.float64, device=dev)
         free_t = None if (free is None or len(free) == 0) else torch.as_tensor(free, dtype=torch.float64, device=dev)
-        raw = torch.nn.Parameter(torch.as_tensor(x0, dtype=torch.float64, device=dev))
-        opt = torch.optim.Adam([raw], lr=0.015)
+        # Scale-aware step size so 5cm cups do not overshoot in Adam
+        obj_scale = math.sqrt(scale_sq)
+        pos_scale = max(obj_scale, 0.02)
+        p_pos = torch.nn.Parameter(torch.as_tensor(np.concatenate([x0[:3], x0[13:16]]), dtype=torch.float64, device=dev))
+        p_rest = torch.nn.Parameter(torch.as_tensor(np.concatenate([x0[3:13], x0[16:26]]), dtype=torch.float64, device=dev))
+        opt = torch.optim.Adam([
+            {"params": [p_pos], "lr": 0.025 * pos_scale},
+            {"params": [p_rest], "lr": 0.012},
+        ])
+        n_steps = max(120, int(n_iters))
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=n_steps, eta_min=1e-4)
+
+        def _assemble():
+            p0 = torch.cat([p_pos[:3], p_rest[:10]])
+            p1 = torch.cat([p_pos[3:6], p_rest[10:20]])
+            return p0, p1
 
         def _sq_sdf(x, p):
             pos = p[:3]
@@ -421,12 +436,15 @@ def _refine_csg_pair(
             return torch.where(r < 1e-12, -torch.min(size), r - rho)
 
         def _csg_sdf(x):
-            d_pos = _sq_sdf(x, raw[:13])
-            d_neg = _sq_sdf(x, raw[13:26])
-            # Exact smooth-max CSG difference: max(d_pos, -d_neg)
-            return torch.logaddexp(smooth_min_k * d_pos, smooth_min_k * (-d_neg)) / smooth_min_k
+            p0, p1 = _assemble()
+            d_pos = _sq_sdf(x, p0)
+            d_neg = _sq_sdf(x, p1)
+            # Exact zero-bias CSG difference matching PhyselBody.sdf: max(d_pos, -d_neg)
+            return torch.maximum(d_pos, -d_neg)
 
-        for _ in range(max(40, int(n_iters))):
+        best_loss = float("inf")
+        best_x = x0.copy()
+        for _ in range(n_steps):
             opt.zero_grad()
             pts_in = pts_t.detach().requires_grad_(norms_t is not None)
             d = _csg_sdf(pts_in)
@@ -437,10 +455,16 @@ def _refine_csg_pair(
                 loss = loss + (0.15 * scale_sq) * torch.mean(1.0 - torch.sum(n_pred * norms_t, dim=-1))
             if free_t is not None:
                 loss = loss + 4.0 * torch.mean(torch.relu(-_csg_sdf(free_t)) ** 2)
+            val = float(loss.detach().cpu())
+            if val < best_loss:
+                best_loss = val
+                p0_d, p1_d = _assemble()
+                best_x = np.concatenate([p0_d.detach().cpu().numpy(), p1_d.detach().cpu().numpy()])
             loss.backward()
             opt.step()
-            history.append(float(loss.detach().cpu()))
-        x_opt = raw.detach().cpu().numpy()
+            sched.step()
+            history.append(val)
+        x_opt = best_x
     else:
         bounds = []
         for _ in range(2):
@@ -501,8 +525,25 @@ def fit_physel_body_adaptive(
         initial_belief=initial_belief,
     )
 
-    # Check for subtractive CSG cavity: inward-facing inner-wall points strictly inside outer point envelope
-    if allow_cavities and best.surface_rmse > rmse_tol and int(max_physels) >= 2:
+    def _model_score(res: FitResult) -> float:
+        """Unified MDL-regularized physical fit score (lower is better; compares CSG vs additive fairly)."""
+        return (
+            float(res.surface_rmse)
+            + 0.040 * float(res.free_space_violation_rate)
+            + 0.004 * (float(res.normal_error_deg) / 90.0)
+            + 0.0008 * max(0, len(res.body.physels) - 1)
+        )
+
+    # Trigger refinement whenever surface RMSE, normal error, or free-space violation indicates complex geometry
+    needs_refine = (
+        best.surface_rmse > rmse_tol
+        or best.free_space_violation_rate > 0.02
+        or (norms is not None and best.normal_error_deg > 14.0)
+    )
+    candidates: list[FitResult] = [best]
+
+    # Hypothesis A: Subtractive CSG cavity (inward-facing inner-wall points inside outer point envelope)
+    if allow_cavities and needs_refine and int(max_physels) >= 2:
         centroid = np.mean(pts, axis=0)
         if norms is not None:
             radial = pts - centroid
@@ -523,7 +564,6 @@ def fit_physel_body_adaptive(
             # Fit outer hull first (do NOT apply cavity-interior free-space to outer-only hull!)
             outer_free = None
             if free is not None and len(free) > 0:
-                # Exclude free-space points lying inside the outer convex bounding region of outer_pts
                 o_lo, o_hi = outer_pts.min(axis=0), outer_pts.max(axis=0)
                 outside_bbox = np.any((free < o_lo - 0.005) | (free > o_hi + 0.005), axis=1)
                 outer_free = free[outside_bbox] if np.any(outside_bbox) else None
@@ -549,7 +589,6 @@ def fit_physel_body_adaptive(
             cav_belief.mass_kg = GaussianParam(0.0, 0.0)
             p_cav_init = _init_open_cavity_from_outer(p_out_init, cav_pts, free, cav_belief)
 
-            # Joint CSG refinement of [p_out, p_cav] under exact combined CSG SDF + normals + free-space
             csg_body, csg_hist = _refine_csg_pair(
                 p_out_init,
                 p_cav_init,
@@ -571,8 +610,8 @@ def fit_physel_body_adaptive(
                 else float(np.degrees(np.arccos(np.clip(np.sum(n_csg * norms, axis=1), -1.0, 1.0))).mean())
             )
             viol_csg = 0.0 if free is None or len(free) == 0 else float(np.mean(csg_body.sdf(free) < -1e-4))
-            if rmse_csg < 0.80 * best.surface_rmse and viol_csg <= best.free_space_violation_rate + 0.02:
-                best = FitResult(
+            candidates.append(
+                FitResult(
                     csg_body,
                     rmse_csg,
                     n_err_csg,
@@ -581,10 +620,11 @@ def fit_physel_body_adaptive(
                     fit_out.backend,
                     best.history + fit_out.history + csg_hist,
                 )
+            )
 
-    # Additive Auto-LOD splitting if solid multi-part error still exceeds rmse_tol
-    has_cavity = any(p.sign < 0 for p in best.body.physels)
-    if not has_cavity and best.surface_rmse > rmse_tol and int(max_physels) >= 2:
+    # Hypothesis B: Additive Auto-LOD splitting (competes fairly against CSG via unified _model_score!)
+    if needs_refine and int(max_physels) >= 2:
+        add_best = best
         for n_p in range(2, int(max_physels) + 1):
             cand = fit_physel_body(
                 pts,
@@ -597,23 +637,25 @@ def fit_physel_body_adaptive(
                 device=device,
                 initial_belief=initial_belief,
             )
-            if cand.surface_rmse < 0.85 * best.surface_rmse:
-                # Assign coarse Level 0 to largest primitive and Level 1 to detail children
-                vols = [p.volume_estimate() for p in cand.body.physels]
-                root_idx = int(np.argmax(vols))
-                root_pid = cand.body.physels[root_idx].pid
-                for idx, p in enumerate(cand.body.physels):
-                    if idx == root_idx:
-                        p.level = 0
-                        p.parent_pid = None
-                    else:
-                        p.level = 1
-                        p.parent_pid = root_pid
-                best = cand
-                if best.surface_rmse <= rmse_tol:
+            vols = [p.volume_estimate() for p in cand.body.physels]
+            root_idx = int(np.argmax(vols))
+            root_pid = cand.body.physels[root_idx].pid
+            for idx, p in enumerate(cand.body.physels):
+                if idx == root_idx:
+                    p.level = 0
+                    p.parent_pid = None
+                else:
+                    p.level = 1
+                    p.parent_pid = root_pid
+            candidates.append(cand)
+            if _model_score(cand) < 0.90 * _model_score(add_best):
+                add_best = cand
+                if add_best.surface_rmse <= rmse_tol and add_best.free_space_violation_rate <= 0.02:
                     break
             else:
                 break
+
+    best = min(candidates, key=_model_score)
 
     if canonicalize:
         best.body, _ = canonicalize_body(best.body, rename_physels=True)

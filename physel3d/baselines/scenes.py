@@ -533,7 +533,7 @@ def make_bench4_llm_tasks() -> list[dict]:
                     obs = np.maximum(0.0, np.array([ax, f_fric]) + rng.normal(0.0, [0.03, 0.015]))
                 else:
                     disp = f_n / max(k, 1.0)
-                    obs = np.maximum(0.0, np.array([disp, f_n]) + rng.normal(0.0, [3e-5, 0.015]))
+                    obs = np.maximum(0.0, np.array([disp]) + rng.normal(0.0, [3e-5]))
                 crushed = bool(f_n > float(true_p["yield_force_n"]))
                 return {"observation": obs, "crushed": crushed}
 

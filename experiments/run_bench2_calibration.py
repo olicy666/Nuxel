@@ -65,10 +65,10 @@ def _simulate_physical_probe(
         f_tang = min(f, f_static)
         obs = np.array([mean_ax, f_tang], dtype=float) + rng.normal(0.0, [0.03, 0.015])
         return np.maximum(0.0, obs)
-    # micro_squeeze: slight Hertzian stiffening + realistic displacement & force sensor noise
+    # micro_squeeze: 1D deformation observation (matches calibrator channel shape (1,))
     lin_disp = f / max(k, 1.0)
     disp = lin_disp * (1.0 - 0.01 * min(lin_disp, 0.01) / 0.01)
-    obs = np.array([disp, f], dtype=float) + rng.normal(0.0, [3e-5, 0.015])
+    obs = np.array([disp], dtype=float) + rng.normal(0.0, [3e-5])
     return np.maximum(0.0, obs)
 
 

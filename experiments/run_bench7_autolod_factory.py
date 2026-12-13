@@ -21,14 +21,15 @@ def _sample_csg_body(body: PhyselBody, seed: int = 0) -> dict:
     rng = np.random.default_rng(seed + 19)
     raw = np.vstack([p.sample_surface(260, seed=seed + 13 * i)[0] for i, p in enumerate(body.physels)])
     d_raw, n_raw = body.sdf_and_normal(raw)
-    # Strict zero-level surface filter (eliminates carved-away top lid & protruding cavity cap points)
-    surf_mask = np.abs(d_raw) < 0.001
+    cav = next((p for p in body.physels if p.sign < 0), None)
+    # Exact zero-level filter for CSG cavities (drops carved-away lid); allow smooth-min fillet for additive unions
+    surf_tol = 0.001 if cav is not None else 0.012
+    surf_mask = np.abs(d_raw) < surf_tol
     surf_pts = raw[surf_mask]
     surf_norms = n_raw[surf_mask]
 
     center, radius = body.bounding_sphere()
     free_train = []
-    cav = next((p for p in body.physels if p.sign < 0), None)
     solid0 = next((p for p in body.physels if p.sign >= 0), body.physels[0])
     attempts = 0
     while len(free_train) < 220 and attempts < 6000:
