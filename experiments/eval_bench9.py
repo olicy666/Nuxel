@@ -149,25 +149,25 @@ def _get_gt_rollout_reference(
         else:
             fz_gt = 1.45 * float(g["mass"]) * abs(gz_gt)
             f_lift = np.array([0.0, 0.0, fz_gt, 0.0, 0.0, 0.0], dtype=float)
-            r_lift = verifier.verify_rollout(gt_world, applied_forces={gt_bid: f_lift}, duration_s=0.20)
+            r_lift = verifier.verify_rollout(gt_world, applied_forces={gt_bid: f_lift}, duration_s=0.25)
             p0_l = np.asarray(r_lift["initial_poses"][gt_bid]["pos"], dtype=float)
             p1_l = np.asarray(r_lift["final_poses"][gt_bid]["pos"], dtype=float)
             entry = {
                 "kind": "free",
                 "lift_force": f_lift,
-                "lift_duration_s": 0.20,
+                "lift_duration_s": 0.25,
                 "gt_lift_passed": bool(r_lift["passed"]),
                 "gt_lift_disp": (p1_l - p0_l).tolist(),
             }
             if not g.get("stacked_on"):
                 fx_gt = (float(g["friction"]) + 0.35) * float(g["mass"]) * abs(gz_gt)
                 f_slide = np.array([fx_gt, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=float)
-                r_slide = verifier.verify_rollout(gt_world, applied_forces={gt_bid: f_slide}, duration_s=0.20)
+                r_slide = verifier.verify_rollout(gt_world, applied_forces={gt_bid: f_slide}, duration_s=0.25)
                 p0_s = np.asarray(r_slide["initial_poses"][gt_bid]["pos"], dtype=float)
                 p1_s = np.asarray(r_slide["final_poses"][gt_bid]["pos"], dtype=float)
                 entry.update({
                     "slide_force": f_slide,
-                    "slide_duration_s": 0.20,
+                    "slide_duration_s": 0.25,
                     "gt_slide_passed": bool(r_slide["passed"]),
                     "gt_slide_tipped": bool(r_slide["tipping_events"]),
                     "gt_slide_disp": (p1_s - p0_s).tolist(),
@@ -324,7 +324,7 @@ def evaluate_world_against_gt(
                         p1_l = np.asarray(pr_l["final_poses"][pb.id]["pos"], dtype=float)
                         dz_pr = float(p1_l[2] - p0_l[2])
                         dz_gt = float(spec["gt_lift_disp"][2])
-                        tol_l = max(0.03, 0.35 * abs(dz_gt))
+                        tol_l = max(0.012, 0.30 * abs(dz_gt))
                         ok_lift = bool(pr_l["passed"] and dz_pr > 0.015 and abs(dz_pr - dz_gt) <= tol_l)
                         lift_disp_errs_mm.append(float(1000.0 * abs(dz_pr - dz_gt)))
 
@@ -341,7 +341,7 @@ def evaluate_world_against_gt(
                                 p1_s = np.asarray(pr_s["final_poses"][pb.id]["pos"], dtype=float)
                                 dx_pr = float(p1_s[0] - p0_s[0])
                                 dx_gt = float(spec["gt_slide_disp"][0])
-                                tol_s = max(0.03, 0.35 * abs(dx_gt))
+                                tol_s = max(0.012, 0.30 * abs(dx_gt))
                                 ok_slide = bool(pr_s["passed"] and abs(dx_pr - dx_gt) <= tol_s)
                                 slide_disp_errs_mm.append(float(1000.0 * abs(dx_pr - dx_gt)))
                             else:

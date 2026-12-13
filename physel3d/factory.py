@@ -890,12 +890,20 @@ def generate_counterfactual_pairs(
     def _u(lo, hi, dec=2):
         return float(np.round(rng.uniform(lo, hi), dec))
 
+    def _pair_passes(worlds: list[PhyselWorld]) -> bool:
+        if verifier is None:
+            return True
+        return all(
+            bool(verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"])
+            for w in worlds
+        )
+
     # Group 1: Gravity-swap weight pairs (exact same W string -> Earth m_A in [0.20,0.22] vs Mars m_B in [0.53,0.58])
     grav_mass_pairs = ((0.20, 0.53), (0.21, 0.55), (0.22, 0.58))
-    for p_idx in range(per_group):
+    p_idx = 0
+    while p_idx < per_group:
         m_earth, m_mars = grav_mass_pairs[p_idx % len(grav_mass_pairs)]
         w_common = round(0.5 * (m_earth * 9.81 + m_mars * 3.72), 4)
-        # Double-check exact invertibility for BOTH planets
         assert round(w_common / 9.81, 2) == m_earth and round(w_common / 3.72, 2) == m_mars
         tx, ty, tz = _u(0.60, 0.80, 2), _u(0.55, 0.70, 2), 0.05
         sx, sy, sz = _u(0.050, 0.070, 3), _u(0.045, 0.055, 3), _u(0.042, 0.060, 3)
@@ -905,6 +913,7 @@ def generate_counterfactual_pairs(
         yf = _sample_disjoint_bands(rng, b_te["rigid_yield"], 1)
         rel_m = _u(0.10, 0.25, 2)
 
+        arm_worlds, arm_specs = [], []
         for tag, g_key, m_val in (("A", "earth", m_earth), ("B", "mars", m_mars)):
             g_name, g_val = GRAVITY_SPECS[g_key]
             w = PhyselWorld(
@@ -917,8 +926,6 @@ def generate_counterfactual_pairs(
                     ]),
                 ],
             )
-            if verifier is not None:
-                assert verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"]
             meta = {
                 "archetype": "planetary_lift_scene",
                 "gravity_key": g_key,
@@ -930,14 +937,21 @@ def generate_counterfactual_pairs(
                     "friction": mu, "stiffness": k, "yield_f": yf, "hollow": False,
                 }],
             }
+            arm_worlds.append(w)
+            arm_specs.append((tag, w, meta))
+        if not _pair_passes(arm_worlds):
+            continue
+        for tag, w, meta in arm_specs:
             records.append(_pack_v03_record(
                 f"cf_grav_{p_idx:02d}_{tag}", "counterfactual", "planetary_lift_scene", w, meta, rng, style=2,
                 weight_overrides={0: w_common},
                 extra={"cf_pair_id": f"cf_grav_{p_idx:02d}", "cf_type": "gravity_weight", "cf_arm": tag, "cf_common_weight_n": w_common},
             ))
+        p_idx += 1
 
     # Group 2: Breakaway-force & spring-force swap pairs (low vs high held-out bands)
-    for p_idx in range(per_group):
+    p_idx = 0
+    while p_idx < per_group:
         g_key = ("earth", "mars", "moon")[p_idx % 3]
         g_name, g_val = GRAVITY_SPECS[g_key]
         tx, ty, tz = _u(0.60, 0.80, 2), _u(0.55, 0.70, 2), 0.05
@@ -951,6 +965,7 @@ def generate_counterfactual_pairs(
         k_lo = _sample_disjoint_bands(rng, (b_te["stiffness"][0],), 0)
         k_hi = _sample_disjoint_bands(rng, (b_te["stiffness"][1],), 0)
 
+        arm_worlds, arm_specs = [], []
         for tag, mu_v, k_v in (("A", mu_lo, k_lo), ("B", mu_hi, k_hi)):
             w = PhyselWorld(
                 field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
@@ -962,8 +977,6 @@ def generate_counterfactual_pairs(
                     ]),
                 ],
             )
-            if verifier is not None:
-                assert verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"]
             meta = {
                 "archetype": "planetary_lift_scene",
                 "gravity_key": g_key,
@@ -975,13 +988,20 @@ def generate_counterfactual_pairs(
                     "friction": mu_v, "stiffness": k_v, "yield_f": yf, "hollow": False,
                 }],
             }
+            arm_worlds.append(w)
+            arm_specs.append((tag, w, meta))
+        if not _pair_passes(arm_worlds):
+            continue
+        for tag, w, meta in arm_specs:
             records.append(_pack_v03_record(
                 f"cf_mat_{p_idx:02d}_{tag}", "counterfactual", "planetary_lift_scene", w, meta, rng, style=2,
                 extra={"cf_pair_id": f"cf_mat_{p_idx:02d}", "cf_type": "material_force", "cf_arm": tag},
             ))
+        p_idx += 1
 
     # Group 3: Wall-thickness CSG cavity swap pairs (thin 8mm vs thick 14mm wall, identical outer vessel)
-    for p_idx in range(per_group):
+    p_idx = 0
+    while p_idx < per_group:
         is_bowl = (p_idx % 2 == 1)
         arch = "hollow_bowl_table" if is_bowl else "fragile_cup_table"
         kind = "hollow_bowl" if is_bowl else "hollow_cup"
@@ -998,6 +1018,7 @@ def generate_counterfactual_pairs(
         yf = _sample_disjoint_bands(rng, b_te["rigid_yield"] if is_bowl else b_te["cup_yield"], 1)
         rel_m = _u(0.10, 0.25, 2)
 
+        arm_worlds, arm_specs = [], []
         for tag, wall_v in (("A", 0.008), ("B", 0.014)):
             vessel = make_hollow_vessel(
                 "bowl" if is_bowl else "cup", regime, (x, y), r, h, wall_v,
@@ -1007,8 +1028,6 @@ def generate_counterfactual_pairs(
                 field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
                 bodies=[_table_body(tx, ty, tz), vessel],
             )
-            if verifier is not None:
-                assert verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"]
             meta = {
                 "archetype": arch,
                 "gravity_key": g_key,
@@ -1020,9 +1039,15 @@ def generate_counterfactual_pairs(
                     "friction": mu, "stiffness": k, "yield_f": yf, "hollow": True, "wall": wall_v,
                 }],
             }
+            arm_worlds.append(w)
+            arm_specs.append((tag, wall_v, w, meta))
+        if not _pair_passes(arm_worlds):
+            continue
+        for tag, wall_v, w, meta in arm_specs:
             records.append(_pack_v03_record(
                 f"cf_cav_{p_idx:02d}_{tag}", "counterfactual", arch, w, meta, rng, style=2,
                 extra={"cf_pair_id": f"cf_cav_{p_idx:02d}", "cf_type": "cavity_wall", "cf_arm": tag, "cf_wall_m": wall_v},
             ))
+        p_idx += 1
 
     return records
