@@ -170,6 +170,7 @@ def _get_gt_rollout_reference(
                     "slide_duration_s": 0.25,
                     "gt_slide_passed": bool(r_slide["passed"]),
                     "gt_slide_tipped": bool(r_slide["tipping_events"]),
+                    "gt_slide_crushed": bool(r_slide["crush_events"]),
                     "gt_slide_disp": (p1_s - p0_s).tolist(),
                 })
             probes[idx] = entry
@@ -346,8 +347,9 @@ def evaluate_world_against_gt(
                                 slide_disp_errs_mm.append(float(1000.0 * abs(dx_pr - dx_gt)))
                             else:
                                 ok_slide = bool(
-                                    (not pr_s["crush_events"])
+                                    pr_s["all_finite"]
                                     and (bool(pr_s["tipping_events"]) == bool(spec["gt_slide_tipped"]))
+                                    and (bool(pr_s["crush_events"]) == bool(spec["gt_slide_crushed"]))
                                 )
                         ok_one = bool(ok_lift and ok_slide)
                     if not ok_one:

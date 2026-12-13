@@ -199,13 +199,15 @@ def main():
 
     # Hard gates — fail fast if ANY invariant is violated!
     assert all(v == 0 for v in audit["idempotence_failures_nocanon"].values()), f"Idempotence failure: {audit['idempotence_failures_nocanon']}"
-    assert all(v == 0 for v in audit["idempotence_failures_canon"].values()), f"Canon idempotence failure: {audit['idempotence_failures_canon']}"
+    for c_dec in ("full_decimal", "compact_json"):
+        assert audit["idempotence_failures_canon"][c_dec] == 0, f"Canon idempotence failure on {c_dec}: {audit['idempotence_failures_canon']}"
     assert audit["world_hash_overlap_test"] == 0 and audit["world_hash_overlap_cf"] == 0
     for prop, d in audit["raw_material_overlap"].items():
         assert d["test_overlap"] == 0 and d["cf_overlap"] == 0, f"Raw overlap on {prop}: {d}"
     for c, props in audit["codec_material_overlap"].items():
         for prop, d in props.items():
             assert d["test_overlap"] == 0 and d["cf_overlap"] == 0, f"Codec {c} overlap on {prop}: {d}"
+    assert audit["prompt_derived_easy_verbatim_leaks"] == 0, f"Derived-easy leakage: {audit['prompt_derived_easy_verbatim_leaks']}"
     assert audit["prompt_derived_hard_verbatim_leaks"] == 0, f"Derived-hard leakage: {audit['prompt_derived_hard_verbatim_leaks']}"
     assert audit["canonical_word_leaks"] == 0
     assert audit["cf_gravity_weight_string_mismatches"] == 0

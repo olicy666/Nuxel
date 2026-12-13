@@ -597,14 +597,14 @@ def describe_world_prompt_v03(
             yf_mn = int(round(item["yield_f"] * 1000.0))
             rel_pct = int(round(item["rel_m"] * 100.0))
             desc = (
-                f"{item['kind']} ({item['regime']}) at xy=({item['x']*100:.1f},{item['y']*100:.1f})cm"
+                f"{item['kind']} ({item['regime']}) at xy=({int(round(item['x']*100))},{int(round(item['y']*100))})cm"
                 f", full_dims=({item['sx']*200:.1f}x{item['sy']*200:.1f}x{item['sz']*200:.1f})cm"
                 f", mass={mass_g}g (unc={rel_pct}%)"
                 f", friction={mu_pct}%, stiffness={k_kn:.3f}kN/m"
                 f", yield={yf_mn}mN"
             )
             if item.get("hollow"):
-                desc += f", hollow wall={item['wall']*1000:.1f}mm"
+                desc += f", hollow wall={int(round(item['wall']*1000))}mm"
             if item.get("stacked_on"):
                 desc += f", resting atop {item['stacked_on']}"
             if item.get("joint"):
@@ -659,14 +659,14 @@ def describe_world_prompt_v03(
             yf_mn = int(round(float(item["yield_f"]) * 1000.0))
             rel_pct = int(round(float(item["rel_m"]) * 100.0))
             desc = (
-                f"{item['kind']} ({item['regime']}) at xy=({item['x']*100:.1f},{item['y']*100:.1f})cm"
+                f"{item['kind']} ({item['regime']}) at xy=({int(round(item['x']*100))},{int(round(item['y']*100))})cm"
                 f", full_dims=({item['sx']*200:.1f}x{item['sy']*200:.1f}x{item['sz']*200:.1f})cm"
                 f", weight={w_str}N (mass_unc={rel_pct}%)"
                 f", breakaway_at_2N={fb_str}N, spring_at_2mm={fc_str}N"
                 f", crush_limit={yf_mn}mN"
             )
             if item.get("hollow"):
-                desc += f", hollow wall={item['wall']*1000:.1f}mm"
+                desc += f", hollow wall={int(round(item['wall']*1000))}mm"
             if item.get("stacked_on"):
                 desc += f", resting atop {item['stacked_on']}"
             if item.get("joint"):
