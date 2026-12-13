@@ -560,10 +560,10 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     cam_cup = (0.88, -0.88, 0.48)
     look_cup = (0.04, 0.0, 0.14)
 
-    # Calibrate on the real prior world to show exact Bayesian numbers
+    # Calibrate on the real prior world to show exact Bayesian numbers (CBF-safe micro_lift 2.85N <= 2.90N)
     prior_cup = copy.deepcopy(tasks["fragile_soft_cup_uncertain"]["world"])
-    obs_probe = tasks["fragile_soft_cup_uncertain"]["env_probe_fn"]({"probe_type": "micro_push", "force_n": 2.78})
-    HierarchicalBayesianCalibrator().update(prior_cup, "target", "target_p", {"probe_type": "micro_push", "force_n": 2.78}, obs_probe)
+    obs_probe = tasks["fragile_soft_cup_uncertain"]["env_probe_fn"]({"probe_type": "micro_lift", "force_n": 2.85})
+    HierarchicalBayesianCalibrator().update(prior_cup, "target", "target_p", {"probe_type": "micro_lift", "force_n": 2.85}, obs_probe)
     cal_m = prior_cup.get_physel("target", "target_p").belief.mass_kg.mean
 
     lf2, _ = _record_mujoco_rollout(
@@ -581,10 +581,8 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     )
 
     def _cup_two_phase(t: float):
-        if t < 0.12:
-            return np.array([2.78, 0.0, 0.0, 0, 0, 0], dtype=float), "P1: CBF Safe Push 2.78N"
-        if t < 0.32:
-            return np.zeros(6), f"Calibrated m={cal_m:.3f}kg!"
+        if t < 0.28:
+            return np.array([0.0, 0.0, 2.85, 0, 0, 0], dtype=float), "P1: CBF Safe Micro-Lift 2.85N"
         return np.array([0.0, 0.0, 3.45, 0, 0, 0], dtype=float), "P2: Calibrated Lift 3.45N"
 
     rf2, _ = _record_mujoco_rollout(
@@ -596,9 +594,9 @@ def render_mujoco_videos(out_dir: Path) -> dict:
         title="Ours: Physel-3D CBF Probe -> Lift",
         status_fn=lambda t, pos, disp, wrench, phase_note, crushed, tipped, max_pen, tilt_deg: (
             f"{phase_note} | z={pos[2]:.2f}m | t={t:.2f}s",
-            "PASS: Calibrated & Lifted Safely (0 Crush!)" if (t >= 0.40 and disp[2] >= 0.03 and not crushed)
-            else (f"Bayesian Update: 0.14 -> {cal_m:.3f} kg (true 0.28)" if t >= 0.12 else "Phase 1: CBF-Safe Probe (2.78N <= 2.90N)"),
-            (5, 122, 85) if (t >= 0.40 and disp[2] >= 0.03 and not crushed) else (30, 64, 175),
+            "PASS: Calibrated & Lifted Safely (0 Crush!)" if (t >= 0.42 and disp[2] >= 0.03 and not crushed)
+            else (f"Bayesian Update: 0.14 -> {cal_m:.3f} kg (true 0.28)" if t >= 0.28 else "Phase 1: CBF-Safe Probe (2.85N <= 2.90N)"),
+            (5, 122, 85) if (t >= 0.42 and disp[2] >= 0.03 and not crushed) else (30, 64, 175),
         ),
     )
     v2 = _side_by_side(lf2, rf2)
