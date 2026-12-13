@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from decimal import Decimal
 import json
 import re
 from pathlib import Path
@@ -516,14 +517,21 @@ def clustered_paired_diff_ci(
 
     First averages each cluster's paired difference (A - B) across the K seeds, then bootstraps over the
     N independent clusters (48 worlds or 48 CF pairs) — never falsely inflating N to N*K!
+    Raises ValueError on mismatched seed counts or cluster IDs (never silently drops missing shards/worlds).
     """
+    if len(seed_rows_a) == 0 or len(seed_rows_a) != len(seed_rows_b):
+        raise ValueError(f"Mismatched seed counts in clustered_paired_diff_ci: {len(seed_rows_a)} vs {len(seed_rows_b)}")
     per_seed_diffs = []
     common_ids = None
-    for ra, rb in zip(seed_rows_a, seed_rows_b):
+    for s_idx, (ra, rb) in enumerate(zip(seed_rows_a, seed_rows_b)):
         ma = {r[id_key]: 100.0 * float(bool(r.get(metric_key, False))) for r in ra}
         mb = {r[id_key]: 100.0 * float(bool(r.get(metric_key, False))) for r in rb}
-        ids = set(ma.keys()) & set(mb.keys())
-        common_ids = ids if common_ids is None else (common_ids & ids)
+        if set(ma.keys()) != set(mb.keys()) or len(ma) == 0:
+            raise ValueError(f"Mismatched cluster IDs on seed index {s_idx}: {len(ma)} vs {len(mb)}")
+        ids = set(ma.keys())
+        if common_ids is not None and ids != common_ids:
+            raise ValueError(f"Inconsistent cluster IDs across seeds at index {s_idx}")
+        common_ids = ids
         per_seed_diffs.append((ma, mb))
     sorted_ids = sorted(common_ids or ())
     cluster_diffs = [
@@ -537,6 +545,7 @@ def clustered_paired_diff_ci(
         "diff_pp": ci["mean"],
         "ci95_lo": ci["ci95_lo"],
         "ci95_hi": ci["ci95_hi"],
+        "ci95_excludes_zero": bool(ci["ci95_lo"] > 0.0 or ci["ci95_hi"] < 0.0) if ci["ci95_lo"] is not None else False,
         "significant_95": bool(ci["ci95_lo"] > 0.0 or ci["ci95_hi"] < 0.0) if ci["ci95_lo"] is not None else False,
     }
 
@@ -659,18 +668,41 @@ def evaluate_v04_counterfactual_pairs(
         pb = next((p for p in bb.physels if p.sign >= 0), bb.physels[0])
         gt_ta = next(b for b in gt_wa.bodies if b.regime == "fixed").physels[0]
         gt_tb = next(b for b in gt_wb.bodies if b.regime == "fixed").physels[0]
+        ta, tb = fa[0].physels[0], fb[0].physels[0]
 
-        grav_ok = (
-            abs(float(wa.field.gravity_mps2[2]) - gt_gz(ra)) < 0.30
-            and abs(float(wb.field.gravity_mps2[2]) - gt_gz(rb)) < 0.30
+        # Strict full-gravity check (zero lateral gx/gy, accurate gz on both arms, cross-arm gz invariant unless cf_gravity_denom)
+        ga_vec = np.asarray(wa.field.gravity_mps2, dtype=float)
+        gb_vec = np.asarray(wb.field.gravity_mps2, dtype=float)
+        grav_ok = bool(
+            abs(ga_vec[0]) < 1e-4 and abs(ga_vec[1]) < 1e-4
+            and abs(gb_vec[0]) < 1e-4 and abs(gb_vec[1]) < 1e-4
+            and abs(float(ga_vec[2]) - gt_gz(ra)) < 0.30
+            and abs(float(gb_vec[2]) - gt_gz(rb)) < 0.30
+            and (cf_type == "cf_gravity_denom" or abs(float(ga_vec[2]) - float(gb_vec[2])) < 1e-4)
+        )
+        # Strict regime, topology, table position/extents, and cross-arm outer geometry/pose invariance
+        regime_topo_ok = bool(
+            len(fa[0].physels) == 1 and len(fb[0].physels) == 1
+            and ba.regime == gt_ba.regime and bb.regime == gt_bb.regime and ba.regime == bb.regime
+            and [p.sign for p in ba.physels] == [p.sign for p in gt_ba.physels]
+            and [p.sign for p in bb.physels] == [p.sign for p in gt_bb.physels]
         )
         abs_geom_ok = bool(
-            float(np.linalg.norm(ba.com_world() - ga["pos"])) < 0.005
-            and float(np.linalg.norm(bb.com_world() - gb["pos"])) < 0.005
+            regime_topo_ok
+            and float(np.linalg.norm(pa.pos - ga["pos"])) < 0.005
+            and float(np.linalg.norm(pb.pos - gb["pos"])) < 0.005
+            and float(np.max(np.abs(pa.pos - pb.pos))) < 1e-4
             and float(np.linalg.norm(_world_oriented_extents(pa) - _world_oriented_extents(gt_pa))) < 0.005
             and float(np.linalg.norm(_world_oriented_extents(pb) - _world_oriented_extents(gt_pb))) < 0.005
-            and float(np.linalg.norm(_world_oriented_extents(fa[0].physels[0]) - _world_oriented_extents(gt_ta))) < 0.008
-            and float(np.linalg.norm(_world_oriented_extents(fb[0].physels[0]) - _world_oriented_extents(gt_tb))) < 0.008
+            and float(np.max(np.abs(_world_oriented_extents(pa) - _world_oriented_extents(pb)))) < 1e-4
+            and float(np.max(np.abs(pa.eps - pb.eps))) < 1e-3
+            and abs(float(np.dot(pa.quat, pb.quat))) > 0.9999
+            and float(np.linalg.norm(ta.pos - gt_ta.pos)) < 0.005
+            and float(np.linalg.norm(tb.pos - gt_tb.pos)) < 0.005
+            and float(np.max(np.abs(ta.pos - tb.pos))) < 1e-4
+            and float(np.linalg.norm(_world_oriented_extents(ta) - _world_oriented_extents(gt_ta))) < 0.008
+            and float(np.linalg.norm(_world_oriented_extents(tb) - _world_oriented_extents(gt_tb))) < 0.008
+            and float(np.max(np.abs(_world_oriented_extents(ta) - _world_oriented_extents(tb)))) < 1e-4
         )
         ma, mb = float(ba.total_mass_belief().mean), float(bb.total_mass_belief().mean)
         mua, mub = float(pa.belief.friction.mean), float(pb.belief.friction.mean)
@@ -680,6 +712,10 @@ def evaluate_v04_counterfactual_pairs(
         def _err_ok(val_a, val_b, gt_a, gt_b, tol=0.05) -> bool:
             return (abs(val_a - gt_a) / max(gt_a, 1e-6) < tol) and (abs(val_b - gt_b) / max(gt_b, 1e-6) < tol)
 
+        def _inv_ok(val_a, val_b, gt_a, gt_b, abs_tol=1e-4, rel_tol=0.05) -> bool:
+            """Non-intervened material parameter must match GT AND be strictly invariant across Arm A & B."""
+            return _err_ok(val_a, val_b, gt_a, gt_b, rel_tol) and (abs(val_a - val_b) <= abs_tol)
+
         if cf_type == "cf_gravity_denom":
             gt_ratio = gb["mass"] / ga["mass"]
             pr_ratio = mb / max(ma, 1e-6)
@@ -687,9 +723,9 @@ def evaluate_v04_counterfactual_pairs(
                 grav_ok and abs_geom_ok and mb > ma
                 and _err_ok(ma, mb, ga["mass"], gb["mass"], 0.05)
                 and abs(pr_ratio / gt_ratio - 1.0) < 0.08
-                and _err_ok(mua, mub, ga["friction"], gb["friction"], 0.05)
-                and _err_ok(ka, kb, ga["stiffness"], gb["stiffness"], 0.05)
-                and _err_ok(ya, yb, ga["yield_f"], gb["yield_f"], 0.05)
+                and _inv_ok(mua, mub, ga["friction"], gb["friction"], abs_tol=1e-4)
+                and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=1.0)
+                and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
             )
             pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": passed, "m_A": ma, "m_B": mb, "gt_m_A": ga["mass"], "gt_m_B": gb["mass"]})
 
@@ -700,9 +736,9 @@ def evaluate_v04_counterfactual_pairs(
                 grav_ok and abs_geom_ok and mub > mua
                 and _err_ok(mua, mub, ga["friction"], gb["friction"], 0.05)
                 and abs(pr_ratio / gt_ratio - 1.0) < 0.08
-                and _err_ok(ma, mb, ga["mass"], gb["mass"], 0.05)
-                and _err_ok(ka, kb, ga["stiffness"], gb["stiffness"], 0.05)
-                and _err_ok(ya, yb, ga["yield_f"], gb["yield_f"], 0.05)
+                and _inv_ok(ma, mb, ga["mass"], gb["mass"], abs_tol=1e-4)
+                and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=1.0)
+                and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
             )
             pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": passed, "mu_A": mua, "mu_B": mub, "gt_mu_A": ga["friction"], "gt_mu_B": gb["friction"]})
 
@@ -713,13 +749,13 @@ def evaluate_v04_counterfactual_pairs(
                 grav_ok and abs_geom_ok and kb > ka
                 and _err_ok(ka, kb, ga["stiffness"], gb["stiffness"], 0.05)
                 and abs(pr_ratio / gt_ratio - 1.0) < 0.08
-                and _err_ok(ma, mb, ga["mass"], gb["mass"], 0.05)
-                and _err_ok(mua, mub, ga["friction"], gb["friction"], 0.05)
-                and _err_ok(ya, yb, ga["yield_f"], gb["yield_f"], 0.05)
+                and _inv_ok(ma, mb, ga["mass"], gb["mass"], abs_tol=1e-4)
+                and _inv_ok(mua, mub, ga["friction"], gb["friction"], abs_tol=1e-4)
+                and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
             )
             pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": passed, "k_A": ka, "k_B": kb, "gt_k_A": ga["stiffness"], "gt_k_B": gb["stiffness"]})
 
-        else:  # cf_wall_only: dynamic expected (Δw, Δw/2, Δw) computed directly from GT!
+        else:  # cf_wall_only: exact Decimal 0.1-mm comparison eliminating binary float boundary artifacts!
             cav_a = [p for p in ba.physels if p.sign < 0]
             cav_b = [p for p in bb.physels if p.sign < 0]
             if len(cav_a) != 1 or len(cav_b) != 1:
@@ -729,32 +765,44 @@ def evaluate_v04_counterfactual_pairs(
                 ca, cb = cav_a[0], cav_b[0]
                 gt_ca = next(p for p in gt_ba.physels if p.sign < 0)
                 gt_cb = next(p for p in gt_bb.physels if p.sign < 0)
-                dw = float(gb["wall"] - ga["wall"])
+                def _d4(v: float) -> Decimal:
+                    return Decimal(f"{float(v):.4f}")
+                dw_d = _d4(gb["wall"]) - _d4(ga["wall"])
                 hier_ok = (
                     ca.level == 1 and ca.parent_pid == "p0" and cb.level == 1 and cb.parent_pid == "p0"
                     and abs(ca.belief.mass_kg.mean) < 1e-9 and abs(cb.belief.mass_kg.mean) < 1e-9
                 )
+                def _d_l2_lt(v1, v2, lim_d: Decimal) -> bool:
+                    sq = sum((_d4(a) - _d4(b)) ** 2 for a, b in zip(v1, v2))
+                    return sq < (lim_d * lim_d)
+                lim3 = Decimal("0.0030")
                 abs_cav_ok = bool(
                     abs_geom_ok
-                    and float(np.linalg.norm(ca.pos - ga["cav_pos"])) < 0.003
-                    and float(np.linalg.norm(cb.pos - gb["cav_pos"])) < 0.003
-                    and float(np.linalg.norm(_world_oriented_extents(ca) - _world_oriented_extents(gt_ca))) < 0.003
-                    and float(np.linalg.norm(_world_oriented_extents(cb) - _world_oriented_extents(gt_cb))) < 0.003
+                    and _d_l2_lt(ca.pos, ga["cav_pos"], lim3)
+                    and _d_l2_lt(cb.pos, gb["cav_pos"], lim3)
+                    and _d_l2_lt(_world_oriented_extents(ca), _world_oriented_extents(gt_ca), lim3)
+                    and _d_l2_lt(_world_oriented_extents(cb), _world_oriented_extents(gt_cb), lim3)
                 )
-                dr = float(0.5 * (ca.size[0] + ca.size[1]) - 0.5 * (cb.size[0] + cb.size[1]))
-                dh = float(ca.size[2] - cb.size[2])
-                dz = float(cb.pos[2] - ca.pos[2])
-                shift_ok = (abs(dr - dw) < 0.002) and (abs(dh - 0.5 * dw) < 0.002) and (abs(dz - dw) < 0.002)
+                dr_d = (Decimal("0.5") * (_d4(ca.size[0]) + _d4(ca.size[1]))) - (Decimal("0.5") * (_d4(cb.size[0]) + _d4(cb.size[1])))
+                dh_d = _d4(ca.size[2]) - _d4(cb.size[2])
+                dz_d = _d4(cb.pos[2]) - _d4(ca.pos[2])
+                lim2 = Decimal("0.0020")
+                shift_ok = (
+                    abs(dr_d - dw_d) < lim2
+                    and abs(dh_d - (Decimal("0.5") * dw_d)) < lim2
+                    and abs(dz_d - dw_d) < lim2
+                )
                 mat_ok = (
-                    _err_ok(ma, mb, ga["mass"], gb["mass"], 0.05)
-                    and _err_ok(mua, mub, ga["friction"], gb["friction"], 0.05)
-                    and _err_ok(ka, kb, ga["stiffness"], gb["stiffness"], 0.05)
-                    and _err_ok(ya, yb, ga["yield_f"], gb["yield_f"], 0.05)
+                    _inv_ok(ma, mb, ga["mass"], gb["mass"], abs_tol=1e-4)
+                    and _inv_ok(mua, mub, ga["friction"], gb["friction"], abs_tol=1e-4)
+                    and _inv_ok(ka, kb, ga["stiffness"], gb["stiffness"], abs_tol=1.0)
+                    and _inv_ok(ya, yb, ga["yield_f"], gb["yield_f"], abs_tol=1e-3)
                 )
                 passed = bool(grav_ok and hier_ok and abs_cav_ok and shift_ok and mat_ok)
                 pair_details.append({
                     "pair_id": pid, "cf_type": cf_type, "passed": passed,
-                    "dw_mm": 1000.0 * dw, "dr_mm": 1000.0 * dr, "dh_mm": 1000.0 * dh, "dz_mm": 1000.0 * dz,
+                    "dw_mm": float(dw_d * 1000), "dr_mm": float(dr_d * 1000),
+                    "dh_mm": float(dh_d * 1000), "dz_mm": float(dz_d * 1000),
                 })
         res_by_type[cf_type].append(passed)
 
@@ -892,39 +940,74 @@ def plot_v04_figures_and_summary(out_dir: Path, report: dict) -> None:
         axes[0].bar(xc - w2, dn, w2, yerr=dn_sd, capsize=3, label="Fixed-Num / Denom-Swap (24p)", color="#0072B2")
         axes[0].bar(xc, wl, w2, label="CSG Wall-Only (8p)", color="#CC79A7")
         axes[0].bar(xc + w2, ov, w2, yerr=ov_sd, capsize=3, label="Overall CF-48 (48p)", color="#009E73")
-        axes[0].set_ylim(0, 114)
+        oracle_diag = report.get("cf_diagnostic_baselines", {}).get("CF_Numerator_Only_Oracle")
+        if oracle_diag is not None:
+            o_pct = float(oracle_diag["overall_cf_pass_pct"])
+            o_den = float(oracle_diag["denom_only_cf_pass_pct"])
+            axes[0].axhline(
+                o_pct, color="#666666", linestyle="--", linewidth=1.1,
+                label=f"Constructed Numerator-Only Control ({o_pct:.1f}% overall / {o_den:.1f}% denom)",
+            )
+        axes[0].set_ylim(0, 122)
         axes[0].set_xticks(xc, [lbl for _, lbl in cf_present], fontsize=8)
         axes[0].set_ylabel("CF Pair Pass Rate (%)")
         axes[0].set_title("48 Independent 1-Factor Counterfactuals (3-Seed)")
-        axes[0].legend(frameon=False, fontsize=7.5)
+        axes[0].legend(frameon=False, fontsize=7.5, loc="upper left")
 
         old_k, new_k = "FullDecimal_OldCanon_N400_S100", "FullDecimal_NewCanon_N400_S100"
         if old_k in agg and new_k in agg:
-            metrics = [("Table Geom", "table_geom_mean"), ("CSG+SDF", "csg_mean"), ("S_joint_dyn", "s_joint_dyn_mean"), ("S_joint_full", "s_joint_full_mean")]
+            per_cond = report.get("per_condition", {})
+            def _seed_sd(base_k: str, raw_key: str) -> float:
+                vals = [
+                    v["splits"]["test_si"][raw_key]
+                    for ck, v in per_cond.items()
+                    if (v.get("base_condition") == base_k or ck.startswith(f"{base_k}_seed"))
+                    and "test_si" in v.get("splits", {})
+                ]
+                return float(np.std(vals, ddof=0)) if vals else 0.0
+            metrics = [
+                ("Table Geom", "table_geom_mean", "table_geom_acc_pct"),
+                ("CSG+SDF", "csg_mean", "csg_geometry_acc_pct"),
+                ("S_joint_dyn", "s_joint_dyn_mean", "s_joint_dyn_pct"),
+                ("S_joint_full", "s_joint_full_mean", "s_joint_full_pct"),
+            ]
             xa = np.arange(len(metrics))
-            axes[1].bar(xa - 0.18, [agg[old_k]["test_si"][mk] for _, mk in metrics], 0.36, label="v0.3 Size-Sorted Canon (3-Seed)", color="#D55E00")
-            axes[1].bar(xa + 0.18, [agg[new_k]["test_si"][mk] for _, mk in metrics], 0.36, label="v0.4 Closest-Identity Canon (3-Seed)", color="#009E73")
-            axes[1].set_ylim(0, 114)
-            axes[1].set_xticks(xa, [lbl for lbl, _ in metrics], fontsize=8.5)
+            old_vals = [agg[old_k]["test_si"][mk] for _, mk, _ in metrics]
+            old_sds = [_seed_sd(old_k, rk) for _, _, rk in metrics]
+            new_vals = [agg[new_k]["test_si"][mk] for _, mk, _ in metrics]
+            new_sds = [_seed_sd(new_k, rk) for _, _, rk in metrics]
+            axes[1].bar(xa - 0.18, old_vals, 0.36, yerr=old_sds, capsize=3, label="v0.3 Size-Sorted Canon (3-Seed)", color="#D55E00")
+            axes[1].bar(xa + 0.18, new_vals, 0.36, yerr=new_sds, capsize=3, label="v0.4 Closest-Identity Canon (3-Seed)", color="#009E73")
+            axes[1].set_ylim(0, 122)
+            axes[1].set_xticks(xa, [lbl for lbl, _, _ in metrics], fontsize=8.5)
             axes[1].set_ylabel("Held-Out SI Test Rate (%)")
             axes[1].set_title("v0.3 Size-Sorted vs. v0.4 Closest-Identity (N=400, S=100)")
-            axes[1].legend(frameon=False, fontsize=8)
+            axes[1].legend(frameon=False, fontsize=8, loc="upper left")
         fig.savefig(out_dir / "fig11_v04_cf48_and_canon.png", dpi=300)
         plt.close(fig)
 
     # Write Markdown summary
-    lines = ["# Physel-3D v0.4 (Bench 10) Verified 3-Seed Summary", ""]
+    mj_ver = report.get("mujoco_version", "unknown")
+    lines = [
+        "# Physel-3D v0.4 (Bench 10) Verified 3-Seed Summary",
+        "",
+        f"- **Runtime Physics Engine**: MuJoCo `{mj_ver}` (no fallback; `gt_controlled_rollout_ok` measures GT behavioral rollout equivalence).",
+        "- **CSG Cavity Metric**: `CSG Hollow-24 (%)` reports 216-point (`6³`) inside/outside SDF sign agreement on the `N=24` hollow worlds only (`CSG All` mixes 24 hollow + 24 solid worlds).",
+        "",
+    ]
     lines += [
         "## 1. Codec GT References (OOD Test N=48 & CF-48)",
         "",
-        "| Reference | Grammar (%) | CSG+SDF (%) | Mat <5% (%) | GT-Rollout (%) | S_joint_dyn (%) | S_joint_full (%) | CF-48 (%) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Reference | Grammar (%) | CSG All (%) | CSG Hollow-24 (%) | Mat <5% (%) | GT-Rollout (%) | S_joint_dyn (%) | S_joint_full (%) | CF-48 (%) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for k, v in report["codec_gt_references"]["test_refs"].items():
         cf_v = report["codec_gt_references"]["cf_refs"].get(k, {}).get("overall_cf_pass_pct")
         cf_s = "-" if cf_v is None else f"{cf_v:.1f}"
+        hol_v = v.get("csg_hollow_subset_acc_pct")
+        hol_s = "-" if hol_v is None else f"{hol_v:.1f}"
         lines.append(
-            f"| {k} | {v['grammar_valid_pct']:.1f} | {v['csg_geometry_acc_pct']:.1f} | {v['acc_material_5pct']:.1f} | "
+            f"| {k} | {v['grammar_valid_pct']:.1f} | {v['csg_geometry_acc_pct']:.1f} | {hol_s} | {v['acc_material_5pct']:.1f} | "
             f"{v['gt_controlled_rollout_pct']:.1f} | {v['s_joint_dyn_pct']:.1f} | **{v['s_joint_full_pct']:.1f}** | {cf_s} |"
         )
 
@@ -935,8 +1018,8 @@ def plot_v04_figures_and_summary(out_dir: Path, report: dict) -> None:
     ):
         lines += [
             "", title, "",
-            "| Condition | Seeds | Grammar (%) | Table Geom (%) | Mat <5% (%) | Band Hit (%) | Seen Snap (%) | S_joint_dyn (%) | S_joint_full (%) | Interp / Extrap Full (%) | Per-Seed Full (%) |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+            "| Condition | Seeds | Grammar (%) | Table Geom (%) | CSG Hollow-24 (%) | Mat 1% / 3% / 5% (%) | Band Hit (%) | Seen Snap (%) | S_joint_dyn (%) | S_joint_full (%) | Interp / Extrap Full (%) | Per-Seed Full (%) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
         ]
         for base_name, splits in agg.items():
             if split_key not in splits:
@@ -944,9 +1027,12 @@ def plot_v04_figures_and_summary(out_dir: Path, report: dict) -> None:
             r = splits[split_key]
             ie = f"{r['interp_full_mean']:.1f} / {r['extrap_full_mean']:.1f}" if r.get("interp_full_mean") is not None else "-"
             ps = ", ".join(f"{v:.1f}" for v in r["per_seed_s_joint_full"])
+            m_str = f"{r['acc_material_1pct_mean']:.1f} / {r['acc_material_3pct_mean']:.1f} / {r['acc_material_5pct_mean']:.1f}"
+            hol_m = r.get("csg_hollow_mean")
+            hol_s = "-" if hol_m is None else f"{hol_m:.1f}"
             lines.append(
-                f"| {base_name} | {r['n_seeds']} | {r['grammar_mean']:.1f} | {r['table_geom_mean']:.1f} | "
-                f"{r['acc_material_5pct_mean']:.1f} ± {r['acc_material_5pct_std']:.1f} | {r['band_hit_mean']:.1f} | {r['seen_snap_mean']:.1f} | "
+                f"| {base_name} | {r['n_seeds']} | {r['grammar_mean']:.1f} | {r['table_geom_mean']:.1f} | {hol_s} | "
+                f"{m_str} | {r['band_hit_mean']:.1f} | {r['seen_snap_mean']:.1f} | "
                 f"{r['s_joint_dyn_mean']:.1f} ± {r['s_joint_dyn_std']:.1f} | **{r['s_joint_full_mean']:.1f} ± {r['s_joint_full_std']:.1f}** | {ie} | [{ps}] |"
             )
 
@@ -976,13 +1062,14 @@ def plot_v04_figures_and_summary(out_dir: Path, report: dict) -> None:
 
     if report.get("clustered_paired_diff_ci95"):
         lines += [
-            "", "## 6. World-Clustered / Pair-Clustered Paired-Difference Bootstrap 95% CIs (B=1000)", "",
-            "| Comparison | Clusters | Seeds | Diff (pp) | Paired 95% CI | Significant (p<0.05) |",
+            "", "## 6. World-Clustered / Pair-Clustered Paired-Difference Bootstrap 95% CIs (B=1000, Conditional on 3 Training Seeds)", "",
+            "| Comparison | Clusters | Seeds | Diff (pp) | Paired 95% CI | 95% CI Excludes Zero |",
             "|---|---:|---:|---:|---:|---|",
         ]
         for label, d in report["clustered_paired_diff_ci95"].items():
+            excl = d.get("ci95_excludes_zero", d.get("significant_95", False))
             lines.append(
-                f"| {label} | {d['n_clusters']} | {d['n_seeds']} | {d['diff_pp']:+.1f} | [{d['ci95_lo']:+.1f}, {d['ci95_hi']:+.1f}] | {d['significant_95']} |"
+                f"| {label} | {d['n_clusters']} | {d['n_seeds']} | {d['diff_pp']:+.1f} | [{d['ci95_lo']:+.1f}, {d['ci95_hi']:+.1f}] | {excl} |"
             )
 
     (out_dir / "summary_v04.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1017,12 +1104,15 @@ def main():
             merged_conds[ck] = cv
 
     try:
-        import mujoco  # noqa: F401
+        import mujoco as _mj
+        mj_version = getattr(_mj, "__version__", "unknown")
         verifier = MuJoCoVerifier()
     except ImportError as exc:
         if not args.allow_no_mujoco:
             raise ImportError("MuJoCo is required for Bench 10 evaluation.") from exc
+        mj_version = "unavailable"
         verifier = None
+    print(f"Runtime MuJoCo version: {mj_version}", flush=True)
 
     gt_cache: dict = {}
     print("Evaluating v0.4 Codec GT References (OOD Test-48 + CF-48)...", flush=True)
@@ -1086,6 +1176,7 @@ def main():
                 "grammar_mean": _ms("grammar_valid_pct")[0],
                 "table_geom_mean": _ms("table_geom_acc_pct")[0],
                 "csg_mean": _ms("csg_geometry_acc_pct")[0],
+                "csg_hollow_mean": _ms("csg_hollow_subset_acc_pct")[0],
                 "acc_material_1pct_mean": _ms("acc_material_1pct")[0],
                 "acc_material_3pct_mean": _ms("acc_material_3pct")[0],
                 "acc_material_5pct_mean": _ms("acc_material_5pct")[0],
@@ -1166,6 +1257,7 @@ def main():
 
     report = {
         "benchmark": "bench10_v04_ood_3seed",
+        "mujoco_version": mj_version,
         "model_path": model_path,
         "n_test": len(test_records),
         "n_cf_pairs": len(cf_records) // 2,

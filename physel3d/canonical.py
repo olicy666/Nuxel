@@ -2,9 +2,10 @@
 
 Guarantees:
 1. Exact geometric invariance: max |sdf(C(W)) - sdf(W)| < 1e-8 m.
-2. Bitwise canonical uniqueness across body permutations, physel permutations,
-   quaternion sign flips (q -> -q), chiral octahedral/dihedral superquadric symmetries,
-   and axisymmetric cylinder yaw spins.
+2. Deterministic canonical uniqueness (up to exact continuous floating-point tie/symmetry equality)
+   across body permutations, physel permutations, quaternion sign flips (q -> -q), chiral
+   octahedral/dihedral superquadric symmetries, and axisymmetric cylinder yaw spins, and strict
+   1-round idempotence under decimal codec quantization.
 3. Cycle-safe support-graph topological ordering via Tarjan SCC condensation + Morton 3D key.
 """
 
@@ -228,23 +229,41 @@ def canonicalize_body(
     b = copy.deepcopy(body)
     canon_physels = [canonicalize_physel(p, mode=mode) for p in b.physels]
 
-    def _physel_key(p: Physel):
+    pid_to_p = {p.pid: p for p in canon_physels}
+
+    def _physel_base_key(p: Physel):
         vol = round(p.volume_estimate(), 7)
         qpos = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.pos)
         qsize = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.size)
         qeps = tuple(int(round(float(v) * 1000.0)) for v in p.eps)
         qquat = tuple(int(round(float(v) * 10000.0)) for v in p.quat)
+        mb = p.belief
         qmat = (
-            round(float(p.belief.mass_kg.mean), 5),
-            round(float(p.belief.mass_kg.std), 5),
-            round(float(p.belief.friction.mean), 4),
-            round(float(p.belief.friction.std), 4),
-            round(float(p.belief.stiffness_npm.mean), 2),
-            round(float(p.belief.stiffness_npm.std), 2),
-            round(float(p.belief.yield_force_n.mean), 3),
-            round(float(p.belief.yield_force_n.std), 3),
+            round(float(mb.mass_kg.mean), 12),
+            round(float(mb.mass_kg.relative_uncertainty()), 2),
+            round(float(mb.mass_kg.std), 12),
+            round(float(mb.friction.mean), 12),
+            round(float(mb.friction.relative_uncertainty()), 2),
+            round(float(mb.friction.std), 12),
+            round(float(mb.stiffness_npm.mean), 12),
+            round(float(mb.stiffness_npm.relative_uncertainty()), 2),
+            round(float(mb.stiffness_npm.std), 12),
+            round(float(mb.yield_force_n.mean), 12),
+            round(float(mb.yield_force_n.std), 12),
         )
-        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, qmat, 0 if p.parent_pid is None else 1)
+        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, qmat)
+
+    def _physel_key(p: Physel):
+        # Resolve full structural parent lineage independent of input pid names (cycle-guarded)
+        lineage = []
+        seen = {p.pid}
+        cur_pid = p.parent_pid
+        while cur_pid is not None and cur_pid in pid_to_p and cur_pid not in seen:
+            seen.add(cur_pid)
+            parent_p = pid_to_p[cur_pid]
+            lineage.append(_physel_base_key(parent_p))
+            cur_pid = parent_p.parent_pid
+        return (_physel_base_key(p), len(lineage), tuple(lineage))
 
     canon_physels.sort(key=_physel_key)
     pid_remap: dict[str, str] = {}
@@ -364,18 +383,21 @@ def canonicalize_world(
                 tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in p.size),
                 tuple(int(round(float(v) * 1000.0)) for v in p.eps),
                 tuple(int(round(float(v) * 10000.0)) for v in p.quat),
-                round(float(p.belief.mass_kg.mean), 5),
-                round(float(p.belief.mass_kg.std), 5),
-                round(float(p.belief.friction.mean), 4),
-                round(float(p.belief.friction.std), 4),
-                round(float(p.belief.stiffness_npm.mean), 2),
-                round(float(p.belief.stiffness_npm.std), 2),
-                round(float(p.belief.yield_force_n.mean), 3),
-                round(float(p.belief.yield_force_n.std), 3),
+                round(float(p.belief.mass_kg.mean), 12),
+                round(float(p.belief.mass_kg.relative_uncertainty()), 2),
+                round(float(p.belief.mass_kg.std), 12),
+                round(float(p.belief.friction.mean), 12),
+                round(float(p.belief.friction.relative_uncertainty()), 2),
+                round(float(p.belief.friction.std), 12),
+                round(float(p.belief.stiffness_npm.mean), 12),
+                round(float(p.belief.stiffness_npm.relative_uncertainty()), 2),
+                round(float(p.belief.stiffness_npm.std), 12),
+                round(float(p.belief.yield_force_n.mean), 12),
+                round(float(p.belief.yield_force_n.std), 12),
             )
             for p in b.physels
         )
-        fill_val = round(float(b.fill_ratio_belief.mean), 4) if b.fill_ratio_belief is not None else 0.0
+        fill_val = round(float(b.fill_ratio_belief.mean), 12) if b.fill_ratio_belief is not None else 0.0
         has_cont = 0 if b.container_id is None else 1
         return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, has_cont, fill_val, p_sig)
 

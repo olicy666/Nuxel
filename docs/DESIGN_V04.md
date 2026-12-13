@@ -21,9 +21,11 @@
    - **Disjoint Continuous Gravity Bands (`0.01 m/s²` grid)**:
      - Train: `|g| ∈ [1.50, 3.20] ∪ [6.50, 10.20] m/s²`.
      - Held-Out OOD Test & CF: **Interpolation gap** `[3.80, 5.80] m/s²` + **Extrapolation band** `[10.80, 12.20] m/s²` (strictly disjoint from train; upper bound `12.20` guarantees `1.45 × 0.60 × 12.20 = 10.61 N < 11.0 N` rigid yield so continuous `Original_GT` passes 100% cleanly). Interpolation vs. extrapolation subsets are reported separately.
-   - **Strictly Disjoint Unseen Probe Loads (100% Elastic Regime)**:
-     - Normal load `N_load`: Train `{1.50, 2.00, 2.50, 4.00} N`; Held-Out Test & CF `[2.90, 3.70] ∪ [5.70, 6.30] N` (strictly disjoint from train; `0.01 N` resolution).
-     - Spring indentation `dx`: Train `{0.5, 1.0, 1.5, 2.5} mm`; Held-Out Test & CF `{1.2, 2.0} mm` (`max F_comp = 2700 × 0.002 = 5.40 N < 6.6 N` minimum cup yield — strictly linear-elastic for every object!).
+   - **Strictly Disjoint Unseen Probe Loads & Post-Audit Protocol Record**:
+     - Normal load `N_load`: Train continuous `0.01 N` grid over `[1.50, 2.60] ∪ [4.00, 5.20] N` (232 unique values in frozen Bench 10 corpus); Held-Out Test & CF `[2.90, 3.70] ∪ [5.70, 6.30] N` (strictly disjoint from train).
+     - Spring indentation `dx`: Train `{0.5, 0.8, 1.0, 1.5, 1.6, 2.5} mm` (6 values); Held-Out Test & CF `{1.2, 2.0} mm` (`max F_comp = 2700 × 0.002 = 5.40 N < 6.6 N` minimum cup yield — 100% strictly linear-elastic on all OOD test & CF objects).
+     - *Frozen-Corpus Audit Disclosure (H4)*: In the frozen Bench 10 training set (`1,606` dynamic objects), `28` spring probes (`k·dx > F_yield`) and `24` normal-load probes (`N_load > F_yield`) exceeded `F_yield` before the post-audit elastic cap was added to `sample_procedural_world_v04()`; **0%** of OOD Test-48 and CF-48 probes exceeded `F_yield`.
+     - *Scope & Anti-Shortcut Disclosure (C1)*: Because the fixed 2-decimal parameter grid with 4-decimal exact products admits a discrete modular-suffix decoder (`MG mod 1000`) and narrow stiffness pair clusters (`[1503, 1614]` vs `[2505, 2690]`), Bench 10 establishes **high-precision, denominator-sensitive held-out numerical inversion across unseen gravities, loads, indentations, and disjoint material bands**, NOT arbitrary-precision continuous arithmetic or general symbolic physical reasoning.
      - All 4 material target bands remain strictly disjoint across train vs. test/CF (`0` raw and encoded overlap across all codecs); `planetary_lift_scene` samples across `mass_all` in both train and test/CF to eliminate archetype–mass drift.
    - **48 Independent 1-Factor Counterfactual Pairs (6 × 8, Closing the Numerator-Lookup Shortcut)**:
      1. `cf_gravity_denom` (8 pairs): **Fixed exact integer-product `W = m_A g_A = m_B g_B`**, ONLY unseen `|g|` varies (`[10.80, 12.20]` vs. `[3.80, 5.80]`).
@@ -35,7 +37,7 @@
 
 3. **Strictly Equal-Information System Prompts, Stratified `1:1:2` Mixed Training & 3-Seed Rigor**:
    - All codecs share an identical verbatim physics & field-semantic specification (defining all 6 `F`, 3 `B`, 20 `P` including `meta`/`parent`, and 7 `EJ` slots), differing solely in exact codec serialization/quantization rules (including `RANGES`, `log10`, symmetric odd-grid `1022` vs. `1023`, and decimal ties-to-even).
-   - **Stratified `SI:Easy:Hard = 1:1:2` Mixed-Prompt Training**: Stratified by `(archetype, gravity_band)` to eliminate `index % 3` confounding; epoch 2 swaps Hard world assignments so every world is supervised in `DerivedHard` at least once. Fixed prompt schedule across all codecs and seeds.
+   - **Stratified `SI:Easy:Hard ≈ 1:1:2` Mixed-Prompt Training**: Stratified by `(archetype, gravity_band)` to eliminate `index % 3` confounding; epoch 2 swaps Hard world assignments so every world receives Hard supervision exactly once (actual frozen-corpus counts after MuJoCo rejection sampling: Epoch 1 `295 / 295 / 610`, Epoch 2 `307 / 303 / 590`, total `602 SI : 598 Easy : 1200 Hard`). Fixed prompt schedule across all codecs and seeds. Note that `FullDecimal_Calc` matches sample count and optimizer steps (`S=150`) while adding `+28.4%` supervised target tokens (`970,219` vs `755,526`).
    - **Two-Wave 3× RTX 4090 Protocol (`seeds = 42, 123, 2026`, 1 GPU/seed, seed-isolated adapters & JSON keys)**:
      - **Wave 1 (Core Codec Matrix, 3 seeds × 3 primary codecs, `N=1200, S=150`)**: `Opaque10_Direct`, `FullDecimal_Direct`, `CompactJSON_Direct` evaluated on ALL 4 suites (`SI-48`, `Easy-48`, `OOD-Hard-48`, `CF-48` = 96 arms).
      - **Wave 2 (Controlled Ablations, 3 seeds)**:

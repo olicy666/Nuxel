@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
 import re
 import time
 
@@ -1142,9 +1143,17 @@ def sample_procedural_world_v04(
     def _u(lo, hi, dec=2):
         return float(np.round(rng.uniform(lo, hi), dec))
 
-    def _probe_params():
-        n_ld = round(_sample_int_band(rng, n_load_bands, 0.01), 2)
-        dx_mm = float(dx_choices[int(rng.integers(len(dx_choices)))])
+    def _probe_params(stiff: float, yf: float):
+        # Strictly enforce elastic probing (k * dx < 0.90 * F_yield and N_load < 0.90 * F_yield) within disjoint bands
+        max_n_c = int(math.floor(0.90 * float(yf) * 100.0))
+        valid_n_bands = [(lo, min(hi, max_n_c)) for lo, hi in n_load_bands if lo <= min(hi, max_n_c)]
+        if valid_n_bands:
+            n_ld = round(_sample_int_band(rng, tuple(valid_n_bands), 0.01), 2)
+        else:
+            n_ld = round(n_load_bands[0][0] * 0.01, 2)
+        valid_dx = [dx for dx in dx_choices if float(stiff) * (dx / 1000.0) < 0.90 * float(yf)]
+        dx_pool = valid_dx if valid_dx else [min(dx_choices)]
+        dx_mm = float(dx_pool[int(rng.integers(len(dx_pool)))])
         return n_ld, dx_mm
 
     tx = _u(0.55, 0.85, 2)
@@ -1163,7 +1172,7 @@ def sample_procedural_world_v04(
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
         yf = _sample_disjoint_bands(rng, cup_yield_bands, 1)
         rel_m, wall = _u(0.10, 0.45), _u(0.008, 0.012, 3)
-        n_ld, dx_mm = _probe_params()
+        n_ld, dx_mm = _probe_params(k, yf)
         bodies.append(make_hollow_vessel("cup", "elastoplastic", (x, y), r, h, wall, _make_belief(m, mu, k, yf, rel_m=rel_m)))
         obj_meta.append({
             "kind": "hollow_cup", "regime": "elastoplastic", "x": x, "y": y,
@@ -1180,7 +1189,7 @@ def sample_procedural_world_v04(
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
         yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         rel_m, wall = _u(0.05, 0.25), _u(0.009, 0.014, 3)
-        n_ld, dx_mm = _probe_params()
+        n_ld, dx_mm = _probe_params(k, yf)
         bodies.append(make_hollow_vessel("bowl", "rigid", (x, y), r, h, wall, _make_belief(m, mu, k, yf, rel_m=rel_m), is_bowl=True))
         obj_meta.append({
             "kind": "hollow_bowl", "regime": "rigid", "x": x, "y": y,
@@ -1200,7 +1209,7 @@ def sample_procedural_world_v04(
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
         yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         rel_m = _u(0.05, 0.35)
-        n_ld, dx_mm = _probe_params()
+        n_ld, dx_mm = _probe_params(k, yf)
         bodies.append(PhyselBody("block", "rigid", [
             Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                    belief=_make_belief(m, mu, k, yf, rel_m=rel_m))
@@ -1220,8 +1229,8 @@ def sample_procedural_world_v04(
         mu1, mu2 = _sample_disjoint_bands(rng, fric_bands, 2), _sample_disjoint_bands(rng, fric_bands, 2)
         k1, k2 = _sample_disjoint_bands(rng, stiff_bands, 0), _sample_disjoint_bands(rng, stiff_bands, 0)
         y1, y2 = _sample_disjoint_bands(rng, rigid_yield_bands, 1), _sample_disjoint_bands(rng, rigid_yield_bands, 1)
-        n1, dx1 = _probe_params()
-        n2, dx2 = _probe_params()
+        n1, dx1 = _probe_params(k1, y1)
+        n2, dx2 = _probe_params(k2, y2)
         bodies.extend([
             PhyselBody("base_box", "rigid", [
                 Physel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
@@ -1253,7 +1262,7 @@ def sample_procedural_world_v04(
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
         yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         lim, j_fric, j_damp = _u(0.20, 0.40), _u(1.2, 3.8, 1), _u(1.0, 3.5, 1)
-        n_ld, dx_mm = _probe_params()
+        n_ld, dx_mm = _probe_params(k, yf)
         bodies.append(PhyselBody("drawer", "articulated", [
             Physel("p0", [x, y, sz + 0.06], [1, 0, 0, 0], [sx, sy, sz], [0.15, 0.15],
                    belief=_make_belief(m, mu, k, yf, rel_m=0.10))
@@ -1279,14 +1288,14 @@ def sample_procedural_world_v04(
         kc = _sample_disjoint_bands(rng, stiff_bands, 0)
         yfc = _sample_disjoint_bands(rng, cup_yield_bands, 1)
         wall = _u(0.008, 0.011, 3)
-        nc, dxc = _probe_params()
+        nc, dxc = _probe_params(kc, yfc)
         sx, sy, sz = _u(0.055, 0.075, 3), _u(0.045, 0.060, 3), _u(0.045, 0.065, 3)
         xb, yb = _u(-0.28, -0.14), _u(-0.15, 0.15)
         mb = _sample_disjoint_bands(rng, mass_bands, 2)
         mub = _sample_disjoint_bands(rng, fric_bands, 2)
         kb = _sample_disjoint_bands(rng, stiff_bands, 0)
         yfb = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
-        nb, dxb = _probe_params()
+        nb, dxb = _probe_params(kb, yfb)
         bodies.extend([
             make_hollow_vessel("cup", "elastoplastic", (xc, yc), r, h, wall, _make_belief(mc, muc, kc, yfc, rel_m=0.25)),
             PhyselBody("block", "rigid", [

@@ -163,3 +163,91 @@ def test_v04_ood_mujoco_gt_passes_both_interp_and_extrap():
         w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
         ev = evaluate_world_against_gt(w, r, verifier=verifier)
         assert ev["s_joint_full"] is True, f"Original_GT failed on {r['id']} ({r['gravity_band']}): {ev}"
+
+
+def test_v04_astra_h3_h5_symmetry_promotion_and_tiebreak_regressions():
+    """Regressions for Astra high audit H3 (symmetry promotion after decimal quantization) & H5 (std tie-break)."""
+    # H3a: size=[0.66001, 0.66002, 0.05] with eps=[0.20, 1.00] @ Rz(45 deg) promotes D4_Z -> SO(2)_Z after rounding!
+    q45 = quat_normalize([np.cos(np.pi / 8.0), 0.0, 0.0, np.sin(np.pi / 8.0)])
+    w_h3a = PhyselWorld(bodies=[PhyselBody("b", "rigid", [
+        Physel("p0", [0.0, 0.0, 0.05], q45, [0.66001, 0.66002, 0.05], [0.20, 1.00])
+    ])])
+    # H3b: eps=[0.20, 0.201] @ Rx(60 deg) promotes D4_Z -> O_24 after rounding!
+    q60x = quat_normalize([np.cos(np.pi / 6.0), np.sin(np.pi / 6.0), 0.0, 0.0])
+    w_h3b = PhyselWorld(bodies=[PhyselBody("b", "rigid", [
+        Physel("p0", [0.0, 0.0, 0.05], q60x, [0.07, 0.05, 0.04], [0.20, 0.201])
+    ])])
+    for w_case in (w_h3a, w_h3b):
+        for codec in ("full_decimal", "compact_json"):
+            s1 = encode_world_codec(w_case, codec=codec, canonicalize=True)
+            w1 = decode_world_codec(s1, codec=codec, strict=True)
+            s2 = encode_world_codec(w1, codec=codec, canonicalize=True)
+            assert s1 == s2, f"H3 1-round idempotence failed on {codec}:\n{s1}\nvs\n{s2}"
+
+    # H5: mass.std 0.102499 vs 0.102501 (same round(std, 5) = 0.10250, different encoded rel_std 0.20 vs 0.21!)
+    b_a = PhyselBody("a", "rigid", [Physel("p0", [0, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2],
+                                           belief=MaterialBelief(mass_kg=GaussianParam(0.50, 0.102499)))])
+    b_b = PhyselBody("b", "rigid", [Physel("p0", [0, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2],
+                                           belief=MaterialBelief(mass_kg=GaussianParam(0.50, 0.102501)))])
+    for codec in ("full_decimal", "compact_json"):
+        s_ab = encode_world_codec(PhyselWorld(bodies=[b_a, b_b]), codec=codec, canonicalize=True)
+        s_ba = encode_world_codec(PhyselWorld(bodies=[b_b, b_a]), codec=codec, canonicalize=True)
+        assert s_ab == s_ba, f"H5 body-swap uniqueness failed on {codec}"
+
+
+def test_v04_astra_h1_h2_h4_cf_strict_invariance_and_elastic_cap():
+    """Regressions for Astra high audit H1 (exact decimal 2.0mm CF boundary), H2 (full cross-arm invariance), H4 (elastic cap)."""
+    # H4: newly sampled v0.4 train scenes enforce elastic probing (k*dx < F_yield and N_load < F_yield)
+    tr_new, _ = generate_v04_corpus(24, split="train", seed=777, verify_with_mujoco=False)
+    for r in tr_new:
+        for o in r["meta"]["objects"]:
+            assert o["stiffness"] * (o["probe_dx_mm"] / 1000.0) < o["yield_f"]
+            assert o["probe_normal_n"] < o["yield_f"]
+
+    cf = generate_v04_counterfactual_pairs(seed=303, verify_with_mujoco=False)
+    base_preds = {r["id"]: r["targets"]["full_decimal"] for r in cf}
+
+    def _eval_mutated(mutate_fn):
+        mut_preds = []
+        for r in cf:
+            w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            mutate_fn(r, w)
+            mut_preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": encode_world_codec(w, "full_decimal", canonicalize=False)})
+        return evaluate_v04_counterfactual_pairs(mut_preds, codec="full_decimal", cf_records=cf)
+
+    # H2a: lateral gx = 9.0 m/s^2 must fail 0/48!
+    assert _eval_mutated(lambda r, w: setattr(w.field, "gravity_mps2", np.array([9.0, 0.0, w.field.gravity_mps2[2]])))["overall_cf_pass_pct"] == 0.0
+
+    # H2b: shifting Arm B table z by +1.0 m must fail 0/48!
+    def _shift_table_b(r, w):
+        if r["cf_arm"] == "B":
+            for b in w.bodies:
+                if b.regime == "fixed":
+                    b.physels[0].pos[2] += 1.0
+    assert _eval_mutated(_shift_table_b)["overall_cf_pass_pct"] == 0.0
+
+    # H2c: swapping rigid <-> elastoplastic regime on Arm B must fail 0/48!
+    def _swap_regime_b(r, w):
+        if r["cf_arm"] == "B":
+            for b in w.bodies:
+                if b.regime != "fixed":
+                    b.regime = "elastoplastic" if b.regime == "rigid" else "rigid"
+    assert _eval_mutated(_swap_regime_b)["overall_cf_pass_pct"] == 0.0
+
+    # H2d: drifting non-intervened mass by 0.01 kg on cf_friction_num Arm B must fail cf_friction_num!
+    def _drift_mass_fnum(r, w):
+        if r["cf_type"] == "cf_friction_num" and r["cf_arm"] == "B":
+            for b in w.bodies:
+                if b.regime != "fixed":
+                    b.physels[0].belief.mass_kg = GaussianParam(b.physels[0].belief.mass_kg.mean + 0.01, 0.05)
+    assert _eval_mutated(_drift_mass_fnum)["by_type_pct"]["cf_friction_num"] == 0.0
+
+    # H1: exact 2.0 mm error on dh_mm in cf_wall_only MUST fail strictly (< 2.0 mm)!
+    def _exact_2mm_dh(r, w):
+        if r["cf_type"] == "cf_wall_only" and r["cf_arm"] == "B":
+            for b in w.bodies:
+                if b.regime != "fixed":
+                    for p in b.physels:
+                        if p.sign < 0:
+                            p.size[2] += 0.0020  # shifts dh by exact -2.0 mm (error == 2.0 mm, must NOT pass!)
+    assert _eval_mutated(_exact_2mm_dh)["by_type_pct"]["cf_wall_only"] == 0.0
