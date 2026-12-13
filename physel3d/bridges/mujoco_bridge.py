@@ -108,9 +108,23 @@ def _inertia(body, mass):
     frame_rot = quat_to_rotmat(solids[0].quat)
     I_body = frame_rot.T @ I_total @ frame_rot
     diag = np.diag(I_body)
-    # Fallback positive inertia floor so MuJoCo never rejects thin or near-hollow shells
     floor = max(1e-6, float(mass) * 1e-5)
-    return [float(max(v, floor)) for v in diag]
+    ix, iy, iz = [float(max(v, floor)) for v in diag]
+    # Enforce exact rigid-body triangle inequality (I_a + I_b >= I_c) required by MuJoCo
+    total_i = ix + iy + iz
+    max_i = max(ix, iy, iz)
+    if 2.0 * max_i > total_i:
+        bump = 0.55 * (2.0 * max_i - total_i) + 1e-8
+        if ix == max_i:
+            iy += bump
+            iz += bump
+        elif iy == max_i:
+            ix += bump
+            iz += bump
+        else:
+            ix += bump
+            iy += bump
+    return [ix, iy, iz]
 
 
 def compile_to_mujoco_xml(
@@ -120,6 +134,7 @@ def compile_to_mujoco_xml(
 ) -> str:
     """Compile a PhysIR world into a self-contained MuJoCo XML string."""
     root = ET.Element("mujoco", model="physel3d")
+    ET.SubElement(root, "compiler", balanceinertia="true")
     ET.SubElement(root, "option", gravity=_fmt(world.field.gravity_mps2),
                   timestep=f"{float(timestep):.9g}", integrator="implicitfast")
     asset = ET.SubElement(root, "asset")
