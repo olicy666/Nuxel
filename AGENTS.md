@@ -3,7 +3,10 @@
 ## Project Purpose
 Physel-3D is a compact, differentiable, solid mechanical 3D representation built natively for Physical AI and general foundation models, paired with its lossless declarative dual form (`PhysIR`) and a three-way bridge compiler (MuJoCo, Blender/3DGS, general LLMs).
 
-See `docs/DESIGN.md` for the full mathematical specification and benchmark protocol.
+See `docs/DESIGN.md` (v0.1) and `docs/DESIGN_V02.md` (v0.2 scaling & canonicalization spec) for the full mathematical specification and benchmark protocol.
+
+## Collaboration & Effort Standard
+- All OpenAI Codex CLI delegations and reviews for this repository MUST use `--model gpt-6.3-astra --effort high`.
 
 ## Hard Engineering & Scientific Rules
 1. **No fake results, no hardcoded metrics, no silent fallbacks**: Every mathematical function, fitting loop, physics rollout, baseline 3D representation, and benchmark must perform real computation. If an optional dependency (e.g., `mujoco`, `bpy`, `torch` CUDA) is missing in a minimal local environment, raise an explicit `ImportError`/`RuntimeError` in execution paths (unit tests may use `pytest.importorskip` only when genuinely optional on the local macOS dev machine; never fake pass a MuJoCo/Blender/LLM test with canned outputs).
