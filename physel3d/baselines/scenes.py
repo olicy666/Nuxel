@@ -559,7 +559,8 @@ def make_bench4_llm_tasks() -> list[dict]:
                         fpose = rollout["final_poses"]["target"]
                         final_pos = np.asarray(fpose["pos"], dtype=float)
                         final_z_axis = quat_to_rotmat(np.asarray(fpose["quat"], dtype=float))[:, 2]
-                        upright = bool(abs(float(final_z_axis[2])) > np.cos(np.deg2rad(10.0)))
+                        # Strict +Z upright check (rejects upside-down -Z orientations!)
+                        upright = bool(float(final_z_axis[2]) > np.cos(np.deg2rad(10.0)))
                         on_table = bool(abs(float(final_pos[2]) - 0.06) < 0.015 and np.hypot(final_pos[0], final_pos[1]) < 0.65)
                         rest_ok = bool(rollout.get("rest_stable", True))
                         passed = bool(
@@ -577,7 +578,7 @@ def make_bench4_llm_tasks() -> list[dict]:
                                 if passed
                                 else (
                                     f"UNSTABLE: {rollout['diagnostics_text']}, "
-                                    f"final_z={final_pos[2]:.3f}m (expected ~0.06m), upright={upright}, "
+                                    f"final_z={final_pos[2]:.3f}m, upright={upright}, "
                                     f"rest_stable={rest_ok}, speed={rollout.get('max_final_speed_mps', 0.0):.3f}m/s"
                                 )
                             ),

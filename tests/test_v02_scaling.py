@@ -143,10 +143,34 @@ def test_tokenizer_smallest3_qw_zero_and_strict_bounds():
     # Hallucinated out-of-ball smallest-3 triple (a=b=c=0.707 -> r^2=1.5 > 1) safely projects to valid unit quat
     q_hall = tok10._decode_quat_s3(0, (0.707, 0.707, 0.707))
     assert np.isclose(np.linalg.norm(q_hall), 1.0) and q_hall[0] >= 0.49
-    # String grammar 1-to-1 round trip
+    # String grammar 1-to-1 round trip (strict rejects extra prose; strict=False extracts from prose)
     s = tok10.encode_to_str(w)
-    dec_s = tok10.decode_from_str("prefix\n" + s + "\nsuffix")
+    dec_s = tok10.decode_from_str(s, strict=True)
     assert tok10.encode(dec_s, canonicalize=False) == tok10.encode(dec, canonicalize=False)
+    dec_prose = tok10.decode_from_str("prefix\n" + s + "\nsuffix", strict=False)
+    assert tok10.encode(dec_prose, canonicalize=False) == tok10.encode(dec, canonicalize=False)
+    with pytest.raises(ValueError, match="extra text"):
+        tok10.decode_from_str("prefix\n" + s + "\nsuffix", strict=True)
+
+    # Low out-of-range yield_force (0.01 N < 0.1 N) raises under strict_bounds=True (not silently pre-clamped!)
+    tiny_y = PhyselBody("ty", "rigid", [
+        Physel("p0", [0, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2],
+               belief=MaterialBelief(yield_force_n=GaussianParam(0.01, 0.0)))
+    ])
+    with pytest.raises(ValueError, match="out of range"):
+        tok10.encode(PhyselWorld(bodies=[tiny_y]))
+
+    # Axisymmetric spheroid (0.1, 0.1, 0.06) yaw invariance & stiffness-only tie-break in canonicalizer
+    q_y1 = quat_normalize([np.cos(0.3), 0, 0, np.sin(0.3)])
+    q_y2 = quat_normalize([np.cos(1.1), 0, 0, np.sin(1.1)])
+    sp1 = canonicalize_physel(Physel("s", [0, 0, 0], q_y1, [0.1, 0.1, 0.06], [1.0, 1.0]))
+    sp2 = canonicalize_physel(Physel("s", [0, 0, 0], q_y2, [0.1, 0.1, 0.06], [1.0, 1.0]))
+    assert np.allclose(sp1.quat, sp2.quat, atol=1e-6)
+    b_k1 = PhyselBody("k1", "rigid", [Physel("p", [0, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2],
+                                             belief=MaterialBelief(stiffness_npm=GaussianParam(500.0, 10.0)))])
+    b_k2 = PhyselBody("k2", "rigid", [Physel("p", [0, 0, 0.05], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2],
+                                             belief=MaterialBelief(stiffness_npm=GaussianParam(5000.0, 10.0)))])
+    assert tok10.encode_to_str(PhyselWorld(bodies=[b_k1, b_k2])) == tok10.encode_to_str(PhyselWorld(bodies=[b_k2, b_k1]))
 
     # Overflow raises when strict_bounds=True
     huge = PhyselBody("h", "rigid", [Physel("p0", [99.0, 0.0, 0.0], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2])])

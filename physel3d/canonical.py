@@ -103,20 +103,36 @@ def canonicalize_physel(physel: Physel) -> Physel:
 
     # Exact symmetry thresholds (preserve exact SDF < 1e-9 m; never average away true anisotropy)
     is_isotropic_eps = abs(e1 - e2) < 1e-8
+    is_ellipsoid = abs(e1 - 1.0) < 1e-8 and abs(e2 - 1.0) < 1e-8
     max_xy = max(float(size[0]), float(size[1]), 1e-9)
     max_all = max(float(np.max(size)), 1e-9)
     is_circular_xy = abs(e2 - 1.0) < 1e-8 and abs(size[0] - size[1]) / max_xy < 1e-9
     is_sphere_like = (
-        abs(e1 - 1.0) < 1e-8
-        and abs(e2 - 1.0) < 1e-8
+        is_ellipsoid
         and max(abs(size[0] - size[1]), abs(size[1] - size[2])) / max_all < 1e-9
     )
+    # Detect spheroid (axisymmetric ellipsoid with any two equal semi-axes)
+    spheroid_unique_ax = None
+    if is_ellipsoid and not is_sphere_like:
+        if abs(size[0] - size[1]) / max_all < 1e-9:
+            spheroid_unique_ax = 2
+        elif abs(size[1] - size[2]) / max_all < 1e-9:
+            spheroid_unique_ax = 0
+        elif abs(size[0] - size[2]) / max_all < 1e-9:
+            spheroid_unique_ax = 1
 
     if is_sphere_like:
         # Exact sphere -> canonical identity frame without distorting radii
         R_best = np.eye(3, dtype=float)
         P_best = R.T
         size_best = size.copy()
+    elif spheroid_unique_ax is not None:
+        # Axisymmetric spheroid: permute unique axis to local Z via det=+1 octahedral matrix, then remove yaw spin
+        P_align, perm_align = next((P, perm) for P, perm in OCTAHEDRAL_GROUP if perm[2] == spheroid_unique_ax)
+        R_aligned = R @ P_align
+        R_best, P_yaw = _canonicalize_axisymmetric_rot(R_aligned)
+        P_best = P_align @ P_yaw
+        size_best = size[list(perm_align)].copy()
     elif is_circular_xy and not is_isotropic_eps:
         # Exact cylinder / capsule symmetric around local Z
         R_best, P_best = _canonicalize_axisymmetric_rot(R)
@@ -315,6 +331,8 @@ def canonicalize_world(
                 tuple(int(round(float(v) * 10000.0)) for v in p.quat),
                 round(float(p.belief.mass_kg.mean), 5),
                 round(float(p.belief.friction.mean), 4),
+                round(float(p.belief.stiffness_npm.mean), 2),
+                round(float(p.belief.yield_force_n.mean), 3),
             )
             for p in b.physels
         )

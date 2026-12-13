@@ -148,13 +148,20 @@ def _apply_bonds(world, dt, crush_events):
             continue
         ba, pa = bond.pair[0].split(".", 1)
         bb, pb = bond.pair[1].split(".", 1)
+        body_a, body_b = world.get_body(ba), world.get_body(bb)
         a, b = world.get_physel(ba, pa), world.get_physel(bb, pb)
         current = b.pos - a.pos
         rest = np.asarray(bond.rest_rel_pos, dtype=float)
         delta = current - rest
         force = bond.stiffness_npm * delta
-        if world.get_body(ba).regime != "fixed": a.lin_vel += force * dt / max(a.belief.mass_kg.mean, 1e-9)
-        if world.get_body(bb).regime != "fixed": b.lin_vel -= force * dt / max(b.belief.mass_kg.mean, 1e-9)
+        if body_a.regime != "fixed":
+            dv_a = force * dt / max(body_a.total_mass_belief().mean, 1e-9)
+            for p in body_a.physels:
+                p.lin_vel = np.asarray(p.lin_vel, dtype=float) + dv_a
+        if body_b.regime != "fixed":
+            dv_b = force * dt / max(body_b.total_mass_belief().mean, 1e-9)
+            for p in body_b.physels:
+                p.lin_vel = np.asarray(p.lin_vel, dtype=float) - dv_b
         strain = np.linalg.norm(delta) / max(np.linalg.norm(rest), 1e-9)
         if strain > bond.yield_strain:
             bond.fractured = True
@@ -167,21 +174,29 @@ def _apply_joints(world, dt):
             continue
         ba, pa = joint.pair[0].split(".", 1)
         bb, pb = joint.pair[1].split(".", 1)
+        body_b = world.get_body(bb)
         a, b = world.get_physel(ba, pa), world.get_physel(bb, pb)
         axis = np.asarray(joint.axis, dtype=float)
         axis /= max(np.linalg.norm(axis), 1e-12)
         if joint.joint_type == "prismatic":
             rel = b.pos - a.pos - np.asarray(joint.anchor)
             coordinate = float(np.dot(rel, axis))
-            clipped = np.clip(coordinate, *joint.limits)
-            b.pos += (clipped - coordinate) * axis
-            b.lin_vel = np.dot(b.lin_vel, axis) * axis
+            clipped = float(np.clip(coordinate, *joint.limits))
+            shift = (clipped - coordinate) * axis
+            v_proj = float(np.dot(b.lin_vel, axis)) * axis
+            m_b = max(body_b.total_mass_belief().mean, 1e-6)
             friction = joint.static_friction_belief.mean
-            if np.linalg.norm(b.lin_vel) < friction * dt:
-                b.lin_vel[:] = 0.0
-            b.lin_vel *= max(0.0, 1.0 - joint.damping_belief.mean * dt)
+            if np.linalg.norm(v_proj) < (friction / m_b) * dt:
+                v_proj[:] = 0.0
+            v_proj *= max(0.0, 1.0 - joint.damping_belief.mean * dt)
+            # Apply prismatic shift and projected velocity rigidly to ALL physels of body_b (including cavities!)
+            for p in body_b.physels:
+                p.pos = np.asarray(p.pos, dtype=float) + shift
+                p.lin_vel = v_proj.copy()
         elif joint.joint_type == "revolute":
-            b.ang_vel = np.dot(b.ang_vel, axis) * axis
+            w_proj = float(np.dot(b.ang_vel, axis)) * axis
+            for p in body_b.physels:
+                p.ang_vel = w_proj.copy()
 
 
 class HierarchicalBayesianCalibrator:

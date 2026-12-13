@@ -63,7 +63,7 @@ def run(out_dir: str = "results_v02") -> dict:
         pos_errs, size_errs, sdf_errs, quat_errs = [], [], [], []
         g_vec_errs, g_xy_errs, m_errs, mu_errs, k_errs, y_errs = [], [], [], [], [], []
         tok_counts, str_char_counts, yaml_tok_counts = [], [], []
-        mj_pass, mj_drifts = [], []
+        mj_pass, mj_rest_pass, mj_drifts = [], [], []
         clipped_total = 0
 
         for wid, w in worlds:
@@ -94,6 +94,7 @@ def run(out_dir: str = "results_v02") -> dict:
             if verifier is not None:
                 res = verifier.verify_rollout(dec, duration_s=0.30)
                 mj_pass.append(bool(res["passed"]))
+                mj_rest_pass.append(bool(res["passed"] and res.get("rest_stable", True)))
                 ref = ref_rollouts[wid]
                 drifts = [
                     float(np.linalg.norm(
@@ -126,7 +127,8 @@ def run(out_dir: str = "results_v02") -> dict:
             "yield_rel_err_pct": float(100.0 * np.mean(y_errs)),
             "clipped_values": clipped_total,
             "mujoco_verified": verifier is not None,
-            "mujoco_stability_pass_pct": float(100.0 * np.mean(mj_pass)) if mj_pass else None,
+            "mujoco_stability_pass_pct": float(100.0 * np.mean(mj_rest_pass)) if mj_rest_pass else None,
+            "mujoco_raw_pass_pct": float(100.0 * np.mean(mj_pass)) if mj_pass else None,
             "mujoco_pose_drift_mm": float(1000.0 * np.mean(mj_drifts)) if mj_drifts else None,
         })
 

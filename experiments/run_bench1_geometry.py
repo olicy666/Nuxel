@@ -180,9 +180,9 @@ def run(out_dir="results", backend="auto", n_iters=160):
 
         corrupted_pts = np.vstack((points, outliers))
         corrupted_norms = np.vstack((normals, outlier_normals))
+        # Equal-corruption protocol: BOTH 3DGS and Physel-3D receive the EXACT same corrupted point set & ratio
         gs_corr = Gaussian3DRep.from_observations(
-            points, normals, n_gaussians=1200, floater_ratio=0.0, seed=s_idx,
-            corruption_points=outliers,
+            corrupted_pts, corrupted_norms, n_gaussians=1200, floater_ratio=0.0, seed=s_idx,
         )
         fit_corr = fit_physel_body(
             corrupted_pts,

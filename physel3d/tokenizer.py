@@ -228,7 +228,7 @@ class PhyselTokenizer:
                     mass_bin = 0
                     rel_m_bin = 0
                 else:
-                    mass_bin = self._quant(math.log10(max(mb.mass_kg.mean, 1e-4)), "log_mass", stats)
+                    mass_bin = self._quant(math.log10(max(mb.mass_kg.mean, 1e-12)), "log_mass", stats)
                     rel_m_bin = self._quant(mb.mass_kg.relative_uncertainty(), "rel_std", stats)
                 tokens.extend([
                     TOK_PHYSEL,
@@ -246,9 +246,9 @@ class PhyselTokenizer:
                     self._bin_tok(self._quant(p.eps[0], "eps", stats)),
                     self._bin_tok(self._quant(p.eps[1], "eps", stats)),
                     self._bin_tok(mass_bin),
-                    self._bin_tok(self._quant(math.log10(max(mb.friction.mean, 1e-3)), "log_friction", stats)),
-                    self._bin_tok(self._quant(math.log10(max(mb.stiffness_npm.mean, 1.0)), "log_stiffness", stats)),
-                    self._bin_tok(self._quant(math.log10(max(mb.yield_force_n.mean, 0.1)), "log_yield", stats)),
+                    self._bin_tok(self._quant(math.log10(max(mb.friction.mean, 1e-12)), "log_friction", stats)),
+                    self._bin_tok(self._quant(math.log10(max(mb.stiffness_npm.mean, 1e-12)), "log_stiffness", stats)),
+                    self._bin_tok(self._quant(math.log10(max(mb.yield_force_n.mean, 1e-12)), "log_yield", stats)),
                     self._bin_tok(rel_m_bin),
                     self._bin_tok(self._quant(mb.friction.relative_uncertainty(), "rel_std", stats)),
                     self._bin_tok(self._quant(mb.stiffness_npm.relative_uncertainty(), "rel_std", stats)),
@@ -532,12 +532,19 @@ class PhyselTokenizer:
         return "\n".join(parts)
 
     def decode_from_str(self, text: str, strict: bool = True) -> PhyselWorld:
-        """Parse a compact grammar string (extracting <W>...</W> if surrounded by prose) back to PhyselWorld."""
+        """Parse a compact grammar string back to PhyselWorld.
+
+        When strict=True (default), rejects surrounding prose or duplicate <W> blocks;
+        pass strict=False to extract the first <W>...</W> block from free-form text.
+        """
         s = text.strip()
         start = s.find("<W>")
         end = s.find("</W>", start + 3) if start >= 0 else -1
         if start < 0 or end < 0 or end <= start:
             raise ValueError("missing <W> ... </W> Physel-3D world token block")
+        if strict:
+            if start != 0 or (end + 4) != len(s) or s.count("<W>") != 1 or s.count("</W>") != 1:
+                raise ValueError("strict mode rejects extra text or multiple <W>...</W> blocks")
         block = s[start:end + 4]
 
         def _parse_bin(raw: str) -> int:

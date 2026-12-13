@@ -287,8 +287,8 @@ class PhysicsCompilerLoop:
                 if round_index == 0 and step_crushed:
                     first_try_crushed = True
                 crushed = crushed or step_crushed
-                # Transactional commit: only commit accepted (or non-crushing) candidate worlds
-                if result.get("passed", False) or not step_crushed:
+                # Strict transactional commit: NEVER mutate current_world on rejected or failed patches
+                if result.get("passed", False):
                     current_world = candidate_world
                 history.append({"round": round_index + 1, "decision": kind, "patch_ops": patch_ops, "result": result})
                 if result.get("passed", False):

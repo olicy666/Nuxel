@@ -283,6 +283,8 @@ def test_physir_lossless_roundtrip_patch_and_diagnostics():
 
 def test_p0_deep_interior_sdf_coincident_contact_rigid_cavity_and_cbf_abstain():
     """Regression suite for Audit Findings #03, #06, #08, #09."""
+    import copy
+    import json
     import trimesh
     from physel3d import SafeActiveProber, bind_skin_to_body, make_hollow_vessel, step_world, superquadric_mesh_arrays
     from physel3d.bridges.mujoco_bridge import _inertia, sync_back_to_world
@@ -366,3 +368,48 @@ def test_p0_deep_interior_sdf_coincident_contact_rigid_cavity_and_cbf_abstain():
     assert res_loop["success"] is True and res_loop["crushed"] is True and res_loop["ever_crushed"] is True
     assert res_loop["llm_calls"] == 3 and res_loop["rounds_used"] == 3
     assert np.allclose(res_loop["final_world"].get_physel("cup", "p0").pos, orig_pos)
+
+    # 10. Rejected non-crushing patch_scene MUST NOT mutate current_world (closes teleport-bypass exploit)
+    resp_bypass = [
+        json.dumps({"reasoning": "teleport", "decision": "patch_scene", "patch_ops": [
+            {"op": "set_pose", "body_id": "cup", "pid": "p0", "pos": [0.0, 0.0, 1.5]}
+        ]}),
+        json.dumps({"reasoning": "noop", "decision": "execute", "execute_action": {"force_z": 0.0}}),
+    ]
+    w_bp = PhyselWorld(bodies=[table, copy.deepcopy(cup)])
+    orig_z = float(w_bp.get_physel("cup", "p0").pos[2])
+    res_bp = PhysicsCompilerLoop(ScriptedTestBackend(resp_bypass), max_rounds=2).run(
+        w_bp,
+        "test",
+        eval_execute_fn=lambda w, a: (
+            {"passed": False, "crushed": False, "diagnostics_text": "INVALID_DECISION"}
+            if "patch_ops" in a
+            else {"passed": float(w.get_physel("cup", "p0").pos[2]) > 1.0, "crushed": False}
+        ),
+    )
+    assert res_bp["success"] is False
+    assert abs(float(res_bp["final_world"].get_physel("cup", "p0").pos[2]) - orig_z) < 1e-9
+
+    # 11. Heterogeneous multi-physel inertia preserves exact per-physel mass ratio (1 kg vs 9 kg spheres)
+    s_l = Physel("a", [-0.5, 0.0, 0.0], [1, 0, 0, 0], [0.1, 0.1, 0.1], [1.0, 1.0],
+                 belief=MaterialBelief(mass_kg=GaussianParam(1.0, 0.0)))
+    s_r = Physel("b", [0.5, 0.0, 0.0], [1, 0, 0, 0], [0.1, 0.1, 0.1], [1.0, 1.0],
+                 belief=MaterialBelief(mass_kg=GaussianParam(9.0, 0.0)))
+    het_body = PhyselBody("het", "rigid", [s_l, s_r])
+    diag_het, _ = _inertia(het_body, mass=10.0)
+    # Exact transverse inertia: 0.04 + 1*(0.9^2) + 9*(0.1^2) = 0.04 + 0.81 + 0.09 = 0.94; Wait: com = +0.4 -> d_l=0.9, d_r=0.1 -> 0.04 + 0.9 = 0.94!
+    # Check 0.2 m separation: (-0.1, +0.1) -> com=+0.08 -> 0.04 + 1*0.18^2 + 9*0.02^2 = 0.076; at (-0.5, +0.5): 0.94 kg*m^2 (vs uniform 2.54!)
+    assert abs(max(diag_het) - 0.94) < 1e-4
+
+    # 12. Multi-physel prismatic joint shifts cavity rigidly with shell
+    cup_j = make_hollow_vessel("cup_j", "articulated", (0.5, 0.0), 0.05, 0.06, 0.01,
+                               MaterialBelief(mass_kg=GaussianParam(0.30, 0.02)))
+    rel_j0 = cup_j.physels[1].pos - cup_j.physels[0].pos
+    w_cj = PhyselWorld(
+        bodies=[table, cup_j],
+        interactions=[JointEdge("j_cj", ("table.t", "cup_j.p0"), "prismatic", np.array([1.0, 0.0, 0.0]),
+                                np.zeros(3), (0.0, 0.1), GaussianParam(1.0, 0.1), GaussianParam(1.0, 0.1))],
+    )
+    w_cj_after, _ = step_world(w_cj, dt=0.01, n_substeps=2)
+    cj_a = w_cj_after.get_body("cup_j")
+    assert np.allclose(cj_a.physels[1].pos - cj_a.physels[0].pos, rel_j0, atol=1e-6)

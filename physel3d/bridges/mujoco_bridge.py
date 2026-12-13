@@ -137,37 +137,58 @@ def _superquadric_second_moment_factors(e1: float, e2: float) -> tuple[float, fl
 
 
 def _inertia(body, mass) -> tuple[list[float], np.ndarray]:
-    """Exact principal inertia (diaginertia, inertial_quat) in body frame with CSG cavity subtraction."""
+    """Exact principal inertia (diaginertia, inertial_quat) respecting per-physel heterogeneous mass & CSG cavities."""
     solids = [p for p in body.physels if p.sign >= 0]
     if not solids:
         return [max(1e-6, mass * 1e-3)] * 3, np.array([1.0, 0.0, 0.0, 0.0])
     com = _net_com_world(body)
-    pos_vol = sum(p.volume_estimate() for p in solids)
     cavs = [p for p in body.physels if p.sign < 0]
     cav_stats = [_carved_cavity_stats(solids, c) for c in cavs]
+    pos_vol = sum(p.volume_estimate() for p in solids)
     neg_vol = sum(item[0] for item in cav_stats)
     net_vol = max(pos_vol - neg_vol, 0.05 * pos_vol, 1e-12)
-    density = max(float(mass), 1e-9) / net_vol
     I_total = np.zeros((3, 3), dtype=float)
-    for p in solids:
-        m_i = density * p.volume_estimate()
-        ax, ay, az = np.asarray(p.size, dtype=float)
-        k_xy, k_z = _superquadric_second_moment_factors(p.eps[0], p.eps[1])
-        I_loc = np.diag([
-            m_i * (k_xy * ay * ay + k_z * az * az),
-            m_i * (k_xy * ax * ax + k_z * az * az),
-            m_i * (k_xy * (ax * ax + ay * ay)),
-        ])
-        R = quat_to_rotmat(p.quat)
-        r = np.asarray(p.pos, dtype=float) - com
-        I_world = R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
-        I_total += I_world
-    for cv, cc, I_unit in cav_stats:
-        if cv <= 0.0:
-            continue
-        m_c = density * cv
-        r = cc - com
-        I_total -= density * I_unit + m_c * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+    if not cavs:
+        # Preserve heterogeneous per-physel masses directly (scaled only if fluid mass was folded in)
+        raw_masses = [max(float(p.belief.mass_kg.mean), 0.0) for p in solids]
+        sum_raw = sum(raw_masses)
+        if sum_raw > 1e-9:
+            scale_m = max(float(mass), 1e-9) / sum_raw
+            solid_masses = [m * scale_m for m in raw_masses]
+        else:
+            density = max(float(mass), 1e-9) / max(pos_vol, 1e-12)
+            solid_masses = [density * p.volume_estimate() for p in solids]
+        for p, m_i in zip(solids, solid_masses):
+            ax, ay, az = np.asarray(p.size, dtype=float)
+            k_xy, k_z = _superquadric_second_moment_factors(p.eps[0], p.eps[1])
+            I_loc = np.diag([
+                m_i * (k_xy * ay * ay + k_z * az * az),
+                m_i * (k_xy * ax * ax + k_z * az * az),
+                m_i * (k_xy * (ax * ax + ay * ay)),
+            ])
+            R = quat_to_rotmat(p.quat)
+            r = np.asarray(p.pos, dtype=float) - com
+            I_total += R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+    else:
+        density = max(float(mass), 1e-9) / net_vol
+        for p in solids:
+            m_i = density * p.volume_estimate()
+            ax, ay, az = np.asarray(p.size, dtype=float)
+            k_xy, k_z = _superquadric_second_moment_factors(p.eps[0], p.eps[1])
+            I_loc = np.diag([
+                m_i * (k_xy * ay * ay + k_z * az * az),
+                m_i * (k_xy * ax * ax + k_z * az * az),
+                m_i * (k_xy * (ax * ax + ay * ay)),
+            ])
+            R = quat_to_rotmat(p.quat)
+            r = np.asarray(p.pos, dtype=float) - com
+            I_total += R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+        for cv, cc, I_unit in cav_stats:
+            if cv <= 0.0:
+                continue
+            m_c = density * cv
+            r = cc - com
+            I_total -= density * I_unit + m_c * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
 
     frame_rot = quat_to_rotmat(_body_frame_quat(body))
     I_body = frame_rot.T @ I_total @ frame_rot

@@ -163,13 +163,10 @@ def _train_lora(
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.01)
 
     eff_batch = micro_batch * grad_accum
-    steps_per_ep = max(1, math.ceil(len(items) / eff_batch))
     if max_steps is not None and int(max_steps) > 0:
         total_steps = int(max_steps)
-        n_epochs = max(1, math.ceil(total_steps / steps_per_ep) + 1)
     else:
-        n_epochs = int(epochs)
-        total_micro = math.ceil(len(items) / micro_batch) * n_epochs
+        total_micro = math.ceil(len(items) / micro_batch) * int(epochs)
         total_steps = max(1, math.ceil(total_micro / grad_accum))
 
     def _lr_lambda(step: int) -> float:
@@ -188,34 +185,54 @@ def _train_lora(
     micro_idx = 0
     opt.zero_grad()
 
-    stop = False
-    for ep in range(n_epochs):
-        if stop:
-            break
-        order = list(range(len(items)))
-        rng.shuffle(order)
-        for s in range(0, len(order), micro_batch):
-            batch = [items[idx] for idx in order[s:s + micro_batch]]
-            inp, att, lab = _collate_batch(batch, pad_id)
-            inp, att, lab = inp.to(device), att.to(device), lab.to(device)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                out = model(input_ids=inp, attention_mask=att, labels=lab)
-                loss = out.loss / grad_accum
-            loss.backward()
-            accum_loss += float(loss.detach().cpu())
-            micro_idx += 1
-            hit_end = (max_steps is None and ep == n_epochs - 1 and s + micro_batch >= len(order))
-            if micro_idx % grad_accum == 0 or hit_end:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                opt.step()
-                sched.step()
-                opt.zero_grad()
-                step_count += 1
-                losses.append(accum_loss)
-                accum_loss = 0.0
-                if max_steps is not None and step_count >= int(max_steps):
-                    stop = True
+    if max_steps is not None and int(max_steps) > 0:
+        # Exact step-counted loop guarantees step_count == max_steps regardless of dataset size N
+        while step_count < total_steps:
+            order = list(range(len(items)))
+            rng.shuffle(order)
+            for s in range(0, len(order), micro_batch):
+                if step_count >= total_steps:
                     break
+                batch = [items[idx] for idx in order[s:s + micro_batch]]
+                inp, att, lab = _collate_batch(batch, pad_id)
+                inp, att, lab = inp.to(device), att.to(device), lab.to(device)
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    out = model(input_ids=inp, attention_mask=att, labels=lab)
+                    loss = out.loss / grad_accum
+                loss.backward()
+                accum_loss += float(loss.detach().cpu())
+                micro_idx += 1
+                if micro_idx % grad_accum == 0:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    opt.step()
+                    sched.step()
+                    opt.zero_grad()
+                    step_count += 1
+                    losses.append(accum_loss)
+                    accum_loss = 0.0
+    else:
+        for ep in range(int(epochs)):
+            order = list(range(len(items)))
+            rng.shuffle(order)
+            for s in range(0, len(order), micro_batch):
+                batch = [items[idx] for idx in order[s:s + micro_batch]]
+                inp, att, lab = _collate_batch(batch, pad_id)
+                inp, att, lab = inp.to(device), att.to(device), lab.to(device)
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    out = model(input_ids=inp, attention_mask=att, labels=lab)
+                    loss = out.loss / grad_accum
+                loss.backward()
+                accum_loss += float(loss.detach().cpu())
+                micro_idx += 1
+                hit_end = (ep == int(epochs) - 1 and s + micro_batch >= len(order))
+                if micro_idx % grad_accum == 0 or hit_end:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    opt.step()
+                    sched.step()
+                    opt.zero_grad()
+                    step_count += 1
+                    losses.append(accum_loss)
+                    accum_loss = 0.0
 
     elapsed = time.perf_counter() - t0
     train_info = {

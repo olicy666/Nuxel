@@ -15,6 +15,7 @@ from scipy.optimize import linear_sum_assignment
 
 from physel3d.bridges.blender_bridge import render_with_bpy
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
+from physel3d.factory import GRAVITY_SPECS
 from physel3d.interactions import JointEdge
 from physel3d.tokenizer import PhyselTokenizer
 
@@ -42,6 +43,8 @@ def _gt_dynamic_objects_unquantized(gt_record: dict) -> list[dict]:
             cz = sz + 0.001
             base_top_z = 2.0 * sz + 0.001
         objs.append({
+            "kind": item["kind"],
+            "stacked_on": item.get("stacked_on"),
             "pos": np.array([float(item["x"]), float(item["y"]), cz], dtype=float),
             "size": np.array([float(item["sx"]), float(item["sy"]), sz], dtype=float),
             "regime": item["regime"],
@@ -87,28 +90,44 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
             "error": str(exc),
         }
 
-    # Gravity accuracy vs unquantized GT gravity
-    gz_gt = float(gt_world_q.field.gravity_mps2[2])
+    # Gravity accuracy strictly vs UNQUANTIZED GT planetary gravity
+    g_key = gt_record["meta"]["gravity_key"]
+    gz_gt = float(GRAVITY_SPECS[g_key][1])
     gz_pr = float(pred_world.field.gravity_mps2[2])
     gxy_pr = float(np.hypot(pred_world.field.gravity_mps2[0], pred_world.field.gravity_mps2[1]))
     gravity_ok = (abs(gz_pr - gz_gt) < 0.30) and (gxy_pr < 0.20)
 
-    # Topology accuracy: exact body count, hollow CSG cavity presence, articulated joint presence
-    gt_has_cav = any(p.sign < 0 for b in gt_world_q.bodies for p in b.physels)
-    pr_has_cav = any(p.sign < 0 for b in pred_world.bodies for p in b.physels)
-    gt_has_jnt = any(isinstance(e, JointEdge) for e in gt_world_q.interactions)
-    pr_has_jnt = any(isinstance(e, JointEdge) for e in pred_world.interactions)
-    topo_ok = (len(pred_world.bodies) == len(gt_world_q.bodies)) and (pr_has_cav == gt_has_cav) and (pr_has_jnt == gt_has_jnt)
+    # Strict topology: body count, regime multiset, exact cavity count, exact joint count & valid articulated link
+    gt_regimes = sorted(b.regime for b in gt_world_q.bodies)
+    pr_regimes = sorted(b.regime for b in pred_world.bodies)
+    gt_cav_cnt = sum(1 for b in gt_world_q.bodies for p in b.physels if p.sign < 0)
+    pr_cav_cnt = sum(1 for b in pred_world.bodies for p in b.physels if p.sign < 0)
+    gt_jnts = [e for e in gt_world_q.interactions if isinstance(e, JointEdge)]
+    pr_jnts = [e for e in pred_world.interactions if isinstance(e, JointEdge)]
+    pr_body_map = {b.id: b for b in pred_world.bodies}
+    jnt_conn_ok = True
+    for e in pr_jnts:
+        ba = e.pair[0].split(".", 1)[0]
+        bb = e.pair[1].split(".", 1)[0]
+        if ba not in pr_body_map or bb not in pr_body_map or pr_body_map[bb].regime != "articulated":
+            jnt_conn_ok = False
+    topo_ok = (
+        (pr_regimes == gt_regimes)
+        and (pr_cav_cnt == gt_cav_cnt)
+        and (len(pr_jnts) == len(gt_jnts))
+        and jnt_conn_ok
+    )
 
     # 3D Hungarian matching against BOTH unquantized GT meta AND quantized target
     gt_objs_unq = _gt_dynamic_objects_unquantized(gt_record)
     pr_dyn = [b for b in pred_world.bodies if b.regime != "fixed"]
     pairs, unmatched = _hungarian_3d_match(gt_objs_unq, pr_dyn)
 
-    pos_errs, mass_errs, fric_errs, stiff_errs, yield_errs = [], [], [], [], []
+    pos_errs, size_errs, mass_errs, fric_errs, stiff_errs, yield_errs = [], [], [], [], [], []
     for g, pb in pairs:
         p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
         pos_errs.append(float(np.linalg.norm(pb.com_world() - g["pos"])))
+        size_errs.append(float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"]))))
         mass_errs.append(abs(pb.total_mass_belief().mean - g["mass"]) / max(g["mass"], 1e-4))
         fric_errs.append(abs(p_solid.belief.friction.mean - g["friction"]) / max(g["friction"], 1e-4))
         stiff_errs.append(abs(p_solid.belief.stiffness_npm.mean - g["stiffness"]) / max(g["stiffness"], 1e-4))
@@ -127,7 +146,7 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
     q_pairs, _ = _hungarian_3d_match(gt_q_objs, pr_dyn)
     pos_errs_q = [float(np.linalg.norm(pb.com_world() - g["pos"])) for g, pb in q_pairs]
 
-    # Real MuJoCo 4.1.0 rest stability + active functional excitation test
+    # Real MuJoCo 4.1.0 rest stability + permutation-invariant active excitation test (strict crush gating!)
     mj_stable = False
     active_ok = False
     mj_diag = "mujoco_unavailable"
@@ -136,36 +155,54 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
             roll = verifier.verify_rollout(pred_world, duration_s=0.30)
             mj_stable = bool(roll["passed"] and roll.get("rest_stable", True))
             mj_diag = roll["diagnostics_text"]
-            if mj_stable and pr_dyn:
-                # Active functional check: drawer pulls along +X; rigid/cup lifts cleanly under 1.4*m*|g|
-                if gt_record["archetype"] == "articulated_drawer_scene":
-                    drw_b = next((b for b in pr_dyn if b.regime == "articulated"), pr_dyn[0])
-                    p0 = drw_b.com_world()
-                    act_roll = verifier.verify_rollout(
-                        pred_world,
-                        applied_forces={drw_b.id: np.array([8.0, 0.0, 0.0, 0.0, 0.0, 0.0])},
-                        duration_s=0.25,
-                    )
-                    p1 = np.asarray(act_roll["final_poses"][drw_b.id]["pos"], dtype=float)
-                    disp = p1 - p0
-                    active_ok = bool(act_roll["passed"] and disp[0] > 0.025 and abs(disp[1]) < 0.02 and abs(disp[2]) < 0.02)
-                else:
-                    tgt = pr_dyn[0]
-                    p0 = tgt.com_world()
-                    fz = 1.45 * max(tgt.total_mass_belief().mean, 0.05) * max(abs(gz_pr), 1.0)
-                    act_roll = verifier.verify_rollout(
-                        pred_world,
-                        applied_forces={tgt.id: np.array([0.0, 0.0, fz, 0.0, 0.0, 0.0])},
-                        duration_s=0.20,
-                    )
-                    p1 = np.asarray(act_roll["final_poses"][tgt.id]["pos"], dtype=float)
-                    active_ok = bool(act_roll["all_finite"] and (p1[2] - p0[2]) > 0.015)
+            if mj_stable and pairs and unmatched == 0:
+                # Select targets strictly by GT identity (100% independent of predicted body order!)
+                # On stacked_blocks, lift the top block (free to move); on all others, test every matched object
+                targets = (
+                    [(g, pb) for g, pb in pairs if g.get("stacked_on")]
+                    if gt_record["archetype"] == "stacked_blocks"
+                    else pairs
+                )
+                if not targets:
+                    targets = pairs
+                all_probes_ok = True
+                for g, pb in targets:
+                    p0 = pb.com_world()
+                    if g.get("joint"):
+                        act_roll = verifier.verify_rollout(
+                            pred_world,
+                            applied_forces={pb.id: np.array([8.0, 0.0, 0.0, 0.0, 0.0, 0.0])},
+                            duration_s=0.25,
+                        )
+                        p1 = np.asarray(act_roll["final_poses"][pb.id]["pos"], dtype=float)
+                        disp = p1 - p0
+                        ok_one = bool(
+                            act_roll["passed"]
+                            and disp[0] > 0.025
+                            and abs(disp[1]) < 0.02
+                            and abs(disp[2]) < 0.02
+                        )
+                    else:
+                        # Apply target physical lift force (1.45 * m_pred * |g_pred|) and strictly require passed (NO crush!)
+                        fz = 1.45 * max(pb.total_mass_belief().mean, 0.05) * max(abs(gz_pr), 1.0)
+                        act_roll = verifier.verify_rollout(
+                            pred_world,
+                            applied_forces={pb.id: np.array([0.0, 0.0, fz, 0.0, 0.0, 0.0])},
+                            duration_s=0.20,
+                        )
+                        p1 = np.asarray(act_roll["final_poses"][pb.id]["pos"], dtype=float)
+                        ok_one = bool(act_roll["passed"] and (p1[2] - p0[2]) > 0.015)
+                    if not ok_one:
+                        all_probes_ok = False
+                        break
+                active_ok = all_probes_ok
         except Exception as exc:
             mj_stable = False
             active_ok = False
             mj_diag = f"mujoco_error: {exc}"
 
     pos_mm = float(1000.0 * np.mean(pos_errs)) if pos_errs else None
+    size_mm = float(1000.0 * np.mean(size_errs)) if size_errs else None
     pos_q_mm = float(1000.0 * np.mean(pos_errs_q)) if pos_errs_q else None
     mass_pct = float(100.0 * np.mean(mass_errs)) if mass_errs else None
     fric_pct = float(100.0 * np.mean(fric_errs)) if fric_errs else None
@@ -175,8 +212,11 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
     props_ok = (
         unmatched == 0
         and pos_mm is not None and pos_mm < 30.0
+        and size_mm is not None and size_mm < 15.0
         and mass_pct is not None and mass_pct < 20.0
         and fric_pct is not None and fric_pct < 25.0
+        and stiff_pct is not None and stiff_pct < 25.0
+        and yield_pct is not None and yield_pct < 25.0
     )
     joint_success = bool(gravity_ok and topo_ok and props_ok and mj_stable and active_ok)
 
@@ -189,8 +229,9 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
         "gravity_ok": bool(gravity_ok),
         "topology_ok": bool(topo_ok),
         "props_ok": bool(props_ok),
-        "cavity_match": bool(pr_has_cav == gt_has_cav),
+        "cavity_match": bool(pr_cav_cnt == gt_cav_cnt),
         "pos_err_mm": pos_mm,
+        "size_err_mm": size_mm,
         "pos_err_vs_quant_mm": pos_q_mm,
         "mass_rel_err_pct": mass_pct,
         "friction_rel_err_pct": fric_pct,
@@ -219,7 +260,16 @@ def evaluate_bench8(out_dir: Path, preds_jsons: list[Path], test_jsonl: Path) ->
             ordered_conds[k] = v
     raw["conditions"] = ordered_conds
 
-    test_records = {r["id"]: r for r in _load_jsonl(test_jsonl)}
+    test_list = _load_jsonl(test_jsonl)
+    test_records = {r["id"]: r for r in test_list}
+    # Add transparent 8-bit Quantized GT self-evaluation ceiling through the exact same evaluator
+    raw["conditions"]["Quantized_GT_Ceiling"] = {
+        "train_info": {"n_samples": 0, "optimizer_steps": 0, "train_time_s": 0.0, "final_loss": 0.0},
+        "predictions": [
+            {"id": r["id"], "archetype": r["archetype"], "prediction": r["canonical_tokens"]}
+            for r in test_list
+        ],
+    }
     tok = PhyselTokenizer(n_bins=256)
     try:
         import mujoco  # noqa: F401
