@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import re
 import time
 
 import numpy as np
@@ -12,7 +13,7 @@ from .canonical import OCTAHEDRAL_GROUP, canonicalize_world
 from .field import PhysicsField
 from .interactions import JointEdge
 from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
-from .tokenizer import PhyselTokenizer
+from .tokenizer import PhyselTokenizer, _fmt_canon_dec, encode_world_codec
 from .world import PhyselWorld
 
 
@@ -20,6 +21,30 @@ GRAVITY_SPECS = {
     "earth": ("Earth", -9.81),
     "mars": ("Mars", -3.72),
     "moon": ("Moon", -1.62),
+}
+
+# Single source of truth for strictly disjoint train vs held-out test material bands
+MATERIAL_BANDS = {
+    "train": {
+        "cup_mass": ((0.10, 0.16), (0.24, 0.30)),
+        "rigid_mass": ((0.36, 0.48), (0.64, 0.88)),
+        "mass_all": ((0.10, 0.16), (0.24, 0.30), (0.36, 0.48), (0.64, 0.88)),
+        "friction": ((0.14, 0.26), (0.40, 0.54), (0.66, 0.78)),
+        "stiffness": ((600.0, 1200.0), (1800.0, 2400.0), (2800.0, 3400.0)),
+        "cup_yield": ((4.2, 6.2), (8.2, 10.5)),
+        "rigid_yield": ((13.0, 18.0), (24.0, 34.0)),
+        "yield_all": ((4.2, 6.2), (8.2, 10.5), (13.0, 18.0), (24.0, 34.0)),
+    },
+    "test": {
+        "cup_mass": ((0.18, 0.22),),
+        "rigid_mass": ((0.32, 0.34), (0.52, 0.60)),
+        "mass_all": ((0.18, 0.22), (0.32, 0.34), (0.52, 0.60)),
+        "friction": ((0.29, 0.37), (0.57, 0.63)),
+        "stiffness": ((1350.0, 1650.0), (2500.0, 2700.0)),
+        "cup_yield": ((6.6, 7.8),),
+        "rigid_yield": ((11.0, 12.4), (19.0, 23.0)),
+        "yield_all": ((6.6, 7.8), (11.0, 12.4), (19.0, 23.0)),
+    },
 }
 
 
@@ -177,20 +202,16 @@ def sample_procedural_world(
     """Sample a physically consistent scene with STRICTLY disjoint train/test parameter bands."""
     if split == "train":
         # Strictly disjoint training intervals across ALL archetypes (union(train) ∩ union(test) == ∅ for ALL 4 params)
-        cup_mass_bands = ((0.10, 0.16), (0.24, 0.30))
-        mass_bands = ((0.36, 0.48), (0.64, 0.88))
-        fric_bands = ((0.14, 0.26), (0.40, 0.54), (0.66, 0.78))
-        stiff_bands = ((600.0, 1200.0), (1800.0, 2400.0), (2800.0, 3400.0))
-        cup_yield_bands = ((4.2, 6.2), (8.2, 10.5))
-        rigid_yield_bands = ((13.0, 18.0), (24.0, 34.0))
+        b_cfg = MATERIAL_BANDS["train"]
     else:
         # Strictly disjoint held-out interpolation gaps (zero cross-archetype overlap with train!)
-        cup_mass_bands = ((0.18, 0.22),)
-        mass_bands = ((0.32, 0.34), (0.52, 0.60))
-        fric_bands = ((0.29, 0.37), (0.57, 0.63))
-        stiff_bands = ((1350.0, 1650.0), (2500.0, 2700.0))
-        cup_yield_bands = ((6.6, 7.8),)
-        rigid_yield_bands = ((11.0, 12.4), (19.0, 23.0))
+        b_cfg = MATERIAL_BANDS["test"]
+    cup_mass_bands = b_cfg["cup_mass"]
+    mass_bands = b_cfg["rigid_mass"]
+    fric_bands = b_cfg["friction"]
+    stiff_bands = b_cfg["stiffness"]
+    cup_yield_bands = b_cfg["cup_yield"]
+    rigid_yield_bands = b_cfg["rigid_yield"]
 
     grav_choices = ("earth", "mars", "moon")
     g_key = grav_choices[int(rng.integers(len(grav_choices)))]
@@ -504,3 +525,504 @@ def generate_verified_corpus(
         "scenes_per_sec": float(len(records) / elapsed),
     }
     return records, stats
+
+
+# ------------------------------------------------------------------
+# Physel-3D v0.3 Neutral Multi-Mode Prompts, Leakage Audit & Counterfactuals
+# ------------------------------------------------------------------
+
+def describe_world_prompt_v03(
+    world: PhyselWorld,
+    meta: dict,
+    mode: str = "si",
+    style: int = 0,
+    weight_overrides: dict[int, float] | None = None,
+) -> str:
+    """Generate codec-neutral physical scene prompt for Bench 9A (si) and Bench 9B (derived_easy/derived_hard).
+
+    Strictly neutral: zero mention of 'canonical', 'discrete', 'bins', 'decimal', or 'JSON'.
+    In 'derived_hard', verifies exact invertibility of W/|g|, F_break/2.0, and F_comp/0.002.
+    """
+    g_name = meta["gravity_name"]
+    g_val = float(world.field.gravity_mps2[2])
+    g_mag = abs(g_val)
+    l_ref = float(world.field.scale_ref_m)
+    table_sz = meta["table_half_size"]
+
+    if mode == "si":
+        obj_lines = []
+        for item in meta["objects"]:
+            desc = (
+                f"{item['kind']} ({item['regime']}) at xy=({item['x']:.2f},{item['y']:.2f})m"
+                f", half-size=({item['sx']:.3f},{item['sy']:.3f},{item['sz']:.3f})m"
+                f", mass={item['mass']:.2f}kg (unc={item['rel_m']:.2f})"
+                f", friction={item['friction']:.2f}, stiffness={item['stiffness']:.0f}N/m"
+                f", yield={item['yield_f']:.1f}N"
+            )
+            if item.get("hollow"):
+                desc += f", hollow cavity wall={item['wall']:.3f}m"
+            if item.get("stacked_on"):
+                desc += f", stacked atop {item['stacked_on']}"
+            if item.get("joint"):
+                j = item["joint"]
+                desc += f", prismatic +X rail limit={j['limit']:.2f}m static_fric={j['fric']:.1f}N damp={j['damp']:.1f}"
+            obj_lines.append(desc)
+        if style == 0:
+            return (
+                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Environment: {g_name} gravity (gz={g_val:.2f} m/s^2, L_ref={l_ref:.2f} m).\n"
+                f"Fixed table half-size=({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m with top at z=0.\n"
+                f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
+            )
+        if style == 1:
+            return (
+                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Field: {g_name} (gz={g_val:.2f}, scale_ref={l_ref:.2f}m). "
+                f"Table top z=0, half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m.\n"
+                f"Objects:\n* " + "\n* ".join(obj_lines)
+            )
+        return (
+            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Planetary field={g_name} (gz={g_val:.2f} m/s^2), scale_ref={l_ref:.2f}m.\n"
+            f"Support surface: fixed table half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m, top surface z=0.\n"
+            f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
+        )
+
+    if mode == "derived_easy":
+        obj_lines = []
+        for item in meta["objects"]:
+            mass_g = int(round(item["mass"] * 1000.0))
+            mu_pct = int(round(item["friction"] * 100.0))
+            k_kn = item["stiffness"] / 1000.0
+            yf_mn = int(round(item["yield_f"] * 1000.0))
+            rel_pct = int(round(item["rel_m"] * 100.0))
+            desc = (
+                f"{item['kind']} ({item['regime']}) at xy=({item['x']*100:.1f},{item['y']*100:.1f})cm"
+                f", full_dims=({item['sx']*200:.1f}x{item['sy']*200:.1f}x{item['sz']*200:.1f})cm"
+                f", mass={mass_g}g (unc={rel_pct}%)"
+                f", friction={mu_pct}%, stiffness={k_kn:.3f}kN/m"
+                f", yield={yf_mn}mN"
+            )
+            if item.get("hollow"):
+                desc += f", hollow wall={item['wall']*1000:.1f}mm"
+            if item.get("stacked_on"):
+                desc += f", resting atop {item['stacked_on']}"
+            if item.get("joint"):
+                j = item["joint"]
+                desc += (
+                    f", prismatic +X rail travel={j['limit']*100:.0f}cm"
+                    f" static_fric={int(round(j['fric']*1000))}mN"
+                    f" damp={int(round(j['damp']*1000))}mN*s/m"
+                )
+            obj_lines.append(desc)
+        t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
+        if style == 0:
+            return (
+                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Environment: {g_name} gravity (|g|={g_mag:.2f} m/s^2 downward, scale_ref={l_ref*100:.0f} cm).\n"
+                f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
+                f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
+            )
+        if style == 1:
+            return (
+                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Field: {g_name} (downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm). "
+                f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
+                f"Objects:\n* " + "\n* ".join(obj_lines)
+            )
+        return (
+            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Planetary field={g_name} (downward |g|={g_mag:.2f} m/s^2), scale_ref={l_ref*100:.0f}cm.\n"
+            f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
+            f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
+        )
+
+    if mode == "derived_hard":
+        obj_lines = []
+        w_ov = weight_overrides or {}
+        for idx_o, item in enumerate(meta["objects"]):
+            w_n = float(w_ov[idx_o]) if idx_o in w_ov else (float(item["mass"]) * g_mag)
+            w_str = f"{w_n:.4f}"
+            # Verify exact invertibility to 0.01 kg under |g|
+            if round(float(w_str) / g_mag, 2) != round(float(item["mass"]), 2):
+                raise ValueError(
+                    f"weight {w_str} N under |g|={g_mag} does not invert to mass={item['mass']}"
+                )
+            f_break = float(item["friction"]) * 2.0
+            fb_str = f"{f_break:.3f}"
+            if round(float(fb_str) / 2.0, 2) != round(float(item["friction"]), 2):
+                raise ValueError(f"breakaway force {fb_str} N does not invert to mu={item['friction']}")
+            f_comp = float(item["stiffness"]) * 0.002
+            fc_str = f"{f_comp:.3f}"
+            if round(float(fc_str) / 0.002) != round(float(item["stiffness"])):
+                raise ValueError(f"compression force {fc_str} N does not invert to k={item['stiffness']}")
+            yf_mn = int(round(float(item["yield_f"]) * 1000.0))
+            rel_pct = int(round(float(item["rel_m"]) * 100.0))
+            desc = (
+                f"{item['kind']} ({item['regime']}) at xy=({item['x']*100:.1f},{item['y']*100:.1f})cm"
+                f", full_dims=({item['sx']*200:.1f}x{item['sy']*200:.1f}x{item['sz']*200:.1f})cm"
+                f", weight={w_str}N (mass_unc={rel_pct}%)"
+                f", breakaway_at_2N={fb_str}N, spring_at_2mm={fc_str}N"
+                f", crush_limit={yf_mn}mN"
+            )
+            if item.get("hollow"):
+                desc += f", hollow wall={item['wall']*1000:.1f}mm"
+            if item.get("stacked_on"):
+                desc += f", resting atop {item['stacked_on']}"
+            if item.get("joint"):
+                j = item["joint"]
+                desc += (
+                    f", prismatic +X rail travel={j['limit']*100:.0f}cm"
+                    f" static_fric={int(round(j['fric']*1000))}mN"
+                    f" damp={int(round(j['damp']*1000))}mN*s/m"
+                )
+            obj_lines.append(desc)
+        t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
+        if style == 0:
+            return (
+                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Environment: {g_name} gravity (|g|={g_mag:.2f} m/s^2 downward, scale_ref={l_ref*100:.0f} cm).\n"
+                f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
+                f"Measured dynamic objects:\n- " + "\n- ".join(obj_lines)
+            )
+        if style == 1:
+            return (
+                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Field: {g_name} (downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm). "
+                f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
+                f"Measured objects:\n* " + "\n* ".join(obj_lines)
+            )
+        return (
+            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Planetary field={g_name} (downward |g|={g_mag:.2f} m/s^2), scale_ref={l_ref*100:.0f}cm.\n"
+            f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
+            f"Measured entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
+        )
+
+    raise ValueError(f"unsupported v0.3 prompt mode {mode!r}")
+
+
+def audit_prompt_leakage(prompt: str, meta: dict) -> dict:
+    """Audit whether canonical SI target strings for derived parameters appear verbatim in a prompt."""
+    num_tokens = set(re.findall(r"(?<![A-Za-z0-9_.])-?\d+(?:\.\d+)?(?![A-Za-z0-9_.])", prompt))
+    leaked: list[dict] = []
+    for idx_o, item in enumerate(meta["objects"]):
+        checks = {
+            "mass": _fmt_canon_dec(item["mass"], 2),
+            "friction": _fmt_canon_dec(item["friction"], 2),
+            "stiffness": _fmt_canon_dec(item["stiffness"], 0),
+            "yield_f": _fmt_canon_dec(item["yield_f"], 1),
+            "sx": _fmt_canon_dec(item["sx"], 4),
+            "sy": _fmt_canon_dec(item["sy"], 4),
+            "sz": _fmt_canon_dec(item["sz"], 4),
+        }
+        for field_name, canon_str in checks.items():
+            if canon_str in num_tokens:
+                leaked.append({"obj_idx": idx_o, "field": field_name, "value": canon_str})
+    return {"leaked_count": len(leaked), "leaked_items": leaked}
+
+
+def _pack_v03_record(
+    rec_id: str,
+    split: str,
+    arch: str,
+    raw_world: PhyselWorld,
+    meta: dict,
+    rng: np.random.Generator,
+    style: int,
+    weight_overrides: dict[int, float] | None = None,
+    extra: dict | None = None,
+) -> dict:
+    canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False)
+    physir_json = canon_world.to_physir("json", include_diagnostics=False)
+    world_hash = hashlib.sha256(physir_json.encode("utf-8")).hexdigest()[:16]
+    noncanon_world = randomize_world_symmetries(raw_world, rng)
+    targets = {
+        "opaque_8bit": encode_world_codec(canon_world, "opaque_8bit", canonicalize=False),
+        "opaque_10bit": encode_world_codec(canon_world, "opaque_10bit", canonicalize=False),
+        "material_decimal": encode_world_codec(canon_world, "material_decimal", canonicalize=False),
+        "full_decimal": encode_world_codec(canon_world, "full_decimal", canonicalize=False),
+        "compact_json": encode_world_codec(canon_world, "compact_json", canonicalize=False),
+        "full_decimal_noncanonical": encode_world_codec(noncanon_world, "full_decimal", canonicalize=False),
+    }
+    rec = {
+        "id": rec_id,
+        "split": split,
+        "world_hash": world_hash,
+        "archetype": arch,
+        "meta": meta,
+        "physir_json": physir_json,
+        "prompt_si": describe_world_prompt_v03(canon_world, meta, mode="si", style=style),
+        "prompt_derived_easy": describe_world_prompt_v03(canon_world, meta, mode="derived_easy", style=style),
+        "prompt_derived_hard": describe_world_prompt_v03(
+            canon_world, meta, mode="derived_hard", style=style, weight_overrides=weight_overrides,
+        ),
+        "targets": targets,
+    }
+    if extra:
+        rec.update(extra)
+    return rec
+
+
+def generate_v03_corpus(
+    n_samples: int,
+    split: str = "train",
+    seed: int = 0,
+    verify_with_mujoco: bool = True,
+    exclude_hashes: set[str] | None = None,
+    n_workers: int = 1,
+) -> tuple[list[dict], dict]:
+    """Generate frozen v0.3 continuous corpus emitting all codecs directly from continuous PhyselWorld."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    start = time.perf_counter()
+    rng = np.random.default_rng(seed)
+    verifier = None
+    if verify_with_mujoco:
+        try:
+            import mujoco  # noqa: F401
+            from .bridges.mujoco_bridge import MuJoCoVerifier
+            verifier = MuJoCoVerifier()
+        except ImportError as exc:
+            raise ImportError(
+                "MuJoCo verification was requested (verify_with_mujoco=True), "
+                "but 'mujoco' is not installed."
+            ) from exc
+
+    seen = set(exclude_hashes or ())
+    records: list[dict] = []
+    attempts = 0
+    mujoco_rejected = 0
+    dup_rejected = 0
+
+    def _sample_cand(slot_idx: int):
+        arch = ARCHETYPES[slot_idx % len(ARCHETYPES)]
+        raw_world, meta = sample_procedural_world(rng, arch, split=split)
+        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False)
+        pjson = canon_world.to_physir("json", include_diagnostics=False)
+        wh = hashlib.sha256(pjson.encode("utf-8")).hexdigest()[:16]
+        return arch, raw_world, meta, canon_world, wh
+
+    if verifier is not None and int(n_workers) > 1:
+        batch_sz = max(int(n_workers) * 8, 32)
+        with ProcessPoolExecutor(max_workers=int(n_workers)) as pool:
+            while len(records) < n_samples and attempts < n_samples * 6:
+                need = min(batch_sz, n_samples - len(records))
+                cands = []
+                batch_h: set[str] = set()
+                for k in range(need):
+                    item = _sample_cand(len(records) + k)
+                    if item[4] in seen or item[4] in batch_h:
+                        attempts += 1
+                        dup_rejected += 1
+                        continue
+                    batch_h.add(item[4])
+                    cands.append(item)
+                if not cands:
+                    continue
+                ok_flags = list(pool.map(_verify_one_mujoco, [c[3] for c in cands]))
+                for (arch, raw_w, meta, _, wh), ok in zip(cands, ok_flags):
+                    if len(records) >= n_samples:
+                        break
+                    attempts += 1
+                    if not ok:
+                        mujoco_rejected += 1
+                        continue
+                    seen.add(wh)
+                    style = 2 if split == "test" else int(rng.integers(2))
+                    records.append(_pack_v03_record(f"{split}_{len(records):04d}", split, arch, raw_w, meta, rng, style))
+    else:
+        while len(records) < n_samples and attempts < n_samples * 6:
+            attempts += 1
+            arch, raw_w, meta, canon_w, wh = _sample_cand(len(records))
+            if wh in seen:
+                dup_rejected += 1
+                continue
+            if verifier is not None:
+                res = verifier.verify_rollout(canon_w, duration_s=0.30)
+                if not res["passed"]:
+                    mujoco_rejected += 1
+                    continue
+            seen.add(wh)
+            style = 2 if split == "test" else int(rng.integers(2))
+            records.append(_pack_v03_record(f"{split}_{len(records):04d}", split, arch, raw_w, meta, rng, style))
+
+    elapsed = max(time.perf_counter() - start, 1e-9)
+    stats = {
+        "split": split,
+        "requested": int(n_samples),
+        "generated": len(records),
+        "attempts": attempts,
+        "mujoco_verified": verifier is not None,
+        "mujoco_rejected": mujoco_rejected,
+        "dup_rejected": dup_rejected,
+        "pass_rate_pct": float(100.0 * len(records) / max(attempts - dup_rejected, 1)),
+        "elapsed_s": float(elapsed),
+        "scenes_per_sec": float(len(records) / elapsed),
+    }
+    return records, stats
+
+
+def generate_counterfactual_pairs(
+    n_pairs: int = 24,
+    seed: int = 202699,
+    verify_with_mujoco: bool = True,
+) -> list[dict]:
+    """Generate 24 paired counterfactual test worlds (48 records) in unseen held-out test bands:
+      - 8 gravity-swap weight pairs (EXACT SAME weight string W; Earth vs Mars -> mass jumps ~2.64x)
+      - 8 material-force swap pairs (identical geometry/weight; breakaway & spring forces jump across held-out bands)
+      - 8 wall-thickness cavity pairs (identical outer vessel & materials; wall 8mm vs 14mm -> CSG cavity shifts)
+    """
+    verifier = None
+    if verify_with_mujoco:
+        try:
+            import mujoco  # noqa: F401
+            from .bridges.mujoco_bridge import MuJoCoVerifier
+            verifier = MuJoCoVerifier()
+        except ImportError as exc:
+            raise ImportError("MuJoCo verification requested for counterfactuals, but 'mujoco' is not installed.") from exc
+
+    rng = np.random.default_rng(seed)
+    per_group = max(1, n_pairs // 3)
+    b_te = MATERIAL_BANDS["test"]
+    records: list[dict] = []
+
+    def _u(lo, hi, dec=2):
+        return float(np.round(rng.uniform(lo, hi), dec))
+
+    # Group 1: Gravity-swap weight pairs (exact same W string -> Earth m_A in [0.20,0.22] vs Mars m_B in [0.53,0.58])
+    grav_mass_pairs = ((0.20, 0.53), (0.21, 0.55), (0.22, 0.58))
+    for p_idx in range(per_group):
+        m_earth, m_mars = grav_mass_pairs[p_idx % len(grav_mass_pairs)]
+        w_common = round(0.5 * (m_earth * 9.81 + m_mars * 3.72), 4)
+        # Double-check exact invertibility for BOTH planets
+        assert round(w_common / 9.81, 2) == m_earth and round(w_common / 3.72, 2) == m_mars
+        tx, ty, tz = _u(0.60, 0.80, 2), _u(0.55, 0.70, 2), 0.05
+        sx, sy, sz = _u(0.050, 0.070, 3), _u(0.045, 0.055, 3), _u(0.042, 0.060, 3)
+        x, y = _u(-0.18, 0.18, 2), _u(-0.15, 0.15, 2)
+        mu = _sample_disjoint_bands(rng, b_te["friction"], 2)
+        k = _sample_disjoint_bands(rng, b_te["stiffness"], 0)
+        yf = _sample_disjoint_bands(rng, b_te["rigid_yield"], 1)
+        rel_m = _u(0.10, 0.25, 2)
+
+        for tag, g_key, m_val in (("A", "earth", m_earth), ("B", "mars", m_mars)):
+            g_name, g_val = GRAVITY_SPECS[g_key]
+            w = PhyselWorld(
+                field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
+                bodies=[
+                    _table_body(tx, ty, tz),
+                    PhyselBody("block", "rigid", [
+                        Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                               belief=_make_belief(m_val, mu, k, yf, rel_m=rel_m))
+                    ]),
+                ],
+            )
+            if verifier is not None:
+                assert verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"]
+            meta = {
+                "archetype": "planetary_lift_scene",
+                "gravity_key": g_key,
+                "gravity_name": g_name,
+                "table_half_size": [tx, ty, tz],
+                "objects": [{
+                    "kind": "rigid_block", "regime": "rigid", "x": x, "y": y,
+                    "sx": sx, "sy": sy, "sz": sz, "mass": m_val, "rel_m": rel_m,
+                    "friction": mu, "stiffness": k, "yield_f": yf, "hollow": False,
+                }],
+            }
+            records.append(_pack_v03_record(
+                f"cf_grav_{p_idx:02d}_{tag}", "counterfactual", "planetary_lift_scene", w, meta, rng, style=2,
+                weight_overrides={0: w_common},
+                extra={"cf_pair_id": f"cf_grav_{p_idx:02d}", "cf_type": "gravity_weight", "cf_arm": tag, "cf_common_weight_n": w_common},
+            ))
+
+    # Group 2: Breakaway-force & spring-force swap pairs (low vs high held-out bands)
+    for p_idx in range(per_group):
+        g_key = ("earth", "mars", "moon")[p_idx % 3]
+        g_name, g_val = GRAVITY_SPECS[g_key]
+        tx, ty, tz = _u(0.60, 0.80, 2), _u(0.55, 0.70, 2), 0.05
+        sx, sy, sz = _u(0.050, 0.072, 3), _u(0.045, 0.055, 3), _u(0.042, 0.060, 3)
+        x, y = _u(-0.18, 0.18, 2), _u(-0.15, 0.15, 2)
+        m_val = _sample_disjoint_bands(rng, b_te["rigid_mass"], 2)
+        yf = _sample_disjoint_bands(rng, b_te["rigid_yield"], 1)
+        rel_m = _u(0.10, 0.25, 2)
+        mu_lo = _sample_disjoint_bands(rng, (b_te["friction"][0],), 2)
+        mu_hi = _sample_disjoint_bands(rng, (b_te["friction"][1],), 2)
+        k_lo = _sample_disjoint_bands(rng, (b_te["stiffness"][0],), 0)
+        k_hi = _sample_disjoint_bands(rng, (b_te["stiffness"][1],), 0)
+
+        for tag, mu_v, k_v in (("A", mu_lo, k_lo), ("B", mu_hi, k_hi)):
+            w = PhyselWorld(
+                field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
+                bodies=[
+                    _table_body(tx, ty, tz),
+                    PhyselBody("block", "rigid", [
+                        Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                               belief=_make_belief(m_val, mu_v, k_v, yf, rel_m=rel_m))
+                    ]),
+                ],
+            )
+            if verifier is not None:
+                assert verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"]
+            meta = {
+                "archetype": "planetary_lift_scene",
+                "gravity_key": g_key,
+                "gravity_name": g_name,
+                "table_half_size": [tx, ty, tz],
+                "objects": [{
+                    "kind": "rigid_block", "regime": "rigid", "x": x, "y": y,
+                    "sx": sx, "sy": sy, "sz": sz, "mass": m_val, "rel_m": rel_m,
+                    "friction": mu_v, "stiffness": k_v, "yield_f": yf, "hollow": False,
+                }],
+            }
+            records.append(_pack_v03_record(
+                f"cf_mat_{p_idx:02d}_{tag}", "counterfactual", "planetary_lift_scene", w, meta, rng, style=2,
+                extra={"cf_pair_id": f"cf_mat_{p_idx:02d}", "cf_type": "material_force", "cf_arm": tag},
+            ))
+
+    # Group 3: Wall-thickness CSG cavity swap pairs (thin 8mm vs thick 14mm wall, identical outer vessel)
+    for p_idx in range(per_group):
+        is_bowl = (p_idx % 2 == 1)
+        arch = "hollow_bowl_table" if is_bowl else "fragile_cup_table"
+        kind = "hollow_bowl" if is_bowl else "hollow_cup"
+        regime = "rigid" if is_bowl else "elastoplastic"
+        g_key = ("earth", "mars", "moon")[p_idx % 3]
+        g_name, g_val = GRAVITY_SPECS[g_key]
+        tx, ty, tz = _u(0.60, 0.80, 2), _u(0.55, 0.70, 2), 0.05
+        r = _u(0.058, 0.074, 3) if is_bowl else _u(0.044, 0.054, 3)
+        h = _u(0.042, 0.052, 3) if is_bowl else _u(0.054, 0.070, 3)
+        x, y = _u(-0.16, 0.16, 2), _u(-0.14, 0.14, 2)
+        m_val = _sample_disjoint_bands(rng, b_te["rigid_mass"] if is_bowl else b_te["cup_mass"], 2)
+        mu = _sample_disjoint_bands(rng, b_te["friction"], 2)
+        k = _sample_disjoint_bands(rng, b_te["stiffness"], 0)
+        yf = _sample_disjoint_bands(rng, b_te["rigid_yield"] if is_bowl else b_te["cup_yield"], 1)
+        rel_m = _u(0.10, 0.25, 2)
+
+        for tag, wall_v in (("A", 0.008), ("B", 0.014)):
+            vessel = make_hollow_vessel(
+                "bowl" if is_bowl else "cup", regime, (x, y), r, h, wall_v,
+                _make_belief(m_val, mu, k, yf, rel_m=rel_m), is_bowl=is_bowl,
+            )
+            w = PhyselWorld(
+                field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
+                bodies=[_table_body(tx, ty, tz), vessel],
+            )
+            if verifier is not None:
+                assert verifier.verify_rollout(canonicalize_world(w, True, True), duration_s=0.30)["passed"]
+            meta = {
+                "archetype": arch,
+                "gravity_key": g_key,
+                "gravity_name": g_name,
+                "table_half_size": [tx, ty, tz],
+                "objects": [{
+                    "kind": kind, "regime": regime, "x": x, "y": y,
+                    "sx": r, "sy": r, "sz": h, "mass": m_val, "rel_m": rel_m,
+                    "friction": mu, "stiffness": k, "yield_f": yf, "hollow": True, "wall": wall_v,
+                }],
+            }
+            records.append(_pack_v03_record(
+                f"cf_cav_{p_idx:02d}_{tag}", "counterfactual", arch, w, meta, rng, style=2,
+                extra={"cf_pair_id": f"cf_cav_{p_idx:02d}", "cf_type": "cavity_wall", "cf_arm": tag, "cf_wall_m": wall_v},
+            ))
+
+    return records

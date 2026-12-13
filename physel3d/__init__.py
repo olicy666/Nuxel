@@ -10,7 +10,12 @@ from .canonical import canonicalize_body, canonicalize_physel, canonicalize_quat
 from .dynamics import HierarchicalBayesianCalibrator, SafeActiveProber, step_world
 from .factory import (
     ARCHETYPES,
+    MATERIAL_BANDS,
+    audit_prompt_leakage,
     describe_world_prompt,
+    describe_world_prompt_v03,
+    generate_counterfactual_pairs,
+    generate_v03_corpus,
     generate_verified_corpus,
     make_hollow_vessel,
     randomize_world_symmetries,
@@ -25,7 +30,12 @@ from .fitting import (
     fit_physels_torch,
     sample_free_space_along_rays,
 )
-from .tokenizer import PhyselTokenizer
+from .tokenizer import (
+    SUPPORTED_CODECS,
+    PhyselTokenizer,
+    decode_world_codec,
+    encode_world_codec,
+)
 from .bridges import (
     BoundVisualSkin,
     LLMBackend,
@@ -54,8 +64,11 @@ __all__ = [
     "FitConfig", "FitResult", "fit_physel_body", "fit_physel_body_adaptive",
     "fit_physels_numpy", "fit_physels_torch", "sample_free_space_along_rays",
     "canonicalize_quat", "canonicalize_physel", "canonicalize_body", "canonicalize_world", "morton3d",
-    "PhyselTokenizer", "ARCHETYPES", "make_hollow_vessel", "randomize_world_symmetries",
-    "describe_world_prompt", "sample_procedural_world", "generate_verified_corpus",
+    "PhyselTokenizer", "SUPPORTED_CODECS", "encode_world_codec", "decode_world_codec",
+    "ARCHETYPES", "MATERIAL_BANDS", "make_hollow_vessel", "randomize_world_symmetries",
+    "describe_world_prompt", "describe_world_prompt_v03", "audit_prompt_leakage",
+    "sample_procedural_world", "generate_verified_corpus",
+    "generate_v03_corpus", "generate_counterfactual_pairs",
     "step_world", "HierarchicalBayesianCalibrator", "SafeActiveProber",
     "compile_to_mujoco_xml", "MuJoCoVerifier", "sync_back_to_world",
     "superquadric_mesh_arrays", "compile_to_blender_script", "render_with_bpy",

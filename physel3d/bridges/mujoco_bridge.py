@@ -375,6 +375,11 @@ class MuJoCoVerifier:
                 ax_world = R_body @ np.asarray(model.jnt_axis[jadr], dtype=float)
                 data.qvel[dofadr] = float(np.dot(ref_p.ang_vel, ax_world))
         mujoco.mj_forward(model, data)
+        initial_poses = {
+            body.id: {"pos": data.xpos[names[body.id]].tolist(), "quat": data.xquat[names[body.id]].tolist()}
+            for body in world.bodies
+            if body.id in names
+        }
 
         max_force = 0.0
         max_penetration = 0.0
@@ -458,6 +463,7 @@ class MuJoCoVerifier:
                 "max_contact_force_n": max_force,
                 "max_penetration_m": max_penetration, "max_final_speed_mps": max_final_speed,
                 "min_body_z_m": float(min_body_z) if np.isfinite(min_body_z) else 0.0,
+                "initial_poses": initial_poses,
                 "final_poses": final_poses,
                 "crush_events": crush_events, "tipping_events": tipping_events,
                 "penetration_violations": violations, "diagnostics_text": diagnostics,

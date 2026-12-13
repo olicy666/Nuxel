@@ -14,8 +14,11 @@ Key design properties:
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_HALF_EVEN
 
 import numpy as np
 
@@ -52,6 +55,97 @@ TOK_NONE = 8
 BIN_OFFSET = 16
 
 INV_SQRT2 = 1.0 / math.sqrt(2.0)
+
+SUPPORTED_CODECS = (
+    "opaque_8bit",
+    "opaque_10bit",
+    "material_decimal",
+    "full_decimal",
+    "compact_json",
+)
+
+_CANON_DEC_RE = re.compile(r"^(?:0(?:\.\d+)?|-?(?:[1-9]\d*(?:\.\d+)?|0\.\d+))$")
+_NONNEG_INT_RE = re.compile(r"^(?:0|[1-9]\d*)$")
+
+
+def _quant_decimal(val: float, decimals: int) -> Decimal:
+    v = float(val)
+    if not math.isfinite(v):
+        raise ValueError(f"non-finite value cannot be formatted canonically: {val!r}")
+    q = Decimal("1") if decimals <= 0 else Decimal(f"1e-{decimals}")
+    d = Decimal(f"{v:.12f}").quantize(q, rounding=ROUND_HALF_EVEN)
+    if d == 0:
+        return Decimal("0")
+    return d
+
+
+def _fmt_canon_dec(val: float, decimals: int) -> str:
+    """Format finite float canonically with ties-to-even; any zero prints strictly as '0'."""
+    d = _quant_decimal(val, decimals)
+    if d == 0:
+        return "0"
+    if decimals <= 0:
+        return str(int(d))
+    return f"{d:.{decimals}f}"
+
+
+def _json_canon_num(val: float, decimals: int) -> int | float:
+    """Quantize float identically to _fmt_canon_dec for compact canonical JSON (idempotent)."""
+    d = _quant_decimal(val, decimals)
+    if d == 0:
+        return 0
+    if decimals <= 0:
+        return int(d)
+    return float(d)
+
+
+def _parse_canon_dec(raw: str, strict: bool = True) -> float:
+    """Parse canonical decimal token; strict mode rejects NaN/Inf/sci-notation/+/-0/leading zeros."""
+    if not isinstance(raw, str):
+        raise ValueError(f"expected decimal string token, got {type(raw).__name__}")
+    if strict:
+        if not _CANON_DEC_RE.match(raw):
+            raise ValueError(f"invalid canonical decimal token {raw!r}")
+        v = float(raw)
+        if not math.isfinite(v):
+            raise ValueError(f"non-finite decimal token {raw!r}")
+        if raw.startswith("-") and v == 0.0:
+            raise ValueError(f"negative zero rejected in strict mode: {raw!r}")
+        return v
+    v = float(raw)
+    if not math.isfinite(v):
+        raise ValueError(f"non-finite decimal token {raw!r}")
+    return 0.0 if v == 0.0 else v
+
+
+def _parse_nonneg_int(raw: str, strict: bool = True) -> int:
+    if not isinstance(raw, str):
+        raise ValueError(f"expected integer string token, got {type(raw).__name__}")
+    if strict and not _NONNEG_INT_RE.match(raw):
+        raise ValueError(f"invalid non-negative integer token {raw!r}")
+    v = int(raw)
+    if v < 0:
+        raise ValueError(f"negative integer token rejected: {raw!r}")
+    return v
+
+
+def _parse_json_num(val: object, strict: bool = True) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise ValueError(f"expected JSON number, got {type(val).__name__}: {val!r}")
+    v = float(val)
+    if not math.isfinite(v):
+        raise ValueError(f"non-finite JSON number: {val!r}")
+    if strict and math.copysign(1.0, v) < 0.0 and v == 0.0:
+        raise ValueError("negative zero rejected in strict JSON mode")
+    return 0.0 if v == 0.0 else v
+
+
+def _parse_json_int(val: object, strict: bool = True) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"expected JSON integer, got {type(val).__name__}: {val!r}")
+    if strict and val < 0:
+        raise ValueError(f"negative JSON integer rejected: {val!r}")
+    return int(val)
 
 # Physical quantization ranges (explicitly checked; strict_bounds=True raises on overflow)
 RANGES = {
@@ -604,3 +698,1003 @@ class PhyselTokenizer:
             else:
                 raise ValueError(f"unknown grammar token {head!r}")
         return self.decode(toks, strict=strict)
+
+    # ------------------------------------------------------------------
+    # Physel-3D v0.3 Hybrid & Physical-Decimal Codecs
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _encode_quat_s3_dec(q: np.ndarray, decimals: int = 4) -> tuple[int, tuple[float, float, float]]:
+        """Smallest-3 decimal quaternion encoder guaranteeing exact string idempotence E(D(E(q))) == E(q)."""
+        qn = canonicalize_quat(q)
+        largest, (a, b, c) = PhyselTokenizer._encode_quat_s3(qn)
+        if qn[largest] < 0.0:
+            qn = -qn
+        scale = 10 ** decimals
+        base_i = [int(_quant_decimal(x, decimals) * scale) for x in (a, b, c)]
+        other_idx = [idx for idx in range(4) if idx != largest]
+
+        best_dot = -1.0
+        best_rem: tuple[float, float, float] | None = None
+
+        def _check_candidate(ia: int, ib: int, ic: int) -> tuple[float, tuple[float, float, float]] | None:
+            ra, rb, rc = ia / scale, ib / scale, ic / scale
+            r2 = ra * ra + rb * rb + rc * rc
+            if r2 > 1.0:
+                return None
+            q_max = math.sqrt(max(0.0, 1.0 - r2))
+            for idx_k, rv in zip(other_idx, (ra, rb, rc)):
+                if idx_k < largest:
+                    if not (q_max > abs(rv) + 1e-9):
+                        return None
+                else:
+                    if not (q_max >= abs(rv)):
+                        return None
+            # Verify exact fixed point under decode -> re-encode
+            q_cand = PhyselTokenizer._decode_quat_s3_dec(largest, (ra, rb, rc), strict=True)
+            l2, rem2 = PhyselTokenizer._encode_quat_s3(q_cand)
+            if l2 != largest:
+                return None
+            re_i = tuple(int(_quant_decimal(x, decimals) * scale) for x in rem2)
+            if re_i != (ia, ib, ic):
+                return None
+            dot = abs(float(np.dot(q_cand, qn)))
+            return dot, (ra, rb, rc)
+
+        # Search immediate 3x3x3 decimal grid neighborhood
+        for da in (-1, 0, 1):
+            for db in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    res = _check_candidate(base_i[0] + da, base_i[1] + db, base_i[2] + dc)
+                    if res is not None and res[0] > best_dot:
+                        best_dot, best_rem = res
+
+        # Guaranteed fallback: shrink toward 0 in integer steps until inside strict fixed-point domain
+        if best_rem is None:
+            cur = list(base_i)
+            for _ in range(16):
+                cur = [c - 1 if c > 0 else (c + 1 if c < 0 else 0) for c in cur]
+                res = _check_candidate(cur[0], cur[1], cur[2])
+                if res is not None:
+                    best_rem = res[1]
+                    break
+        if best_rem is None:
+            best_rem = (0.0, 0.0, 0.0)
+        return largest, best_rem
+
+    @staticmethod
+    def _decode_quat_s3_dec(largest: int, rem: tuple[float, float, float], strict: bool = True) -> np.ndarray:
+        """Decode smallest-3 decimal quaternion; strict mode rejects illegal out-of-ball norms."""
+        a, b, c = float(rem[0]), float(rem[1]), float(rem[2])
+        if not (math.isfinite(a) and math.isfinite(b) and math.isfinite(c)):
+            raise ValueError(f"non-finite quaternion components: {rem!r}")
+        norm_sq = a * a + b * b + c * c
+        max_rem_sq = max(a * a, b * b, c * c)
+        denom_sq = norm_sq + max_rem_sq
+        if strict and (norm_sq > 1.0 + 1e-6 or denom_sq > 1.0 + 2e-4):
+            raise ValueError(
+                f"illegal smallest-3 quaternion norm: ({a}, {b}, {c}) "
+                f"(||r||^2={norm_sq:.6f}, ||r||^2+max^2={denom_sq:.6f})"
+            )
+        return PhyselTokenizer._decode_quat_s3(largest, (a, b, c))
+
+    @staticmethod
+    def _extract_world_block(text: str, strict: bool = True) -> str:
+        s = text.strip()
+        start = s.find("<W>")
+        end = s.find("</W>", start + 3) if start >= 0 else -1
+        if start < 0 or end < 0 or end <= start:
+            raise ValueError("missing <W> ... </W> Physel-3D world token block")
+        if strict:
+            if start != 0 or (end + 4) != len(s) or s.count("<W>") != 1 or s.count("</W>") != 1:
+                raise ValueError("strict mode rejects extra text or multiple <W>...</W> blocks")
+        return s[start:end + 4]
+
+    @staticmethod
+    def _validate_decoded_world(
+        field_obj: PhysicsField,
+        bodies: list[PhyselBody],
+        interactions: list,
+        strict: bool = True,
+    ) -> PhyselWorld:
+        if strict and len(bodies) == 0:
+            raise ValueError("world must contain at least one body")
+        valid_ids = {b.id for b in bodies}
+        for b in bodies:
+            if b.container_id is not None and b.container_id not in valid_ids:
+                if strict:
+                    raise ValueError(f"body {b.id} references unknown container_id {b.container_id}")
+                b.container_id = None
+        valid_interactions = []
+        for e in interactions:
+            ba = e.pair[0].split(".", 1)[0]
+            bb = e.pair[1].split(".", 1)[0]
+            if ba not in valid_ids or bb not in valid_ids or ba == bb:
+                if strict:
+                    raise ValueError(f"edge {e.eid} has invalid endpoint pair {e.pair}")
+                continue
+            valid_interactions.append(e)
+        world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
+        world.compute_diagnostics()
+        return world
+
+    def encode_decimal_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+        """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent."""
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        f = w.field
+        parts: list[str] = [
+            "<W>",
+            "F " + " ".join([
+                _fmt_canon_dec(f.gravity_mps2[0], 2),
+                _fmt_canon_dec(f.gravity_mps2[1], 2),
+                _fmt_canon_dec(f.gravity_mps2[2], 2),
+                _fmt_canon_dec(f.scale_ref_m, 2),
+                _fmt_canon_dec(f.mass_ref_kg, 2),
+                _fmt_canon_dec(f.env_damping, 2),
+            ]),
+        ]
+        body_idx = {b.id: i for i, b in enumerate(w.bodies)}
+        for b in w.bodies:
+            c_str = "-" if (b.container_id not in body_idx) else str(body_idx[b.container_id])
+            fl_val = b.fill_ratio_belief.mean if b.fill_ratio_belief is not None else 0.0
+            parts.append(f"B {b.regime} {c_str} {_fmt_canon_dec(fl_val, 2)}")
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
+            for p in b.physels:
+                lq, (qa, qb, qc) = self._encode_quat_s3_dec(p.quat, decimals=4)
+                meta = self._pack_meta(p.level, p.sign, lq)
+                parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
+                mb = p.belief
+                if p.sign < 0:
+                    mass_s = "0"
+                    rel_m_s = "0"
+                else:
+                    mass_s = _fmt_canon_dec(mb.mass_kg.mean, 2)
+                    rel_m_s = _fmt_canon_dec(mb.mass_kg.relative_uncertainty(), 2)
+                parts.append("P " + " ".join([
+                    str(meta),
+                    str(parent_code),
+                    _fmt_canon_dec(p.pos[0], 4),
+                    _fmt_canon_dec(p.pos[1], 4),
+                    _fmt_canon_dec(p.pos[2], 4),
+                    _fmt_canon_dec(qa, 4),
+                    _fmt_canon_dec(qb, 4),
+                    _fmt_canon_dec(qc, 4),
+                    _fmt_canon_dec(p.size[0], 4),
+                    _fmt_canon_dec(p.size[1], 4),
+                    _fmt_canon_dec(p.size[2], 4),
+                    _fmt_canon_dec(p.eps[0], 2),
+                    _fmt_canon_dec(p.eps[1], 2),
+                    mass_s,
+                    _fmt_canon_dec(mb.friction.mean, 2),
+                    _fmt_canon_dec(mb.stiffness_npm.mean, 0),
+                    _fmt_canon_dec(mb.yield_force_n.mean, 1),
+                    rel_m_s,
+                    _fmt_canon_dec(mb.friction.relative_uncertainty(), 2),
+                    _fmt_canon_dec(mb.stiffness_npm.relative_uncertainty(), 2),
+                ]))
+            parts.append("/B")
+        for edge in w.interactions:
+            if isinstance(edge, JointEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                bb = edge.pair[1].split(".", 1)[0]
+                if ba not in body_idx or bb not in body_idx:
+                    continue
+                j_code = 0 if edge.joint_type == "prismatic" else 1
+                ax_id = self._nearest_axis_id(edge.axis)
+                parts.append("EJ " + " ".join([
+                    str(j_code),
+                    str(body_idx[ba]),
+                    str(body_idx[bb]),
+                    str(ax_id),
+                    _fmt_canon_dec(float(edge.limits[1]), 4),
+                    _fmt_canon_dec(edge.static_friction_belief.mean, 1),
+                    _fmt_canon_dec(edge.damping_belief.mean, 1),
+                ]))
+            elif isinstance(edge, BondEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                bb = edge.pair[1].split(".", 1)[0]
+                if ba not in body_idx or bb not in body_idx:
+                    continue
+                parts.append("EB " + " ".join([
+                    "0",
+                    str(body_idx[ba]),
+                    str(body_idx[bb]),
+                    "0",
+                    _fmt_canon_dec(float(edge.yield_strain), 2),
+                    _fmt_canon_dec(edge.stiffness_npm, 0),
+                    "0",
+                ]))
+        parts.append("</W>")
+        return "\n".join(parts)
+
+    def decode_decimal_str(self, text: str, strict: bool = True) -> PhyselWorld:
+        """Strictly parse Mode B (Full-Decimal Canonical) grammar back to PhyselWorld."""
+        block = self._extract_world_block(text, strict=strict)
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if len(lines) < 3 or lines[0] != "<W>" or lines[-1] != "</W>":
+            raise ValueError("invalid <W>...</W> framing")
+
+        field_obj: PhysicsField | None = None
+        bodies: list[PhyselBody] = []
+        interactions: list = []
+        in_body = False
+        cur_regime = "rigid"
+        cur_container: str | None = None
+        cur_fill = 0.0
+        cur_physels: list[Physel] = []
+
+        for idx_ln, line in enumerate(lines[1:-1], start=1):
+            cols = line.split()
+            head = cols[0]
+            if head == "F":
+                if field_obj is not None or in_body or idx_ln != 1:
+                    raise ValueError("F block must appear exactly once immediately after <W>")
+                if len(cols) != 7:
+                    raise ValueError(f"F expects 6 decimal values, got {len(cols) - 1}")
+                gx = _parse_canon_dec(cols[1], strict=strict)
+                gy = _parse_canon_dec(cols[2], strict=strict)
+                gz = _parse_canon_dec(cols[3], strict=strict)
+                l_ref = _parse_canon_dec(cols[4], strict=strict)
+                m_ref = _parse_canon_dec(cols[5], strict=strict)
+                damp = _parse_canon_dec(cols[6], strict=strict)
+                if l_ref <= 0.0 or m_ref <= 0.0 or damp < 0.0:
+                    raise ValueError(f"invalid F physical constants: l_ref={l_ref}, m_ref={m_ref}, damp={damp}")
+                field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damp)
+            elif head == "B":
+                if field_obj is None or in_body:
+                    raise ValueError("unexpected B block (missing F or unclosed previous B)")
+                if len(cols) != 4:
+                    raise ValueError(f"B expects 3 fields, got {len(cols) - 1}")
+                if cols[1] not in REGIME_TO_ID:
+                    raise ValueError(f"unknown regime {cols[1]!r}")
+                cur_regime = cols[1]
+                cur_container = None if cols[2] == "-" else f"b{_parse_nonneg_int(cols[2], strict=strict)}"
+                cur_fill = _parse_canon_dec(cols[3], strict=strict)
+                if strict and not (0.0 <= cur_fill <= 1.0):
+                    raise ValueError(f"fill_ratio {cur_fill} outside [0, 1]")
+                cur_physels = []
+                in_body = True
+            elif head == "P":
+                if not in_body:
+                    raise ValueError("P line outside of B ... /B block")
+                if len(cols) != 21:
+                    raise ValueError(f"P expects 20 fields, got {len(cols) - 1}")
+                meta_raw = _parse_nonneg_int(cols[1], strict=strict)
+                if meta_raw < 0 or meta_raw > 31:
+                    raise ValueError(f"invalid physel meta code {meta_raw}")
+                lv, sg, lq = self._unpack_meta(meta_raw)
+                parent_code = _parse_nonneg_int(cols[2], strict=strict)
+                px = _parse_canon_dec(cols[3], strict=strict)
+                py = _parse_canon_dec(cols[4], strict=strict)
+                pz = _parse_canon_dec(cols[5], strict=strict)
+                qa = _parse_canon_dec(cols[6], strict=strict)
+                qb = _parse_canon_dec(cols[7], strict=strict)
+                qc = _parse_canon_dec(cols[8], strict=strict)
+                quat = self._decode_quat_s3_dec(lq, (qa, qb, qc), strict=strict)
+                sx = _parse_canon_dec(cols[9], strict=strict)
+                sy = _parse_canon_dec(cols[10], strict=strict)
+                sz = _parse_canon_dec(cols[11], strict=strict)
+                e1 = _parse_canon_dec(cols[12], strict=strict)
+                e2 = _parse_canon_dec(cols[13], strict=strict)
+                mass = _parse_canon_dec(cols[14], strict=strict)
+                mu = _parse_canon_dec(cols[15], strict=strict)
+                stiff = _parse_canon_dec(cols[16], strict=strict)
+                yf = _parse_canon_dec(cols[17], strict=strict)
+                rel_m = _parse_canon_dec(cols[18], strict=strict)
+                rel_mu = _parse_canon_dec(cols[19], strict=strict)
+                rel_k = _parse_canon_dec(cols[20], strict=strict)
+                if sx <= 0.0 or sy <= 0.0 or sz <= 0.0:
+                    raise ValueError(f"non-positive physel size: ({sx}, {sy}, {sz})")
+                if e1 <= 0.0 or e2 <= 0.0 or e1 > 4.0 or e2 > 4.0:
+                    raise ValueError(f"invalid superquadric exponents: ({e1}, {e2})")
+                if mu <= 0.0 or stiff <= 0.0 or yf <= 0.0 or rel_m < 0.0 or rel_mu < 0.0 or rel_k < 0.0:
+                    raise ValueError(f"invalid material params: mu={mu}, k={stiff}, y={yf}")
+                if sg < 0:
+                    if strict and (mass != 0.0 or rel_m != 0.0):
+                        raise ValueError(f"negative CSG cavity must have mass=0 and rel_m=0, got mass={mass}, rel_m={rel_m}")
+                    mass_param = GaussianParam(0.0, 0.0)
+                else:
+                    if mass <= 0.0:
+                        raise ValueError(f"positive physel must have mass > 0, got {mass}")
+                    mass_param = GaussianParam(mass, rel_m * mass)
+                if parent_code == 0:
+                    parent_pid = None
+                elif 1 <= parent_code <= len(cur_physels):
+                    parent_pid = f"p{parent_code - 1}"
+                else:
+                    raise ValueError(f"invalid parent_code {parent_code} for physel p{len(cur_physels)}")
+                belief = MaterialBelief(
+                    mass_kg=mass_param,
+                    friction=GaussianParam(mu, rel_mu * mu),
+                    stiffness_npm=GaussianParam(stiff, rel_k * stiff),
+                    damping_ratio=GaussianParam(0.6, 0.05),
+                    yield_force_n=GaussianParam(yf, 0.1 * yf),
+                )
+                cur_physels.append(
+                    Physel(
+                        f"p{len(cur_physels)}",
+                        [px, py, pz],
+                        quat,
+                        [sx, sy, sz],
+                        [e1, e2],
+                        belief=belief,
+                        sign=sg,
+                        level=lv,
+                        parent_pid=parent_pid,
+                    )
+                )
+            elif head == "/B":
+                if not in_body or (strict and len(cols) != 1):
+                    raise ValueError("unexpected or malformed /B delimiter")
+                if strict and (len(cur_physels) == 0 or not any(p.sign >= 0 for p in cur_physels)):
+                    raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+                fill_belief = GaussianParam(cur_fill, 0.15) if (cur_regime == "fluid" and cur_container is not None) else None
+                bodies.append(
+                    PhyselBody(
+                        id=f"b{len(bodies)}",
+                        regime=cur_regime,
+                        physels=cur_physels,
+                        container_id=cur_container,
+                        fill_ratio_belief=fill_belief,
+                    )
+                )
+                in_body = False
+            elif head == "EJ":
+                if field_obj is None or in_body:
+                    raise ValueError("EJ line inside unclosed body or before F")
+                if len(cols) != 8:
+                    raise ValueError(f"EJ expects 7 fields, got {len(cols) - 1}")
+                j_code = _parse_nonneg_int(cols[1], strict=strict)
+                if j_code not in (0, 1):
+                    raise ValueError(f"invalid joint type code {j_code}")
+                ba_idx = _parse_nonneg_int(cols[2], strict=strict)
+                bb_idx = _parse_nonneg_int(cols[3], strict=strict)
+                ax_id = _parse_nonneg_int(cols[4], strict=strict)
+                if ax_id >= len(AXES):
+                    raise ValueError(f"invalid joint axis code {ax_id}")
+                lim_hi = _parse_canon_dec(cols[5], strict=strict)
+                sfric = _parse_canon_dec(cols[6], strict=strict)
+                damp = _parse_canon_dec(cols[7], strict=strict)
+                if lim_hi < 0.0 or sfric < 0.0 or damp < 0.0:
+                    raise ValueError("negative joint parameter rejected")
+                interactions.append(
+                    JointEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        joint_type="prismatic" if j_code == 0 else "revolute",
+                        axis=AXES[ax_id].copy(),
+                        anchor=np.zeros(3),
+                        limits=(0.0, lim_hi),
+                        damping_belief=GaussianParam(damp, 0.1 * damp),
+                        static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
+                    )
+                )
+            elif head == "EB":
+                if field_obj is None or in_body:
+                    raise ValueError("EB line inside unclosed body or before F")
+                if len(cols) != 8:
+                    raise ValueError(f"EB expects 7 fields, got {len(cols) - 1}")
+                ba_idx = _parse_nonneg_int(cols[2], strict=strict)
+                bb_idx = _parse_nonneg_int(cols[3], strict=strict)
+                ystrain = _parse_canon_dec(cols[5], strict=strict)
+                stiff = _parse_canon_dec(cols[6], strict=strict)
+                if ystrain < 0.0 or stiff <= 0.0:
+                    raise ValueError("invalid bond edge parameter")
+                interactions.append(
+                    BondEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        rest_rel_pos=np.zeros(3),
+                        stiffness_npm=stiff,
+                        yield_strain=ystrain,
+                    )
+                )
+            else:
+                raise ValueError(f"unknown grammar token {head!r}")
+
+        if field_obj is None:
+            raise ValueError("missing F block")
+        if in_body:
+            raise ValueError("unclosed B block (missing /B)")
+        return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
+
+    def encode_material_decimal_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+        """Mode C (Material-Decimal Hybrid): discrete bins for Field/Geom/Pose/Joints, SI decimals ONLY for 4 materials."""
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_physels": w.primitive_count(), "n_edges": 0}
+        f = w.field
+        l_ref = max(float(f.scale_ref_m), 1e-4)
+        parts: list[str] = [
+            "<W>",
+            "F " + " ".join([
+                str(self._quant(f.gravity_mps2[0], "gravity", stats)),
+                str(self._quant(f.gravity_mps2[1], "gravity", stats)),
+                str(self._quant(f.gravity_mps2[2], "gravity", stats)),
+                str(self._quant(math.log10(l_ref), "log_scale_ref", stats)),
+                str(self._quant(math.log10(max(float(f.mass_ref_kg), 1e-4)), "log_mass_ref", stats)),
+                str(self._quant(math.log10(max(float(f.env_damping), 0.0) + 1e-3), "log_damping", stats)),
+            ]),
+        ]
+        body_idx = {b.id: i for i, b in enumerate(w.bodies)}
+        for b in w.bodies:
+            c_str = "-" if (b.container_id not in body_idx) else str(body_idx[b.container_id])
+            fill_b = self._quant(b.fill_ratio_belief.mean, "fill_ratio", stats) if b.fill_ratio_belief is not None else 0
+            parts.append(f"B {b.regime} {c_str} {fill_b}")
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
+            for p in b.physels:
+                lq, (qa, qb, qc) = self._encode_quat_s3(p.quat)
+                meta = self._pack_meta(p.level, p.sign, lq)
+                parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
+                pos_hat = p.pos / l_ref
+                size_hat = np.maximum(p.size / l_ref, 1e-4)
+                mb = p.belief
+                if p.sign < 0:
+                    mass_s = "0"
+                    rel_m_bin = 0
+                else:
+                    mass_s = _fmt_canon_dec(mb.mass_kg.mean, 2)
+                    rel_m_bin = self._quant(mb.mass_kg.relative_uncertainty(), "rel_std", stats)
+                parts.append("P " + " ".join([
+                    str(meta),
+                    str(parent_code),
+                    str(self._quant(pos_hat[0], "pos_hat", stats)),
+                    str(self._quant(pos_hat[1], "pos_hat", stats)),
+                    str(self._quant(pos_hat[2], "pos_hat", stats)),
+                    str(self._quant(qa, "quat_s3", stats)),
+                    str(self._quant(qb, "quat_s3", stats)),
+                    str(self._quant(qc, "quat_s3", stats)),
+                    str(self._quant(math.log10(size_hat[0]), "log_size_hat", stats)),
+                    str(self._quant(math.log10(size_hat[1]), "log_size_hat", stats)),
+                    str(self._quant(math.log10(size_hat[2]), "log_size_hat", stats)),
+                    str(self._quant(p.eps[0], "eps", stats)),
+                    str(self._quant(p.eps[1], "eps", stats)),
+                    mass_s,
+                    _fmt_canon_dec(mb.friction.mean, 2),
+                    _fmt_canon_dec(mb.stiffness_npm.mean, 0),
+                    _fmt_canon_dec(mb.yield_force_n.mean, 1),
+                    str(rel_m_bin),
+                    str(self._quant(mb.friction.relative_uncertainty(), "rel_std", stats)),
+                    str(self._quant(mb.stiffness_npm.relative_uncertainty(), "rel_std", stats)),
+                ]))
+            parts.append("/B")
+        for edge in w.interactions:
+            if isinstance(edge, JointEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                bb = edge.pair[1].split(".", 1)[0]
+                if ba not in body_idx or bb not in body_idx:
+                    continue
+                j_code = 0 if edge.joint_type == "prismatic" else 1
+                ax_id = self._nearest_axis_id(edge.axis)
+                parts.append("EJ " + " ".join([
+                    str(j_code),
+                    str(body_idx[ba]),
+                    str(body_idx[bb]),
+                    str(ax_id),
+                    str(self._quant(float(edge.limits[1]), "joint_limit", stats)),
+                    str(self._quant(math.log10(max(edge.static_friction_belief.mean, 1e-2)), "log_joint_param", stats)),
+                    str(self._quant(math.log10(max(edge.damping_belief.mean, 1e-2)), "log_joint_param", stats)),
+                ]))
+                stats["n_edges"] += 1
+            elif isinstance(edge, BondEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                bb = edge.pair[1].split(".", 1)[0]
+                if ba not in body_idx or bb not in body_idx:
+                    continue
+                parts.append("EB " + " ".join([
+                    "0",
+                    str(body_idx[ba]),
+                    str(body_idx[bb]),
+                    "0",
+                    str(self._quant(float(edge.yield_strain), "fill_ratio", stats)),
+                    str(self._quant(math.log10(max(edge.stiffness_npm, 1.0)), "log_stiffness", stats)),
+                    "0",
+                ]))
+                stats["n_edges"] += 1
+        parts.append("</W>")
+        self.last_encode_stats = stats
+        return "\n".join(parts)
+
+    def decode_material_decimal_str(self, text: str, strict: bool = True) -> PhyselWorld:
+        """Strictly parse Mode C (Material-Decimal Hybrid) grammar back to PhyselWorld."""
+        block = self._extract_world_block(text, strict=strict)
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if len(lines) < 3 or lines[0] != "<W>" or lines[-1] != "</W>":
+            raise ValueError("invalid <W>...</W> framing")
+
+        def _bin(raw: str) -> int:
+            v = _parse_nonneg_int(raw, strict=strict)
+            if strict and v >= self.n_bins:
+                raise ValueError(f"bin {v} out of range [0, {self.n_bins - 1}]")
+            return min(max(v, 0), self.n_bins - 1)
+
+        field_obj: PhysicsField | None = None
+        l_ref = 0.1
+        bodies: list[PhyselBody] = []
+        interactions: list = []
+        in_body = False
+        cur_regime = "rigid"
+        cur_container: str | None = None
+        cur_fill = 0.0
+        cur_physels: list[Physel] = []
+
+        for idx_ln, line in enumerate(lines[1:-1], start=1):
+            cols = line.split()
+            head = cols[0]
+            if head == "F":
+                if field_obj is not None or in_body or idx_ln != 1:
+                    raise ValueError("F block must appear exactly once immediately after <W>")
+                if len(cols) != 7:
+                    raise ValueError(f"F expects 6 bins, got {len(cols) - 1}")
+                gx = self._dequant(_bin(cols[1]), "gravity", strict=strict)
+                gy = self._dequant(_bin(cols[2]), "gravity", strict=strict)
+                gz = self._dequant(_bin(cols[3]), "gravity", strict=strict)
+                l_ref = 10.0 ** self._dequant(_bin(cols[4]), "log_scale_ref", strict=strict)
+                m_ref = 10.0 ** self._dequant(_bin(cols[5]), "log_mass_ref", strict=strict)
+                damp = max(0.0, 10.0 ** self._dequant(_bin(cols[6]), "log_damping", strict=strict) - 1e-3)
+                field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damp)
+            elif head == "B":
+                if field_obj is None or in_body:
+                    raise ValueError("unexpected B block")
+                if len(cols) != 4:
+                    raise ValueError(f"B expects 3 fields, got {len(cols) - 1}")
+                if cols[1] not in REGIME_TO_ID:
+                    raise ValueError(f"unknown regime {cols[1]!r}")
+                cur_regime = cols[1]
+                cur_container = None if cols[2] == "-" else f"b{_bin(cols[2])}"
+                cur_fill = self._dequant(_bin(cols[3]), "fill_ratio", strict=strict)
+                cur_physels = []
+                in_body = True
+            elif head == "P":
+                if not in_body:
+                    raise ValueError("P line outside B ... /B")
+                if len(cols) != 21:
+                    raise ValueError(f"P expects 20 fields, got {len(cols) - 1}")
+                meta_raw = _bin(cols[1])
+                if strict and meta_raw > 31:
+                    raise ValueError(f"invalid physel meta code {meta_raw}")
+                lv, sg, lq = self._unpack_meta(meta_raw)
+                parent_code = _bin(cols[2])
+                px = self._dequant(_bin(cols[3]), "pos_hat", strict=strict) * l_ref
+                py = self._dequant(_bin(cols[4]), "pos_hat", strict=strict) * l_ref
+                pz = self._dequant(_bin(cols[5]), "pos_hat", strict=strict) * l_ref
+                qa = self._dequant(_bin(cols[6]), "quat_s3", strict=strict)
+                qb = self._dequant(_bin(cols[7]), "quat_s3", strict=strict)
+                qc = self._dequant(_bin(cols[8]), "quat_s3", strict=strict)
+                quat = self._decode_quat_s3(lq, (qa, qb, qc))
+                sx = (10.0 ** self._dequant(_bin(cols[9]), "log_size_hat", strict=strict)) * l_ref
+                sy = (10.0 ** self._dequant(_bin(cols[10]), "log_size_hat", strict=strict)) * l_ref
+                sz = (10.0 ** self._dequant(_bin(cols[11]), "log_size_hat", strict=strict)) * l_ref
+                e1 = self._dequant(_bin(cols[12]), "eps", strict=strict)
+                e2 = self._dequant(_bin(cols[13]), "eps", strict=strict)
+                mass = _parse_canon_dec(cols[14], strict=strict)
+                mu = _parse_canon_dec(cols[15], strict=strict)
+                stiff = _parse_canon_dec(cols[16], strict=strict)
+                yf = _parse_canon_dec(cols[17], strict=strict)
+                rel_m_b = _bin(cols[18])
+                rel_m = self._dequant(rel_m_b, "rel_std", strict=strict)
+                rel_mu = self._dequant(_bin(cols[19]), "rel_std", strict=strict)
+                rel_k = self._dequant(_bin(cols[20]), "rel_std", strict=strict)
+                if mu <= 0.0 or stiff <= 0.0 or yf <= 0.0:
+                    raise ValueError(f"non-positive material params: mu={mu}, k={stiff}, y={yf}")
+                if sg < 0:
+                    if strict and (mass != 0.0 or rel_m_b != 0):
+                        raise ValueError(f"negative CSG cavity must have mass=0 and rel_m_bin=0, got mass={mass}, rel_m_bin={rel_m_b}")
+                    mass_param = GaussianParam(0.0, 0.0)
+                else:
+                    if mass <= 0.0:
+                        raise ValueError(f"positive physel must have mass > 0, got {mass}")
+                    mass_param = GaussianParam(mass, rel_m * mass)
+                if parent_code == 0:
+                    parent_pid = None
+                elif 1 <= parent_code <= len(cur_physels):
+                    parent_pid = f"p{parent_code - 1}"
+                else:
+                    raise ValueError(f"invalid parent_code {parent_code} for physel p{len(cur_physels)}")
+                belief = MaterialBelief(
+                    mass_kg=mass_param,
+                    friction=GaussianParam(mu, rel_mu * mu),
+                    stiffness_npm=GaussianParam(stiff, rel_k * stiff),
+                    damping_ratio=GaussianParam(0.6, 0.05),
+                    yield_force_n=GaussianParam(yf, 0.1 * yf),
+                )
+                cur_physels.append(
+                    Physel(
+                        f"p{len(cur_physels)}",
+                        [px, py, pz],
+                        quat,
+                        [sx, sy, sz],
+                        [e1, e2],
+                        belief=belief,
+                        sign=sg,
+                        level=lv,
+                        parent_pid=parent_pid,
+                    )
+                )
+            elif head == "/B":
+                if not in_body or (strict and len(cols) != 1):
+                    raise ValueError("unexpected or malformed /B delimiter")
+                if strict and (len(cur_physels) == 0 or not any(p.sign >= 0 for p in cur_physels)):
+                    raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+                fill_belief = GaussianParam(cur_fill, 0.15) if (cur_regime == "fluid" and cur_container is not None) else None
+                bodies.append(
+                    PhyselBody(
+                        id=f"b{len(bodies)}",
+                        regime=cur_regime,
+                        physels=cur_physels,
+                        container_id=cur_container,
+                        fill_ratio_belief=fill_belief,
+                    )
+                )
+                in_body = False
+            elif head == "EJ":
+                if field_obj is None or in_body:
+                    raise ValueError("EJ line inside unclosed body or before F")
+                if len(cols) != 8:
+                    raise ValueError(f"EJ expects 7 bins, got {len(cols) - 1}")
+                j_code = _bin(cols[1])
+                if strict and j_code not in (0, 1):
+                    raise ValueError(f"invalid joint type code {j_code}")
+                ba_idx = _bin(cols[2])
+                bb_idx = _bin(cols[3])
+                ax_raw = _bin(cols[4])
+                if strict and ax_raw >= len(AXES):
+                    raise ValueError(f"invalid joint axis code {ax_raw}")
+                ax_id = min(ax_raw, len(AXES) - 1)
+                lim_hi = self._dequant(_bin(cols[5]), "joint_limit", strict=strict)
+                sfric = 10.0 ** self._dequant(_bin(cols[6]), "log_joint_param", strict=strict)
+                damp = 10.0 ** self._dequant(_bin(cols[7]), "log_joint_param", strict=strict)
+                interactions.append(
+                    JointEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        joint_type="prismatic" if j_code == 0 else "revolute",
+                        axis=AXES[ax_id].copy(),
+                        anchor=np.zeros(3),
+                        limits=(0.0, lim_hi),
+                        damping_belief=GaussianParam(damp, 0.1 * damp),
+                        static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
+                    )
+                )
+            elif head == "EB":
+                if field_obj is None or in_body:
+                    raise ValueError("EB line inside unclosed body or before F")
+                if len(cols) != 8:
+                    raise ValueError(f"EB expects 7 bins, got {len(cols) - 1}")
+                ba_idx = _bin(cols[2])
+                bb_idx = _bin(cols[3])
+                ystrain = self._dequant(_bin(cols[5]), "fill_ratio", strict=strict)
+                stiff = 10.0 ** self._dequant(_bin(cols[6]), "log_stiffness", strict=strict)
+                interactions.append(
+                    BondEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        rest_rel_pos=np.zeros(3),
+                        stiffness_npm=stiff,
+                        yield_strain=ystrain,
+                    )
+                )
+            else:
+                raise ValueError(f"unknown grammar token {head!r}")
+
+        if field_obj is None:
+            raise ValueError("missing F block")
+        if in_body:
+            raise ValueError("unclosed B block")
+        return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
+
+    def encode_compact_json(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+        """Mode D (Compact Canonical JSON): equal-info JSON baseline with identical fields & decimal precisions."""
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        f = w.field
+        body_idx = {b.id: i for i, b in enumerate(w.bodies)}
+        bodies_payload = []
+        for b in w.bodies:
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
+            p_rows = []
+            for p in b.physels:
+                lq, (qa, qb, qc) = self._encode_quat_s3_dec(p.quat, decimals=4)
+                meta = self._pack_meta(p.level, p.sign, lq)
+                parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
+                mb = p.belief
+                if p.sign < 0:
+                    mass_v: int | float = 0
+                    rel_m_v: int | float = 0
+                else:
+                    mass_v = _json_canon_num(mb.mass_kg.mean, 2)
+                    rel_m_v = _json_canon_num(mb.mass_kg.relative_uncertainty(), 2)
+                p_rows.append([
+                    int(meta),
+                    int(parent_code),
+                    _json_canon_num(p.pos[0], 4),
+                    _json_canon_num(p.pos[1], 4),
+                    _json_canon_num(p.pos[2], 4),
+                    _json_canon_num(qa, 4),
+                    _json_canon_num(qb, 4),
+                    _json_canon_num(qc, 4),
+                    _json_canon_num(p.size[0], 4),
+                    _json_canon_num(p.size[1], 4),
+                    _json_canon_num(p.size[2], 4),
+                    _json_canon_num(p.eps[0], 2),
+                    _json_canon_num(p.eps[1], 2),
+                    mass_v,
+                    _json_canon_num(mb.friction.mean, 2),
+                    _json_canon_num(mb.stiffness_npm.mean, 0),
+                    _json_canon_num(mb.yield_force_n.mean, 1),
+                    rel_m_v,
+                    _json_canon_num(mb.friction.relative_uncertainty(), 2),
+                    _json_canon_num(mb.stiffness_npm.relative_uncertainty(), 2),
+                ])
+            bodies_payload.append({
+                "r": b.regime,
+                "c": None if (b.container_id not in body_idx) else int(body_idx[b.container_id]),
+                "fl": _json_canon_num(b.fill_ratio_belief.mean if b.fill_ratio_belief is not None else 0.0, 2),
+                "p": p_rows,
+            })
+        edges_payload = []
+        for edge in w.interactions:
+            if isinstance(edge, JointEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                bb = edge.pair[1].split(".", 1)[0]
+                if ba not in body_idx or bb not in body_idx:
+                    continue
+                edges_payload.append([
+                    "J",
+                    0 if edge.joint_type == "prismatic" else 1,
+                    int(body_idx[ba]),
+                    int(body_idx[bb]),
+                    int(self._nearest_axis_id(edge.axis)),
+                    _json_canon_num(float(edge.limits[1]), 4),
+                    _json_canon_num(edge.static_friction_belief.mean, 1),
+                    _json_canon_num(edge.damping_belief.mean, 1),
+                ])
+            elif isinstance(edge, BondEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                bb = edge.pair[1].split(".", 1)[0]
+                if ba not in body_idx or bb not in body_idx:
+                    continue
+                edges_payload.append([
+                    "B",
+                    0,
+                    int(body_idx[ba]),
+                    int(body_idx[bb]),
+                    0,
+                    _json_canon_num(float(edge.yield_strain), 2),
+                    _json_canon_num(edge.stiffness_npm, 0),
+                    0,
+                ])
+        payload = {
+            "f": [
+                _json_canon_num(f.gravity_mps2[0], 2),
+                _json_canon_num(f.gravity_mps2[1], 2),
+                _json_canon_num(f.gravity_mps2[2], 2),
+                _json_canon_num(f.scale_ref_m, 2),
+                _json_canon_num(f.mass_ref_kg, 2),
+                _json_canon_num(f.env_damping, 2),
+            ],
+            "b": bodies_payload,
+            "e": edges_payload,
+        }
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+    def decode_compact_json(self, text: str, strict: bool = True) -> PhyselWorld:
+        """Strictly parse Mode D (Compact Canonical JSON) back to PhyselWorld."""
+        s = text.strip()
+        if strict:
+            if not (s.startswith("{") and s.endswith("}")):
+                raise ValueError("strict compact_json requires a bare JSON object with no surrounding prose")
+            raw_json = s
+        else:
+            start = s.find("{")
+            end = s.rfind("}")
+            if start < 0 or end <= start:
+                raise ValueError("missing JSON object")
+            raw_json = s[start:end + 1]
+
+        def _reject_const(c: str):
+            raise ValueError(f"illegal JSON constant {c!r}")
+
+        data = json.loads(raw_json, parse_constant=_reject_const)
+        if not isinstance(data, dict):
+            raise ValueError("top-level JSON must be an object")
+        if strict and set(data.keys()) != {"f", "b", "e"}:
+            raise ValueError(f"expected exact keys {{'f','b','e'}}, got {set(data.keys())}")
+        f_arr = data.get("f")
+        b_arr = data.get("b")
+        e_arr = data.get("e", [])
+        if not isinstance(f_arr, list) or len(f_arr) != 6:
+            raise ValueError("field 'f' must be a 6-element list")
+        if not isinstance(b_arr, list) or not isinstance(e_arr, list):
+            raise ValueError("fields 'b' and 'e' must be lists")
+
+        gx = _parse_json_num(f_arr[0], strict=strict)
+        gy = _parse_json_num(f_arr[1], strict=strict)
+        gz = _parse_json_num(f_arr[2], strict=strict)
+        l_ref = _parse_json_num(f_arr[3], strict=strict)
+        m_ref = _parse_json_num(f_arr[4], strict=strict)
+        damp = _parse_json_num(f_arr[5], strict=strict)
+        if l_ref <= 0.0 or m_ref <= 0.0 or damp < 0.0:
+            raise ValueError("invalid JSON field physical constants")
+        field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damp)
+
+        bodies: list[PhyselBody] = []
+        for b_item in b_arr:
+            if not isinstance(b_item, dict):
+                raise ValueError("body entry must be an object")
+            if strict and set(b_item.keys()) != {"r", "c", "fl", "p"}:
+                raise ValueError(f"expected body keys {{'r','c','fl','p'}}, got {set(b_item.keys())}")
+            regime = b_item.get("r")
+            if regime not in REGIME_TO_ID:
+                raise ValueError(f"unknown regime {regime!r}")
+            c_raw = b_item.get("c")
+            container_id = None if c_raw is None else f"b{_parse_json_int(c_raw, strict=strict)}"
+            fill_val = _parse_json_num(b_item.get("fl"), strict=strict)
+            if strict and not (0.0 <= fill_val <= 1.0):
+                raise ValueError(f"fill_ratio {fill_val} outside [0, 1]")
+            p_list = b_item.get("p")
+            if not isinstance(p_list, list):
+                raise ValueError("body 'p' must be a list")
+            physels: list[Physel] = []
+            for row in p_list:
+                if not isinstance(row, list) or len(row) != 20:
+                    raise ValueError(f"physel row must have 20 values, got {len(row) if isinstance(row, list) else type(row).__name__}")
+                meta_raw = _parse_json_int(row[0], strict=strict)
+                if meta_raw < 0 or meta_raw > 31:
+                    raise ValueError(f"invalid physel meta code {meta_raw}")
+                lv, sg, lq = self._unpack_meta(meta_raw)
+                parent_code = _parse_json_int(row[1], strict=strict)
+                px = _parse_json_num(row[2], strict=strict)
+                py = _parse_json_num(row[3], strict=strict)
+                pz = _parse_json_num(row[4], strict=strict)
+                qa = _parse_json_num(row[5], strict=strict)
+                qb = _parse_json_num(row[6], strict=strict)
+                qc = _parse_json_num(row[7], strict=strict)
+                quat = self._decode_quat_s3_dec(lq, (qa, qb, qc), strict=strict)
+                sx = _parse_json_num(row[8], strict=strict)
+                sy = _parse_json_num(row[9], strict=strict)
+                sz = _parse_json_num(row[10], strict=strict)
+                e1 = _parse_json_num(row[11], strict=strict)
+                e2 = _parse_json_num(row[12], strict=strict)
+                mass = _parse_json_num(row[13], strict=strict)
+                mu = _parse_json_num(row[14], strict=strict)
+                stiff = _parse_json_num(row[15], strict=strict)
+                yf = _parse_json_num(row[16], strict=strict)
+                rel_m = _parse_json_num(row[17], strict=strict)
+                rel_mu = _parse_json_num(row[18], strict=strict)
+                rel_k = _parse_json_num(row[19], strict=strict)
+                if sx <= 0.0 or sy <= 0.0 or sz <= 0.0 or e1 <= 0.0 or e2 <= 0.0 or e1 > 4.0 or e2 > 4.0:
+                    raise ValueError("invalid JSON geometry parameters")
+                if mu <= 0.0 or stiff <= 0.0 or yf <= 0.0 or rel_m < 0.0 or rel_mu < 0.0 or rel_k < 0.0:
+                    raise ValueError("invalid JSON material parameters")
+                if sg < 0:
+                    if strict and (mass != 0.0 or rel_m != 0.0):
+                        raise ValueError("negative CSG cavity must have mass=0 and rel_m=0")
+                    mass_param = GaussianParam(0.0, 0.0)
+                else:
+                    if mass <= 0.0:
+                        raise ValueError("positive physel must have mass > 0")
+                    mass_param = GaussianParam(mass, rel_m * mass)
+                if parent_code == 0:
+                    parent_pid = None
+                elif 1 <= parent_code <= len(physels):
+                    parent_pid = f"p{parent_code - 1}"
+                else:
+                    raise ValueError(f"invalid parent_code {parent_code}")
+                belief = MaterialBelief(
+                    mass_kg=mass_param,
+                    friction=GaussianParam(mu, rel_mu * mu),
+                    stiffness_npm=GaussianParam(stiff, rel_k * stiff),
+                    damping_ratio=GaussianParam(0.6, 0.05),
+                    yield_force_n=GaussianParam(yf, 0.1 * yf),
+                )
+                physels.append(
+                    Physel(
+                        f"p{len(physels)}",
+                        [px, py, pz],
+                        quat,
+                        [sx, sy, sz],
+                        [e1, e2],
+                        belief=belief,
+                        sign=sg,
+                        level=lv,
+                        parent_pid=parent_pid,
+                    )
+                )
+            if strict and (len(physels) == 0 or not any(p.sign >= 0 for p in physels)):
+                raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+            fill_belief = GaussianParam(fill_val, 0.15) if (regime == "fluid" and container_id is not None) else None
+            bodies.append(
+                PhyselBody(
+                    id=f"b{len(bodies)}",
+                    regime=regime,
+                    physels=physels,
+                    container_id=container_id,
+                    fill_ratio_belief=fill_belief,
+                )
+            )
+
+        interactions: list = []
+        for erow in e_arr:
+            if not isinstance(erow, list) or len(erow) != 8:
+                raise ValueError("edge row must be an 8-element list")
+            kind = erow[0]
+            if kind == "J":
+                j_code = _parse_json_int(erow[1], strict=strict)
+                if j_code not in (0, 1):
+                    raise ValueError(f"invalid joint type {j_code}")
+                ba_idx = _parse_json_int(erow[2], strict=strict)
+                bb_idx = _parse_json_int(erow[3], strict=strict)
+                ax_id = _parse_json_int(erow[4], strict=strict)
+                if ax_id >= len(AXES):
+                    raise ValueError(f"invalid joint axis {ax_id}")
+                lim_hi = _parse_json_num(erow[5], strict=strict)
+                sfric = _parse_json_num(erow[6], strict=strict)
+                damp = _parse_json_num(erow[7], strict=strict)
+                if lim_hi < 0.0 or sfric < 0.0 or damp < 0.0:
+                    raise ValueError("negative joint parameter")
+                interactions.append(
+                    JointEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        joint_type="prismatic" if j_code == 0 else "revolute",
+                        axis=AXES[ax_id].copy(),
+                        anchor=np.zeros(3),
+                        limits=(0.0, lim_hi),
+                        damping_belief=GaussianParam(damp, 0.1 * damp),
+                        static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
+                    )
+                )
+            elif kind == "B":
+                ba_idx = _parse_json_int(erow[2], strict=strict)
+                bb_idx = _parse_json_int(erow[3], strict=strict)
+                ystrain = _parse_json_num(erow[5], strict=strict)
+                stiff = _parse_json_num(erow[6], strict=strict)
+                if ystrain < 0.0 or stiff <= 0.0:
+                    raise ValueError("invalid bond edge parameter")
+                interactions.append(
+                    BondEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        rest_rel_pos=np.zeros(3),
+                        stiffness_npm=stiff,
+                        yield_strain=ystrain,
+                    )
+                )
+            else:
+                raise ValueError(f"unknown JSON edge kind {kind!r}")
+
+        return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
+
+
+def encode_world_codec(
+    world: PhyselWorld,
+    codec: str = "full_decimal",
+    canonicalize: bool = True,
+    strict_bounds: bool = False,
+) -> str:
+    """Unified multi-codec encoder operating directly on continuous PhyselWorld instances."""
+    if codec == "opaque_8bit":
+        return PhyselTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(world, canonicalize=canonicalize)
+    if codec == "opaque_10bit":
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_to_str(world, canonicalize=canonicalize)
+    if codec == "material_decimal":
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(world, canonicalize=canonicalize)
+    if codec == "full_decimal":
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=canonicalize)
+    if codec == "compact_json":
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=canonicalize)
+    raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")
+
+
+def decode_world_codec(text: str, codec: str = "full_decimal", strict: bool = True) -> PhyselWorld:
+    """Unified multi-codec strict decoder returning a PhyselWorld."""
+    if codec == "opaque_8bit":
+        return PhyselTokenizer(n_bins=256).decode_from_str(text, strict=strict)
+    if codec == "opaque_10bit":
+        return PhyselTokenizer(n_bins=1024).decode_from_str(text, strict=strict)
+    if codec == "material_decimal":
+        return PhyselTokenizer(n_bins=1024).decode_material_decimal_str(text, strict=strict)
+    if codec == "full_decimal":
+        return PhyselTokenizer(n_bins=1024).decode_decimal_str(text, strict=strict)
+    if codec == "compact_json":
+        return PhyselTokenizer(n_bins=1024).decode_compact_json(text, strict=strict)
+    raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")
