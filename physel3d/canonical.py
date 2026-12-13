@@ -260,6 +260,7 @@ def canonicalize_world(
     world: PhyselWorld,
     rename_bodies: bool = False,
     rename_physels: bool = True,
+    compute_diag: bool = False,
 ) -> PhyselWorld:
     """Return a strictly canonicalized deep copy of a PhyselWorld.
 
@@ -421,5 +422,6 @@ def canonicalize_world(
 
     w.bodies = ordered_bodies
     w.interactions = new_interactions
-    w.compute_diagnostics()
+    if compute_diag:
+        w.compute_diagnostics()
     return w

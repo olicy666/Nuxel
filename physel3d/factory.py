@@ -371,6 +371,11 @@ ARCHETYPES = (
 )
 
 
+def _verify_one_mujoco(world: PhyselWorld) -> bool:
+    from .bridges.mujoco_bridge import MuJoCoVerifier
+    return bool(MuJoCoVerifier().verify_rollout(world, duration_s=0.30)["passed"])
+
+
 def generate_verified_corpus(
     n_samples: int,
     split: str = "train",
@@ -378,8 +383,11 @@ def generate_verified_corpus(
     n_bins: int = 256,
     verify_with_mujoco: bool = True,
     exclude_hashes: set[str] | None = None,
+    n_workers: int = 1,
 ) -> tuple[list[dict], dict]:
     """Generate a canonicalized, deduplicated, MuJoCo-verified Physel-3D corpus."""
+    from concurrent.futures import ProcessPoolExecutor
+
     start = time.perf_counter()
     rng = np.random.default_rng(seed)
     tokenizer = PhyselTokenizer(n_bins=n_bins)
@@ -401,29 +409,21 @@ def generate_verified_corpus(
     mujoco_rejected = 0
     dup_rejected = 0
 
-    while len(records) < n_samples and attempts < n_samples * 5:
-        attempts += 1
-        arch = ARCHETYPES[len(records) % len(ARCHETYPES)]
+    def _sample_candidate(slot_idx: int):
+        arch = ARCHETYPES[slot_idx % len(ARCHETYPES)]
         raw_world, meta = sample_procedural_world(rng, arch, split=split)
-        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True)
+        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False)
         canon_str = tokenizer.encode_to_str(canon_world, canonicalize=False)
         h = hashlib.sha256(canon_str.encode("utf-8")).hexdigest()[:16]
-        if h in seen:
-            dup_rejected += 1
-            continue
-        if verifier is not None:
-            res = verifier.verify_rollout(canon_world, duration_s=0.30)
-            if not res["passed"]:
-                mujoco_rejected += 1
-                continue
-        seen.add(h)
+        return arch, raw_world, meta, canon_world, canon_str, h
+
+    def _build_record(idx_num: int, arch, raw_world, meta, canon_world, canon_str, h):
         style = 2 if split == "test" else int(rng.integers(2))
         prompt = describe_world_prompt(canon_world, meta, style=style)
-        # Paired non-canonical variant of the EXACT same physical scene (matched compute ablation!)
         noncanon_world = randomize_world_symmetries(raw_world, rng)
         noncanon_str = tokenizer.encode_to_str(noncanon_world, canonicalize=False)
-        records.append({
-            "id": f"{split}_{len(records):04d}",
+        return {
+            "id": f"{split}_{idx_num:04d}",
             "split": split,
             "hash": h,
             "archetype": arch,
@@ -432,7 +432,46 @@ def generate_verified_corpus(
             "canonical_tokens": canon_str,
             "noncanonical_tokens": noncanon_str,
             "canonical_ids": tokenizer.encode(canon_world, canonicalize=False),
-        })
+        }
+
+    if verifier is not None and int(n_workers) > 1:
+        batch_sz = max(int(n_workers) * 8, 32)
+        with ProcessPoolExecutor(max_workers=int(n_workers)) as pool:
+            while len(records) < n_samples and attempts < n_samples * 5:
+                need = min(batch_sz, n_samples - len(records) + int(n_workers) * 2)
+                cands = []
+                for k in range(need):
+                    attempts += 1
+                    item = _sample_candidate(len(records) + k)
+                    if item[5] in seen:
+                        dup_rejected += 1
+                        continue
+                    seen.add(item[5])
+                    cands.append(item)
+                if not cands:
+                    continue
+                passed_flags = list(pool.map(_verify_one_mujoco, [c[3] for c in cands]))
+                for item, ok in zip(cands, passed_flags):
+                    if len(records) >= n_samples:
+                        break
+                    if not ok:
+                        mujoco_rejected += 1
+                        continue
+                    records.append(_build_record(len(records), *item))
+    else:
+        while len(records) < n_samples and attempts < n_samples * 5:
+            attempts += 1
+            item = _sample_candidate(len(records))
+            if item[5] in seen:
+                dup_rejected += 1
+                continue
+            if verifier is not None:
+                res = verifier.verify_rollout(item[3], duration_s=0.30)
+                if not res["passed"]:
+                    mujoco_rejected += 1
+                    continue
+            seen.add(item[5])
+            records.append(_build_record(len(records), *item))
 
     elapsed = max(time.perf_counter() - start, 1e-9)
     stats = {

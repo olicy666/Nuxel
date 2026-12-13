@@ -150,11 +150,11 @@ def run(
 
     # Part B: RLVR MuJoCo-verified corpus generation & strict disjoint split export
     train_records, train_stats = generate_verified_corpus(
-        int(n_train), split="train", seed=2026, n_bins=256, verify_with_mujoco=True
+        int(n_train), split="train", seed=2026, n_bins=256, verify_with_mujoco=True, n_workers=8
     )
     train_hashes = {r["hash"] for r in train_records}
     test_records, test_stats = generate_verified_corpus(
-        int(n_test), split="test", seed=90001, n_bins=256, verify_with_mujoco=True, exclude_hashes=train_hashes
+        int(n_test), split="test", seed=90001, n_bins=256, verify_with_mujoco=True, exclude_hashes=train_hashes, n_workers=8
     )
     test_hashes = {r["hash"] for r in test_records}
     overlap = len(train_hashes & test_hashes)
