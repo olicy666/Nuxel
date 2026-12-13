@@ -64,14 +64,53 @@ def _body_joint(world, body):
     return None
 
 
+def _net_com_world(body):
+    """Signed-volume net center of mass accounting for eccentric CSG cavities."""
+    solids = [p for p in body.physels if p.sign >= 0]
+    cavs = [p for p in body.physels if p.sign < 0]
+    if not cavs:
+        return np.asarray(body.com_world(), dtype=float)
+    pos_v = sum(p.volume_estimate() for p in solids)
+    neg_v = sum(p.volume_estimate() for p in cavs)
+    net_v = pos_v - neg_v
+    if net_v <= 0.1 * max(pos_v, 1e-12):
+        return np.asarray(body.com_world(), dtype=float)
+    weighted = sum((1.0 if p.sign >= 0 else -1.0) * p.volume_estimate() * np.asarray(p.pos, dtype=float) for p in body.physels)
+    return weighted / net_v
+
+
 def _inertia(body, mass):
-    if not body.physels:
-        return [mass, mass, mass]
-    size = np.max(np.asarray([p.size for p in body.physels]), axis=0) * 2.0
-    x, y, z = size
-    return [mass * (y * y + z * z) / 12.0,
-            mass * (x * x + z * z) / 12.0,
-            mass * (x * x + y * y) / 12.0]
+    """Oriented composite inertia with signed-volume net COM, eps-aware factor, and parallel-axis theorem."""
+    solids = [p for p in body.physels if p.sign >= 0]
+    if not solids:
+        return [max(1e-6, mass * 1e-3)] * 3
+    com = _net_com_world(body)
+    pos_vol = sum(p.volume_estimate() for p in solids)
+    neg_vol = sum(p.volume_estimate() for p in body.physels if p.sign < 0)
+    net_vol = max(pos_vol - neg_vol, 0.1 * pos_vol, 1e-12)
+    density = max(float(mass), 1e-9) / net_vol
+    I_total = np.zeros((3, 3), dtype=float)
+    for p in body.physels:
+        m_i = density * p.volume_estimate() * (1.0 if p.sign >= 0 else -1.0)
+        ax, ay, az = np.asarray(p.size, dtype=float)
+        # Smooth analytical superquadric inertia factor: 1/3 at box (eps=0), 1/5 at ellipsoid (eps=1)
+        f_xy = float(np.clip(1.0 / 3.0 - (2.0 / 15.0) * p.eps[1], 0.15, 0.35))
+        f_z = float(np.clip(1.0 / 3.0 - (2.0 / 15.0) * p.eps[0], 0.15, 0.35))
+        I_loc = np.diag([
+            m_i * (f_xy * ay * ay + f_z * az * az),
+            m_i * (f_xy * ax * ax + f_z * az * az),
+            m_i * (f_xy * (ax * ax + ay * ay)),
+        ])
+        R = quat_to_rotmat(p.quat)
+        r = np.asarray(p.pos, dtype=float) - com
+        I_world = R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+        I_total += I_world
+    frame_rot = quat_to_rotmat(solids[0].quat)
+    I_body = frame_rot.T @ I_total @ frame_rot
+    diag = np.diag(I_body)
+    # Fallback positive inertia floor so MuJoCo never rejects thin or near-hollow shells
+    floor = max(1e-6, float(mass) * 1e-5)
+    return [float(max(v, floor)) for v in diag]
 
 
 def compile_to_mujoco_xml(
@@ -110,7 +149,7 @@ def compile_to_mujoco_xml(
             continue
         if not body.physels:
             continue
-        origin = np.asarray(body.com_world(), dtype=float)
+        origin = _net_com_world(body)
         dynamic = body.regime != "fixed"
         joint = _body_joint(world, body) if body.regime == "articulated" else None
         if dynamic:
@@ -131,6 +170,9 @@ def compile_to_mujoco_xml(
             node = worldbody
             frame_quat = np.array([1.0, 0.0, 0.0, 0.0])
         for physel in body.physels:
+            if physel.sign < 0:
+                # Subtractive CSG cavities carve inertial void above; never emit solid collision geoms for cavities
+                continue
             kind, size = _geom_type(physel)
             if dynamic:
                 frame_rotation = np.array([

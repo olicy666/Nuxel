@@ -61,7 +61,7 @@ def compile_to_blender_script(
     for body in world.bodies:
         for physel in body.physels:
             vertices, faces = superquadric_mesh_arrays(physel)
-            mesh_blocks.append((body.id, physel.pid, body.regime, vertices.tolist(), faces.tolist()))
+            mesh_blocks.append((body.id, physel.pid, body.regime, physel.sign, vertices.tolist(), faces.tolist()))
     all_pts = [np.asarray(p.pos, dtype=float) for b in world.bodies for p in b.physels]
     if all_pts:
         centroid = np.mean(all_pts, axis=0)
@@ -79,8 +79,10 @@ def compile_to_blender_script(
         "def make_material(name, color):",
         "    material = bpy.data.materials.new(name)",
         "    material.diffuse_color = color",
-        "    material.use_nodes = True",
-        "    bsdf = material.node_tree.nodes.get('Principled BSDF')",
+        "    bsdf = material.node_tree.nodes.get('Principled BSDF') if material.node_tree else None",
+        "    if bsdf is None:",
+        "        material.use_nodes = True",
+        "        bsdf = material.node_tree.nodes.get('Principled BSDF')",
         "    bsdf.inputs['Base Color'].default_value = color",
         "    bsdf.inputs['Roughness'].default_value = 0.38",
         "    if color[3] < 1.0:",
@@ -88,17 +90,35 @@ def compile_to_blender_script(
         "        material.surface_render_method = 'DITHERED'",
         "    return material",
         "",
+        "solid_by_body = {}",
+        "cavity_by_body = {}",
+        "",
     ]
     for regime in {item[2] for item in mesh_blocks}:
         lines.append(f"materials[{regime!r}] = make_material({regime!r}, {_material_color(regime)!r})")
-    for body_id, pid, regime, vertices, faces in mesh_blocks:
+    for body_id, pid, regime, sign, vertices, faces in mesh_blocks:
         name = f"{body_id}_{pid}"
+        bucket = "cavity_by_body" if sign < 0 else "solid_by_body"
         lines += [f"verts = {vertices!r}", f"faces = {faces!r}",
                   f"mesh = bpy.data.meshes.new({name!r})", "mesh.from_pydata(verts, [], faces)",
                   "mesh.update()", f"obj = bpy.data.objects.new({name!r}, mesh)",
                   "bpy.context.collection.objects.link(obj)",
                   "for polygon in mesh.polygons:", "    polygon.use_smooth = True",
-                  f"obj.data.materials.append(materials[{regime!r}])", ""]
+                  f"obj.data.materials.append(materials[{regime!r}])",
+                  f"{bucket}.setdefault({body_id!r}, []).append(obj)", ""]
+    lines += [
+        "for body_id, cutters in cavity_by_body.items():",
+        "    for cut_obj in cutters:",
+        "        for target_obj in solid_by_body.get(body_id, []):",
+        "            bpy.context.view_layer.objects.active = target_obj",
+        "            mod = target_obj.modifiers.new(name=f'csg_{cut_obj.name}', type='BOOLEAN')",
+        "            mod.operation = 'DIFFERENCE'",
+        "            mod.solver = 'EXACT'",
+        "            mod.object = cut_obj",
+        "            bpy.ops.object.modifier_apply(modifier=mod.name)",
+        "        bpy.data.objects.remove(cut_obj, do_unlink=True)",
+        "",
+    ]
     lines += [
         f"centroid = mathutils.Vector({_fmt(centroid)})",
         f"cam_dist = {cam_dist:.9g}",
@@ -150,8 +170,10 @@ def render_with_bpy(
             continue
         material = bpy.data.materials.new(f"physel_{body.regime}")
         material.diffuse_color = _material_color(body.regime)
-        material.use_nodes = True
-        bsdf = material.node_tree.nodes.get("Principled BSDF")
+        bsdf = material.node_tree.nodes.get("Principled BSDF") if material.node_tree else None
+        if bsdf is None:
+            material.use_nodes = True
+            bsdf = material.node_tree.nodes.get("Principled BSDF")
         bsdf.inputs["Base Color"].default_value = _material_color(body.regime)
         bsdf.inputs["Roughness"].default_value = 0.38
         if body.regime == "fluid":
@@ -161,6 +183,8 @@ def render_with_bpy(
     mesh_count = vertex_count = 0
     centers = []
     for body in world.bodies:
+        solid_objs = []
+        cavity_objs = []
         for physel in body.physels:
             vertices, faces = superquadric_mesh_arrays(physel)
             mesh = bpy.data.meshes.new(f"{body.id}_{physel.pid}")
@@ -171,9 +195,23 @@ def render_with_bpy(
             obj = bpy.data.objects.new(mesh.name, mesh)
             bpy.context.collection.objects.link(obj)
             obj.data.materials.append(materials[body.regime])
-            mesh_count += 1
-            vertex_count += len(vertices)
-            centers.append(np.asarray(physel.pos, dtype=float))
+            if physel.sign < 0:
+                cavity_objs.append(obj)
+            else:
+                solid_objs.append(obj)
+                mesh_count += 1
+                vertex_count += len(vertices)
+                centers.append(np.asarray(physel.pos, dtype=float))
+        # Apply real Blender EXACT Boolean Difference for subtractive CSG cavities (sign == -1)
+        for cut_obj in cavity_objs:
+            for target_obj in solid_objs:
+                bpy.context.view_layer.objects.active = target_obj
+                mod = target_obj.modifiers.new(name=f"csg_{cut_obj.name}", type="BOOLEAN")
+                mod.operation = "DIFFERENCE"
+                mod.solver = "EXACT"
+                mod.object = cut_obj
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+            bpy.data.objects.remove(cut_obj, do_unlink=True)
     centroid = np.mean(centers, axis=0) if centers else np.zeros(3)
     radius = (
         max(

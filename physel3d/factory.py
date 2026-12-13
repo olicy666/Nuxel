@@ -1,0 +1,450 @@
+"""RLVR MuJoCo-verified procedural Physel-3D corpus factory for direct LLM-to-Physel scaling."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import time
+
+import numpy as np
+
+from .canonical import OCTAHEDRAL_GROUP, canonicalize_world
+from .field import PhysicsField
+from .interactions import JointEdge
+from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
+from .tokenizer import PhyselTokenizer
+from .world import PhyselWorld
+
+
+GRAVITY_SPECS = {
+    "earth": ("Earth", -9.81),
+    "mars": ("Mars", -3.72),
+    "moon": ("Moon", -1.62),
+}
+
+
+def _make_belief(mass: float, friction: float, stiffness: float, yield_f: float,
+                 rel_m: float = 0.05, rel_mu: float = 0.05, rel_k: float = 0.05) -> MaterialBelief:
+    return MaterialBelief(
+        mass_kg=GaussianParam(mass, rel_m * mass),
+        friction=GaussianParam(friction, rel_mu * friction),
+        stiffness_npm=GaussianParam(stiffness, rel_k * stiffness),
+        damping_ratio=GaussianParam(0.6, 0.05),
+        yield_force_n=GaussianParam(yield_f, 0.1 * yield_f),
+    )
+
+
+def _table_body(hx: float, hy: float, hz: float = 0.05) -> PhyselBody:
+    return PhyselBody(
+        "table",
+        "fixed",
+        [Physel("p0", [0.0, 0.0, -hz], [1, 0, 0, 0], [hx, hy, hz], [0.12, 0.12],
+                belief=_make_belief(50.0, 0.50, 5000.0, 500.0, 0.0, 0.0, 0.0))],
+    )
+
+
+def make_hollow_vessel(
+    body_id: str,
+    regime: str,
+    pos_xy: tuple[float, float],
+    outer_r: float,
+    half_h: float,
+    wall: float,
+    belief: MaterialBelief,
+    is_bowl: bool = False,
+) -> PhyselBody:
+    """Create a physically valid hollow cup or bowl with an explicit CSG subtractive cavity (sign=-1)."""
+    e1 = 0.85 if is_bowl else 0.20
+    outer = Physel(
+        "p0",
+        [pos_xy[0], pos_xy[1], half_h + 0.001],
+        [1, 0, 0, 0],
+        [outer_r, outer_r, half_h],
+        [e1, 1.0],
+        belief=belief,
+        sign=1,
+        level=0,
+        parent_pid=None,
+    )
+    cav_r = max(0.012, outer_r - wall)
+    cav_h = max(0.015, half_h - 0.5 * wall)
+    cav_belief = copy.deepcopy(belief)
+    cav_belief.mass_kg = GaussianParam(0.0, 0.0)
+    cavity = Physel(
+        "p1",
+        [pos_xy[0], pos_xy[1], half_h + 0.001 + wall],
+        [1, 0, 0, 0],
+        [cav_r, cav_r, cav_h],
+        [e1, 1.0],
+        belief=cav_belief,
+        sign=-1,
+        level=1,
+        parent_pid="p0",
+    )
+    return PhyselBody(body_id, regime, [outer, cavity], smooth_min_k=50.0)
+
+
+def randomize_world_symmetries(world: PhyselWorld, rng: np.random.Generator) -> PhyselWorld:
+    """Apply exact SDF-preserving symmetry perturbations (for Non-Canonical ablation control)."""
+    w = copy.deepcopy(world)
+    # Shuffle body order (never breaking container/joint string IDs)
+    perm_b = rng.permutation(len(w.bodies))
+    w.bodies = [w.bodies[int(i)] for i in perm_b]
+    for b in w.bodies:
+        # Only permute physels that have no parent_pid dependency violation (keep valid list)
+        if len(b.physels) > 1 and all(p.parent_pid is None for p in b.physels):
+            perm_p = rng.permutation(len(b.physels))
+            b.physels = [b.physels[int(i)] for i in perm_p]
+        for p in b.physels:
+            # Random quaternion sign flip q -> -q
+            if rng.random() < 0.5:
+                p.quat = -p.quat
+            # Strict mathematical symmetry rotations only (exact SDF invariance)
+            e1, e2 = float(p.eps[0]), float(p.eps[1])
+            R = quat_to_rotmat(p.quat)
+            if abs(e1 - e2) < 1e-6 and (abs(e1 - 1.0) < 1e-5 or max(e1, e2) < 0.45):
+                P, axis_perm = OCTAHEDRAL_GROUP[int(rng.integers(len(OCTAHEDRAL_GROUP)))]
+                p.size = p.size[list(axis_perm)]
+                p.quat = quat_normalize(rotmat_to_quat(R @ P))
+            elif abs(e2 - 1.0) < 1e-5 and abs(p.size[0] - p.size[1]) / max(p.size[0], p.size[1], 1e-9) < 1e-5:
+                ang = float(rng.uniform(-np.pi, np.pi))
+                ca, sa = np.cos(ang), np.sin(ang)
+                Rz = np.array([[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]])
+                p.quat = quat_normalize(rotmat_to_quat(R @ Rz))
+            if rng.random() < 0.5:
+                p.quat = -p.quat
+    return w
+
+
+def describe_world_prompt(world: PhyselWorld, meta: dict, style: int = 0) -> str:
+    """Generate unambiguous natural-language physical scene prompt (with distinct train/test phrasings)."""
+    g_name = meta["gravity_name"]
+    g_val = float(world.field.gravity_mps2[2])
+    l_ref = float(world.field.scale_ref_m)
+    obj_lines = []
+    for item in meta["objects"]:
+        desc = (
+            f"{item['kind']} ({item['regime']}) at xy=({item['x']:.2f},{item['y']:.2f})m"
+            f", size=({item['sx']:.3f},{item['sy']:.3f},{item['sz']:.3f})m"
+            f", mass={item['mass']:.2f}kg (unc={item['rel_m']:.2f})"
+            f", friction={item['friction']:.2f}, stiffness={item['stiffness']:.0f}N/m"
+            f", yield={item['yield_f']:.1f}N"
+        )
+        if item.get("hollow"):
+            desc += f", hollow cavity wall={item['wall']:.3f}m"
+        if item.get("stacked_on"):
+            desc += f", stacked atop {item['stacked_on']}"
+        if item.get("joint"):
+            j = item["joint"]
+            desc += f", prismatic +X rail limit={j['limit']:.2f}m static_fric={j['fric']:.1f}N damp={j['damp']:.1f}"
+        obj_lines.append(desc)
+
+    table_sz = meta["table_half_size"]
+    if style == 0:
+        return (
+            f"Generate the Physel-3D canonical world token sequence directly (no Blender).\n"
+            f"Environment: {g_name} gravity (gz={g_val:.2f} m/s^2, L_ref={l_ref:.2f} m).\n"
+            f"Fixed table half-size=({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m with top at z=0.\n"
+            f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
+        )
+    if style == 1:
+        return (
+            f"Directly emit Physel-3D discrete tokens for this physical scene:\n"
+            f"Field: {g_name} (gz={g_val:.2f}, scale_ref={l_ref:.2f}m). "
+            f"Table top z=0, half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m.\n"
+            f"Objects:\n* " + "\n* ".join(obj_lines)
+        )
+    # Held-out test phrasing template (style == 2)
+    return (
+        f"Compile the following physical world specification straight into Physel-3D tokens:\n"
+        f"Planetary field={g_name} (gz={g_val:.2f} m/s^2), scale_ref={l_ref:.2f}m.\n"
+        f"Support surface: fixed table half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m, top surface z=0.\n"
+        f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
+    )
+
+
+def _sample_disjoint_bands(rng: np.random.Generator, bands: tuple[tuple[float, float], ...], dec: int = 2) -> float:
+    lo, hi = bands[int(rng.integers(len(bands)))]
+    return float(np.round(rng.uniform(lo, hi), dec))
+
+
+def sample_procedural_world(
+    rng: np.random.Generator,
+    archetype: str,
+    split: str = "train",
+) -> tuple[PhyselWorld, dict]:
+    """Sample a physically consistent scene with STRICTLY disjoint train/test parameter bands."""
+    if split == "train":
+        # Striped disjoint training intervals (strictly zero overlap with test interpolation gaps)
+        mass_bands = ((0.12, 0.24), (0.38, 0.52), (0.68, 0.90))
+        cup_mass_bands = ((0.12, 0.19), (0.28, 0.36))
+        fric_bands = ((0.14, 0.26), (0.40, 0.54), (0.66, 0.78))
+        stiff_bands = ((600.0, 1200.0), (1800.0, 2400.0), (2800.0, 3400.0))
+    else:
+        # Strictly disjoint held-out interpolation gaps (never seen during training)
+        mass_bands = ((0.27, 0.35), (0.55, 0.65))
+        cup_mass_bands = ((0.21, 0.26),)
+        fric_bands = ((0.29, 0.37), (0.57, 0.63))
+        stiff_bands = ((1350.0, 1650.0), (2500.0, 2700.0))
+
+    grav_choices = ("earth", "mars", "moon")
+    g_key = grav_choices[int(rng.integers(len(grav_choices)))]
+    if archetype == "planetary_lift_scene":
+        g_key = ("mars", "moon", "earth")[int(rng.integers(3))]
+    g_name, g_val = GRAVITY_SPECS[g_key]
+
+    tx = float(np.round(rng.uniform(0.55, 0.85), 2))
+    ty = float(np.round(rng.uniform(0.50, 0.75), 2))
+    tz = 0.05
+    field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val))
+    bodies: list[PhyselBody] = [_table_body(tx, ty, tz)]
+    interactions: list = []
+    obj_meta: list[dict] = []
+
+    def _u(lo, hi, dec=2):
+        return float(np.round(rng.uniform(lo, hi), dec))
+
+    if archetype == "fragile_cup_table":
+        r = _u(0.038, 0.055, 3)
+        h = _u(0.050, 0.075, 3)
+        x, y = _u(-0.22, 0.22), _u(-0.18, 0.18)
+        m = _sample_disjoint_bands(rng, cup_mass_bands, 2)
+        mu = _sample_disjoint_bands(rng, fric_bands, 2)
+        k = _sample_disjoint_bands(rng, stiff_bands, 0)
+        yf = _u(4.5, 9.5, 1)
+        rel_m = _u(0.10, 0.45)
+        wall = _u(0.008, 0.012, 3)
+        cup = make_hollow_vessel("cup", "elastoplastic", (x, y), r, h, wall, _make_belief(m, mu, k, yf, rel_m=rel_m))
+        bodies.append(cup)
+        obj_meta.append({
+            "kind": "hollow_cup", "regime": "elastoplastic", "x": x, "y": y,
+            "sx": r, "sy": r, "sz": h, "mass": m, "rel_m": rel_m, "friction": mu,
+            "stiffness": k, "yield_f": yf, "hollow": True, "wall": wall,
+        })
+
+    elif archetype == "hollow_bowl_table":
+        r = _u(0.055, 0.080, 3)
+        h = _u(0.038, 0.055, 3)
+        x, y = _u(-0.20, 0.20), _u(-0.18, 0.18)
+        m = _sample_disjoint_bands(rng, mass_bands, 2)
+        mu = _sample_disjoint_bands(rng, fric_bands, 2)
+        k = _sample_disjoint_bands(rng, stiff_bands, 0)
+        yf = _u(max(8.0, m * 15.0), 24.0, 1)
+        rel_m = _u(0.05, 0.25)
+        wall = _u(0.009, 0.014, 3)
+        bowl = make_hollow_vessel("bowl", "rigid", (x, y), r, h, wall, _make_belief(m, mu, k, yf, rel_m=rel_m), is_bowl=True)
+        bodies.append(bowl)
+        obj_meta.append({
+            "kind": "hollow_bowl", "regime": "rigid", "x": x, "y": y,
+            "sx": r, "sy": r, "sz": h, "mass": m, "rel_m": rel_m, "friction": mu,
+            "stiffness": k, "yield_f": yf, "hollow": True, "wall": wall,
+        })
+
+    elif archetype == "planetary_lift_scene":
+        sx = _u(0.045, 0.075, 3)
+        sy = _u(0.045, sx, 3)
+        sz = _u(0.040, 0.065, 3)
+        x, y = _u(-0.22, 0.22), _u(-0.18, 0.18)
+        m = _sample_disjoint_bands(rng, mass_bands, 2)
+        mu = _sample_disjoint_bands(rng, fric_bands, 2)
+        k = _sample_disjoint_bands(rng, stiff_bands, 0)
+        yf = _u(max(12.0, m * 18.0), 34.0, 1)
+        rel_m = _u(0.05, 0.35)
+        box = PhyselBody("block", "rigid", [
+            Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                   belief=_make_belief(m, mu, k, yf, rel_m=rel_m))
+        ])
+        bodies.append(box)
+        obj_meta.append({
+            "kind": "rigid_block", "regime": "rigid", "x": x, "y": y,
+            "sx": sx, "sy": sy, "sz": sz, "mass": m, "rel_m": rel_m, "friction": mu,
+            "stiffness": k, "yield_f": yf, "hollow": False,
+        })
+
+    elif archetype == "stacked_blocks":
+        x, y = _u(-0.18, 0.18), _u(-0.16, 0.16)
+        sx1, sy1, sz1 = _u(0.075, 0.095, 3), _u(0.065, 0.075, 3), _u(0.038, 0.052, 3)
+        sx2, sy2, sz2 = _u(0.040, 0.055, 3), _u(0.035, 0.045, 3), _u(0.032, 0.045, 3)
+        m1 = _sample_disjoint_bands(rng, mass_bands, 2)
+        m2 = _sample_disjoint_bands(rng, cup_mass_bands, 2)
+        mu1 = _sample_disjoint_bands(rng, fric_bands, 2)
+        mu2 = _sample_disjoint_bands(rng, fric_bands, 2)
+        k1 = _sample_disjoint_bands(rng, stiff_bands, 0)
+        k2 = _sample_disjoint_bands(rng, stiff_bands, 0)
+        y1, y2 = _u(22.0, 35.0, 1), _u(14.0, 26.0, 1)
+        b1 = PhyselBody("base_box", "rigid", [
+            Physel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
+                   belief=_make_belief(m1, mu1, k1, y1, rel_m=0.10))
+        ])
+        b2 = PhyselBody("top_box", "rigid", [
+            Physel("p0", [x, y, 2.0 * sz1 + sz2 + 0.002], [1, 0, 0, 0], [sx2, sy2, sz2], [0.18, 0.18],
+                   belief=_make_belief(m2, mu2, k2, y2, rel_m=0.15))
+        ])
+        bodies.extend([b1, b2])
+        obj_meta.append({
+            "kind": "base_box", "regime": "rigid", "x": x, "y": y,
+            "sx": sx1, "sy": sy1, "sz": sz1, "mass": m1, "rel_m": 0.10, "friction": mu1,
+            "stiffness": k1, "yield_f": y1, "hollow": False,
+        })
+        obj_meta.append({
+            "kind": "top_box", "regime": "rigid", "x": x, "y": y,
+            "sx": sx2, "sy": sy2, "sz": sz2, "mass": m2, "rel_m": 0.15, "friction": mu2,
+            "stiffness": k2, "yield_f": y2, "hollow": False, "stacked_on": "base_box",
+        })
+
+    elif archetype == "articulated_drawer_scene":
+        sx, sy, sz = _u(0.090, 0.130, 3), _u(0.080, 0.110, 3), _u(0.042, 0.058, 3)
+        x, y = _u(-0.12, 0.08), _u(-0.22, 0.22)
+        m = _sample_disjoint_bands(rng, mass_bands, 2)
+        mu = _sample_disjoint_bands(rng, fric_bands, 2)
+        k = _sample_disjoint_bands(rng, stiff_bands, 0)
+        yf = _u(14.0, 26.0, 1)
+        lim = _u(0.20, 0.40)
+        j_fric = _u(1.2, 3.8, 1)
+        j_damp = _u(1.0, 3.5, 1)
+        drw = PhyselBody("drawer", "articulated", [
+            Physel("p0", [x, y, sz + 0.06], [1, 0, 0, 0], [sx, sy, sz], [0.15, 0.15],
+                   belief=_make_belief(m, mu, k, yf, rel_m=0.10))
+        ])
+        bodies.append(drw)
+        interactions.append(
+            JointEdge("j_drawer", ("table.p0", "drawer.p0"), "prismatic",
+                      np.array([1.0, 0.0, 0.0]), np.zeros(3), (0.0, lim),
+                      GaussianParam(j_fric, 0.2), GaussianParam(j_damp, 0.2))
+        )
+        obj_meta.append({
+            "kind": "sliding_drawer", "regime": "articulated", "x": x, "y": y,
+            "sx": sx, "sy": sy, "sz": sz, "mass": m, "rel_m": 0.10, "friction": mu,
+            "stiffness": k, "yield_f": yf, "hollow": False,
+            "joint": {"limit": lim, "fric": j_fric, "damp": j_damp},
+        })
+
+    else:  # multi_object_desk: cup + rigid block well-separated on table
+        r, h = _u(0.038, 0.052, 3), _u(0.050, 0.070, 3)
+        xc, yc = _u(0.14, 0.28), _u(-0.15, 0.15)
+        mc = _sample_disjoint_bands(rng, cup_mass_bands, 2)
+        muc = _sample_disjoint_bands(rng, fric_bands, 2)
+        kc = _sample_disjoint_bands(rng, stiff_bands, 0)
+        yfc = _u(5.5, 12.0, 1)
+        wall = _u(0.008, 0.011, 3)
+        cup = make_hollow_vessel("cup", "elastoplastic", (xc, yc), r, h, wall, _make_belief(mc, muc, kc, yfc, rel_m=0.25))
+        sx, sy, sz = _u(0.055, 0.075, 3), _u(0.045, 0.060, 3), _u(0.045, 0.065, 3)
+        xb, yb = _u(-0.28, -0.14), _u(-0.15, 0.15)
+        mb = _sample_disjoint_bands(rng, mass_bands, 2)
+        mub = _sample_disjoint_bands(rng, fric_bands, 2)
+        kb = _sample_disjoint_bands(rng, stiff_bands, 0)
+        yfb = _u(18.0, 32.0, 1)
+        box = PhyselBody("block", "rigid", [
+            Physel("p0", [xb, yb, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                   belief=_make_belief(mb, mub, kb, yfb, rel_m=0.10))
+        ])
+        bodies.extend([cup, box])
+        obj_meta.append({
+            "kind": "hollow_cup", "regime": "elastoplastic", "x": xc, "y": yc,
+            "sx": r, "sy": r, "sz": h, "mass": mc, "rel_m": 0.25, "friction": muc,
+            "stiffness": kc, "yield_f": yfc, "hollow": True, "wall": wall,
+        })
+        obj_meta.append({
+            "kind": "rigid_block", "regime": "rigid", "x": xb, "y": yb,
+            "sx": sx, "sy": sy, "sz": sz, "mass": mb, "rel_m": 0.10, "friction": mub,
+            "stiffness": kb, "yield_f": yfb, "hollow": False,
+        })
+
+    world = PhyselWorld(field=field_obj, bodies=bodies, interactions=interactions)
+    meta = {
+        "archetype": archetype,
+        "gravity_key": g_key,
+        "gravity_name": g_name,
+        "table_half_size": [tx, ty, tz],
+        "objects": obj_meta,
+    }
+    return world, meta
+
+
+ARCHETYPES = (
+    "fragile_cup_table",
+    "hollow_bowl_table",
+    "planetary_lift_scene",
+    "stacked_blocks",
+    "articulated_drawer_scene",
+    "multi_object_desk",
+)
+
+
+def generate_verified_corpus(
+    n_samples: int,
+    split: str = "train",
+    seed: int = 0,
+    n_bins: int = 256,
+    verify_with_mujoco: bool = True,
+    exclude_hashes: set[str] | None = None,
+) -> tuple[list[dict], dict]:
+    """Generate a canonicalized, deduplicated, MuJoCo-verified Physel-3D corpus."""
+    start = time.perf_counter()
+    rng = np.random.default_rng(seed)
+    tokenizer = PhyselTokenizer(n_bins=n_bins)
+    verifier = None
+    if verify_with_mujoco:
+        try:
+            import mujoco  # noqa: F401
+            from .bridges.mujoco_bridge import MuJoCoVerifier
+            verifier = MuJoCoVerifier()
+        except ImportError as exc:
+            raise ImportError(
+                "MuJoCo verification was requested (verify_with_mujoco=True), "
+                "but 'mujoco' is not installed. Pass verify_with_mujoco=False explicitly for offline runs."
+            ) from exc
+
+    seen = set(exclude_hashes or ())
+    records: list[dict] = []
+    attempts = 0
+    mujoco_rejected = 0
+    dup_rejected = 0
+
+    while len(records) < n_samples and attempts < n_samples * 5:
+        attempts += 1
+        arch = ARCHETYPES[len(records) % len(ARCHETYPES)]
+        raw_world, meta = sample_procedural_world(rng, arch, split=split)
+        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True)
+        canon_str = tokenizer.encode_to_str(canon_world, canonicalize=False)
+        h = hashlib.sha256(canon_str.encode("utf-8")).hexdigest()[:16]
+        if h in seen:
+            dup_rejected += 1
+            continue
+        if verifier is not None:
+            res = verifier.verify_rollout(canon_world, duration_s=0.30)
+            if not res["passed"]:
+                mujoco_rejected += 1
+                continue
+        seen.add(h)
+        style = 2 if split == "test" else int(rng.integers(2))
+        prompt = describe_world_prompt(canon_world, meta, style=style)
+        # Paired non-canonical variant of the EXACT same physical scene (matched compute ablation!)
+        noncanon_world = randomize_world_symmetries(raw_world, rng)
+        noncanon_str = tokenizer.encode_to_str(noncanon_world, canonicalize=False)
+        records.append({
+            "id": f"{split}_{len(records):04d}",
+            "split": split,
+            "hash": h,
+            "archetype": arch,
+            "meta": meta,
+            "prompt": prompt,
+            "canonical_tokens": canon_str,
+            "noncanonical_tokens": noncanon_str,
+            "canonical_ids": tokenizer.encode(canon_world, canonicalize=False),
+        })
+
+    elapsed = max(time.perf_counter() - start, 1e-9)
+    stats = {
+        "split": split,
+        "requested": int(n_samples),
+        "generated": len(records),
+        "attempts": attempts,
+        "mujoco_verified": verifier is not None,
+        "mujoco_rejected": mujoco_rejected,
+        "dup_rejected": dup_rejected,
+        "pass_rate_pct": float(100.0 * len(records) / max(attempts - dup_rejected, 1)),
+        "elapsed_s": float(elapsed),
+        "scenes_per_sec": float(len(records) / elapsed),
+    }
+    return records, stats

@@ -7,6 +7,7 @@ dist/
 build/
 results/
 results_final/
+results_v02/
 outputs/
 *.blend
 *.blend1

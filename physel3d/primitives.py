@@ -172,6 +172,9 @@ class Physel:
     ang_vel: np.ndarray = field(default_factory=lambda: np.zeros(3))
     belief: MaterialBelief = field(default_factory=MaterialBelief)
     compliance_modes: list[ComplianceMode] = field(default_factory=list)
+    sign: int = 1
+    level: int = 0
+    parent_pid: str | None = None
 
     def __post_init__(self):
         self.pos = _reshape_vector(self.pos, 3)
@@ -181,6 +184,14 @@ class Physel:
         self.shell = float(self.shell)
         self.lin_vel = _reshape_vector(self.lin_vel, 3)
         self.ang_vel = _reshape_vector(self.ang_vel, 3)
+        self.sign = int(self.sign)
+        self.level = int(self.level)
+        if self.sign not in (-1, 1):
+            raise ValueError(f"sign must be +1 or -1, got {self.sign}")
+        if self.level < 0:
+            raise ValueError(f"level must be nonnegative, got {self.level}")
+        if self.parent_pid is not None and self.parent_pid == self.pid:
+            raise ValueError(f"physel {self.pid} cannot be its own parent")
         if np.any(self.size <= 0):
             raise ValueError("size must be positive")
 
@@ -297,7 +308,7 @@ class Physel:
                      * beta(e2 / 2.0, e2 / 2.0))
 
     def to_dict(self):
-        return {
+        data = {
             "pid": self.pid,
             "shape": {"type": "superquadric", "size": self.size.tolist(),
                       "eps": self.eps.tolist(), "shell": self.shell},
@@ -306,6 +317,13 @@ class Physel:
             "belief": self.belief.to_dict(),
             "compliance_modes": [mode.to_dict() for mode in self.compliance_modes],
         }
+        if self.sign != 1:
+            data["sign"] = self.sign
+        if self.level != 0:
+            data["level"] = self.level
+        if self.parent_pid is not None:
+            data["parent_pid"] = self.parent_pid
+        return data
 
     @classmethod
     def from_dict(cls, data):
@@ -316,7 +334,10 @@ class Physel:
                    shape.get("size", [1, 1, 1]), shape.get("eps", [1, 1]), shape.get("shell", 0),
                    velocity.get("lin", [0, 0, 0]), velocity.get("ang", [0, 0, 0]),
                    MaterialBelief.from_dict(data.get("belief", {})),
-                   [ComplianceMode.from_dict(item) for item in data.get("compliance_modes", [])])
+                   [ComplianceMode.from_dict(item) for item in data.get("compliance_modes", [])],
+                   sign=int(data.get("sign", 1)),
+                   level=int(data.get("level", 0)),
+                   parent_pid=data.get("parent_pid"))
 
 
 @dataclass
@@ -330,9 +351,15 @@ class PhyselBody:
     viscosity_pas: GaussianParam | None = None
     skin_ref: dict | None = None
 
-    def sdf_and_normal(self, points):
+    def __post_init__(self):
+        pids = {p.pid for p in self.physels}
+        for p in self.physels:
+            if p.parent_pid is not None and p.parent_pid not in pids:
+                raise ValueError(f"unknown parent_pid {p.parent_pid!r} in body {self.id!r}")
+
+    def _smin_group(self, group: list[Physel], points):
         distances, gradients = [], []
-        for physel in self.physels:
+        for physel in group:
             local = world_to_local(points, physel.pos, physel.quat)
             distance, gradient, _ = physel._sdf_local(local)
             gradients.append(np.asarray(gradient) @ quat_to_rotmat(physel.quat).T)
@@ -341,32 +368,75 @@ class PhyselBody:
         G = np.stack(gradients)
         d_min = np.min(D, axis=0)
         raw = np.exp(np.clip(-self.smooth_min_k * (D - d_min), -745, 0))
-        weights = raw / np.sum(raw, axis=0, keepdims=True)
-        distance = d_min - np.log(np.sum(raw, axis=0)) / self.smooth_min_k
+        denom = np.sum(raw, axis=0)
+        weights = raw / np.maximum(denom, 1e-300)[None, ...]
+        distance = d_min - np.log(np.maximum(denom, 1e-300)) / self.smooth_min_k
         gradient = np.sum(weights[..., None] * G, axis=0)
-        normal = gradient / np.maximum(np.linalg.norm(gradient, axis=-1, keepdims=True), 1e-12)
+        return distance, gradient
+
+    def sdf_and_normal(self, points, max_level: int | None = None):
+        active = self.physels if max_level is None else [p for p in self.physels if p.level <= max_level]
+        pos_group = [p for p in active if p.sign >= 0]
+        neg_group = [p for p in active if p.sign < 0]
+        if not pos_group:
+            pts = np.asarray(points, dtype=float)
+            scalar = pts.ndim == 1
+            n = 1 if scalar else len(pts)
+            d_inf = np.full(n, np.inf)
+            n_def = np.tile(np.array([0.0, 0.0, 1.0]), (n, 1))
+            return (float(d_inf[0]), n_def[0]) if scalar else (d_inf, n_def)
+
+        d_plus, g_plus = self._smin_group(pos_group, points)
+        if not neg_group:
+            normal = g_plus / np.maximum(np.linalg.norm(g_plus, axis=-1, keepdims=True), 1e-12)
+            return d_plus, normal
+
+        d_minus, g_minus = self._smin_group(neg_group, points)
+        neg_d_minus = -d_minus
+        # C1 quadratic smooth-max CSG difference (max bias h/4 = 0.5mm at exact seam, zero bias beyond h)
+        h = min(0.002, 0.1 / max(self.smooth_min_k, 1.0))
+        diff = d_plus - neg_d_minus
+        t = np.maximum(h - np.abs(diff), 0.0)
+        distance = np.maximum(d_plus, neg_d_minus) + (t * t) / (4.0 * h)
+        u = t / (2.0 * h)
+        a_wins = diff >= 0.0
+        w_p = np.where(a_wins, 1.0 - u, u)
+        w_m = 1.0 - w_p
+        gradient = np.expand_dims(w_p, -1) * g_plus - np.expand_dims(w_m, -1) * g_minus
+        gnorm = np.linalg.norm(gradient, axis=-1, keepdims=True)
+        # Deterministic fallback if competing positive/negative gradients cancel near a seam
+        g_plus_norm = g_plus / np.maximum(np.linalg.norm(g_plus, axis=-1, keepdims=True), 1e-12)
+        normal = np.where(gnorm > 1e-8, gradient / np.maximum(gnorm, 1e-12), g_plus_norm)
         return distance, normal
 
-    def sdf(self, points):
-        return self.sdf_and_normal(points)[0]
+    def sdf(self, points, max_level: int | None = None):
+        return self.sdf_and_normal(points, max_level=max_level)[0]
 
     def bounding_sphere(self):
-        if not self.physels:
+        solids = [p for p in self.physels if p.sign >= 0] or self.physels
+        if not solids:
             return np.zeros(3), 0.0
-        center = np.mean([p.pos for p in self.physels], axis=0)
-        radius = max(np.linalg.norm(p.pos - center) + p.bounding_radius() for p in self.physels)
+        center = np.mean([p.pos for p in solids], axis=0)
+        radius = max(np.linalg.norm(p.pos - center) + p.bounding_radius() for p in solids)
         return center, float(radius)
 
+    def net_volume_estimate(self) -> float:
+        pos_v = sum(p.volume_estimate() for p in self.physels if p.sign >= 0)
+        neg_v = sum(p.volume_estimate() for p in self.physels if p.sign < 0)
+        return float(max(1e-12, pos_v - neg_v))
+
     def total_mass_belief(self):
-        mean = sum(p.belief.mass_kg.mean for p in self.physels)
-        std = np.sqrt(sum(p.belief.mass_kg.std**2 for p in self.physels))
+        solids = [p for p in self.physels if p.sign >= 0]
+        mean = sum(p.belief.mass_kg.mean for p in solids)
+        std = np.sqrt(sum(p.belief.mass_kg.std**2 for p in solids))
         return GaussianParam(mean, std)
 
     def com_world(self):
-        masses = np.array([p.belief.mass_kg.mean for p in self.physels])
-        if not len(masses):
-            return np.zeros(3)
-        return np.average(np.array([p.pos for p in self.physels]), axis=0, weights=masses)
+        solids = [p for p in self.physels if p.sign >= 0]
+        masses = np.array([p.belief.mass_kg.mean for p in solids])
+        if not len(masses) or float(np.sum(masses)) <= 1e-15:
+            return np.mean([p.pos for p in solids], axis=0) if solids else np.zeros(3)
+        return np.average(np.array([p.pos for p in solids]), axis=0, weights=masses)
 
     def to_dict(self):
         data = {"id": self.id, "regime": self.regime, "smooth_min_k": self.smooth_min_k,

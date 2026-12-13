@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize
 
-from .primitives import MaterialBelief, Physel, PhyselBody, rotmat_to_quat
+from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, rotmat_to_quat
 
 
 @dataclass
@@ -247,3 +247,175 @@ def sample_free_space_along_rays(camera_origins, surface_points, n_per_ray=3, ma
             travel = min(distance * fraction, distance - margin)
             out.append(origin + direction * travel)
     return np.asarray(out, dtype=float).reshape(-1, 3)
+
+
+def fit_physel_body_adaptive(
+    surface_points,
+    body_id: str = "fitted_body",
+    regime: str = "rigid",
+    surface_normals=None,
+    free_space_points=None,
+    max_physels: int = 4,
+    rmse_tol: float = 0.005,
+    n_iters: int = 180,
+    backend: str = "auto",
+    device: str = "auto",
+    initial_belief=None,
+    allow_cavities: bool = True,
+    canonicalize: bool = True,
+    seed: int = 0,
+) -> FitResult:
+    """Auto-LOD adaptive fitting: discovers required primitive count and subtractive CSG cavities automatically."""
+    from .canonical import canonicalize_body
+
+    start = time.perf_counter()
+    pts = np.asarray(surface_points, dtype=float)
+    norms = None if surface_normals is None else np.asarray(surface_normals, dtype=float)
+    free = None if free_space_points is None else np.asarray(free_space_points, dtype=float)
+
+    # Stage 0: coarse Level-0 single-physel envelope
+    best = fit_physel_body(
+        pts,
+        body_id=body_id,
+        regime=regime,
+        surface_normals=norms,
+        free_space_points=free,
+        config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed),
+        backend=backend,
+        device=device,
+        initial_belief=initial_belief,
+    )
+
+    # Check for subtractive CSG cavity: interior points strictly inside Level-0 hull with inward normals
+    if allow_cavities and best.surface_rmse > rmse_tol and max_physels >= 2:
+        centroid = np.mean(pts, axis=0)
+        d0 = best.body.sdf(pts)
+        if norms is not None:
+            radial = pts - centroid
+            radial_norm = radial / np.maximum(np.linalg.norm(radial, axis=1, keepdims=True), 1e-9)
+            inward_dot = np.sum(radial_norm * norms, axis=1)
+            # Cavity inner walls face inward toward the centroid and lie inside/near the coarse Level-0 envelope
+            cavity_mask = (inward_dot < -0.15) & (d0 < 0.005)
+        else:
+            cavity_mask = d0 < -0.006
+
+        n_cav = int(np.sum(cavity_mask))
+        n_out = int(np.sum(~cavity_mask))
+        if n_cav >= max(16, int(0.10 * len(pts))) and n_out >= max(24, int(0.25 * len(pts))):
+            outer_pts = pts[~cavity_mask]
+            outer_norms = None if norms is None else norms[~cavity_mask]
+            cav_pts = pts[cavity_mask]
+            # Subtractive cavity's outward surface normal is opposite to the solid's inner wall normal
+            cav_norms = None if norms is None else -norms[cavity_mask]
+
+            fit_out = fit_physel_body(
+                outer_pts,
+                body_id=body_id,
+                regime=regime,
+                surface_normals=outer_norms,
+                free_space_points=free,
+                config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed),
+                backend=backend,
+                device=device,
+                initial_belief=initial_belief,
+            )
+            cav_belief = copy.deepcopy(initial_belief) if initial_belief is not None else MaterialBelief()
+            cav_belief.mass_kg = GaussianParam(0.0, 0.0)
+            fit_cav = fit_physel_body(
+                cav_pts,
+                body_id=f"{body_id}_cav",
+                regime=regime,
+                surface_normals=cav_norms,
+                free_space_points=None,
+                config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed + 1),
+                backend=backend,
+                device=device,
+                initial_belief=cav_belief,
+            )
+            p_out = copy.deepcopy(fit_out.body.physels[0])
+            p_out.pid = "p0"
+            p_out.sign = 1
+            p_out.level = 0
+            p_out.parent_pid = None
+
+            p_cav = copy.deepcopy(fit_cav.body.physels[0])
+            p_cav.pid = "p1"
+            p_cav.sign = -1
+            p_cav.level = 1
+            p_cav.parent_pid = "p0"
+            # Extend top of open cavity slightly above outer rim if cavity points reach upper half
+            cav_z_max = float(np.max(cav_pts[:, 2]))
+            out_z_max = float(p_out.pos[2] + p_out.size[2])
+            if cav_z_max >= out_z_max - 0.015:
+                extra = 0.012
+                p_cav.pos[2] += 0.5 * extra
+                p_cav.size[2] += 0.5 * extra
+
+            csg_body = PhyselBody(body_id, regime, [p_out, p_cav], smooth_min_k=best.body.smooth_min_k)
+            d_csg, n_csg = csg_body.sdf_and_normal(pts)
+            rmse_csg = float(np.sqrt(np.mean(d_csg ** 2)))
+            n_err_csg = (
+                0.0
+                if norms is None
+                else float(np.degrees(np.arccos(np.clip(np.sum(n_csg * norms, axis=1), -1.0, 1.0))).mean())
+            )
+            viol_csg = 0.0 if free is None or len(free) == 0 else float(np.mean(csg_body.sdf(free) < -1e-4))
+            if rmse_csg < 0.80 * best.surface_rmse and viol_csg <= best.free_space_violation_rate + 0.01:
+                best = FitResult(
+                    csg_body,
+                    rmse_csg,
+                    n_err_csg,
+                    viol_csg,
+                    0.0,
+                    fit_out.backend,
+                    best.history + fit_out.history + fit_cav.history,
+                )
+
+    # Additive Auto-LOD splitting if solid multi-part error still exceeds rmse_tol
+    has_cavity = any(p.sign < 0 for p in best.body.physels)
+    if not has_cavity and best.surface_rmse > rmse_tol:
+        for n_p in range(2, max(2, int(max_physels)) + 1):
+            cand = fit_physel_body(
+                pts,
+                body_id=body_id,
+                regime=regime,
+                surface_normals=norms,
+                free_space_points=free,
+                config=FitConfig(n_physels=n_p, n_iters=n_iters, seed=seed + n_p),
+                backend=backend,
+                device=device,
+                initial_belief=initial_belief,
+            )
+            if cand.surface_rmse < 0.85 * best.surface_rmse:
+                # Assign coarse Level 0 to largest primitive and Level 1 to detail children
+                vols = [p.volume_estimate() for p in cand.body.physels]
+                root_idx = int(np.argmax(vols))
+                root_pid = cand.body.physels[root_idx].pid
+                for idx, p in enumerate(cand.body.physels):
+                    if idx == root_idx:
+                        p.level = 0
+                        p.parent_pid = None
+                    else:
+                        p.level = 1
+                        p.parent_pid = root_pid
+                best = cand
+                if best.surface_rmse <= rmse_tol:
+                    break
+            else:
+                break
+
+    if canonicalize:
+        best.body, _ = canonicalize_body(best.body, rename_physels=True)
+        d_f, n_f = best.body.sdf_and_normal(pts)
+        best.surface_rmse = float(np.sqrt(np.mean(d_f ** 2)))
+        best.normal_error_deg = (
+            0.0
+            if norms is None
+            else float(np.degrees(np.arccos(np.clip(np.sum(n_f * norms, axis=1), -1.0, 1.0))).mean())
+        )
+        best.free_space_violation_rate = (
+            0.0 if free is None or len(free) == 0 else float(np.mean(best.body.sdf(free) < -1e-4))
+        )
+
+    best.fit_time_s = time.perf_counter() - start
+    return best

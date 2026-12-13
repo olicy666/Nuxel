@@ -1,0 +1,425 @@
+"""Deterministic canonicalization for Physel-3D worlds, bodies, and superquadric poses.
+
+Guarantees:
+1. Exact geometric invariance: max |sdf(C(W)) - sdf(W)| < 1e-8 m.
+2. Bitwise canonical uniqueness across body permutations, physel permutations,
+   quaternion sign flips (q -> -q), chiral octahedral/dihedral superquadric symmetries,
+   and axisymmetric cylinder yaw spins.
+3. Cycle-safe support-graph topological ordering via Tarjan SCC condensation + Morton 3D key.
+"""
+
+from __future__ import annotations
+
+import copy
+from itertools import permutations, product
+
+import numpy as np
+
+from .interactions import BondEdge, ContactEdge, JointEdge
+from .primitives import ComplianceMode, Physel, PhyselBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
+from .world import PhyselWorld
+
+
+REGIME_ORDER = {
+    "fixed": 0,
+    "rigid": 1,
+    "articulated": 2,
+    "elastoplastic": 3,
+    "granular": 4,
+    "fluid": 5,
+}
+
+
+def _generate_chiral_octahedral_group() -> list[tuple[np.ndarray, tuple[int, int, int]]]:
+    """Return all 24 right-handed signed permutation matrices P (det=+1) and axis indices."""
+    group = []
+    for perm in permutations((0, 1, 2)):
+        for signs in product((-1.0, 1.0), repeat=3):
+            P = np.zeros((3, 3), dtype=float)
+            for col, (row, s) in enumerate(zip(perm, signs)):
+                P[row, col] = s
+            if np.linalg.det(P) > 0.5:
+                group.append((P, perm))
+    return group
+
+
+OCTAHEDRAL_GROUP = _generate_chiral_octahedral_group()
+# 8-element D4 subgroup preserving local Z axis (allows 90 deg XY swaps and 180 deg Z flips)
+D4_Z_GROUP = [(P, perm) for P, perm in OCTAHEDRAL_GROUP if perm[2] == 2]
+
+
+def canonicalize_quat(q: np.ndarray, tol: float = 1e-6) -> np.ndarray:
+    """Return unique hemisphere representative of unit quaternion q."""
+    qn = quat_normalize(q)
+    for c in qn:
+        if abs(c) > tol:
+            if c < 0.0:
+                qn = -qn
+            break
+    # Clean near-zero negative zeros for deterministic JSON/YAML serialization
+    qn = np.where(np.abs(qn) < 1e-12, 0.0, qn)
+    return quat_normalize(qn)
+
+
+def _matrix_key(R: np.ndarray, decimals: int = 4) -> tuple:
+    """Tolerance-rounded lexicographic key on a rotation matrix."""
+    rounded = np.round(R, decimals)
+    rounded = np.where(np.abs(rounded) < 10.0 ** (-decimals), 0.0, rounded)
+    return tuple(float(v) for v in rounded.ravel())
+
+
+def _canonicalize_axisymmetric_rot(R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Canonicalize an axisymmetric Z-aligned frame (removing arbitrary yaw spin around local Z)."""
+    z_axis = R[:, 2].copy()
+    z_axis /= max(np.linalg.norm(z_axis), 1e-12)
+    # Superquadric is symmetric under z -> -z: map local Z into canonical world hemisphere
+    for c in z_axis:
+        if abs(c) > 1e-4:
+            if c < 0.0:
+                z_axis = -z_axis
+            break
+    # Least-aligned world basis axis prevents discontinuous gimbal flip
+    basis_idx = int(np.argmin(np.abs(z_axis)))
+    ref = np.zeros(3, dtype=float)
+    ref[basis_idx] = 1.0
+    x_axis = ref - np.dot(ref, z_axis) * z_axis
+    x_axis /= max(np.linalg.norm(x_axis), 1e-12)
+    y_axis = np.cross(z_axis, x_axis)
+    y_axis /= max(np.linalg.norm(y_axis), 1e-12)
+    R_canon = np.column_stack([x_axis, y_axis, z_axis])
+    P_rel = R.T @ R_canon
+    return R_canon, P_rel
+
+
+def canonicalize_physel(physel: Physel) -> Physel:
+    """Canonicalize a single Physel's local orientation and axis ordering without changing its SDF."""
+    p = copy.deepcopy(physel)
+    R = quat_to_rotmat(p.quat)
+    size = p.size.copy()
+    e1, e2 = float(p.eps[0]), float(p.eps[1])
+
+    # Strict mathematical symmetry thresholds (preserve exact SDF < 1e-8 m on non-symmetric shapes)
+    is_isotropic_eps = abs(e1 - e2) < 1e-6 and (abs(e1 - 1.0) < 1e-5 or max(e1, e2) < 0.45)
+    is_circular_xy = abs(e2 - 1.0) < 1e-5 and abs(size[0] - size[1]) / max(size[0], size[1], 1e-9) < 1e-5
+    is_sphere_like = (
+        abs(e1 - 1.0) < 1e-5
+        and abs(e2 - 1.0) < 1e-5
+        and max(abs(size[0] - size[1]), abs(size[1] - size[2])) / max(float(np.max(size)), 1e-9) < 1e-5
+    )
+
+    if is_sphere_like:
+        # Fully rotationally symmetric sphere -> canonical identity frame
+        mean_r = float(np.mean(size))
+        R_best = np.eye(3, dtype=float)
+        P_best = R.T
+        size_best = np.array([mean_r, mean_r, mean_r], dtype=float)
+    elif is_circular_xy and not is_isotropic_eps:
+        # Cylinder / capsule symmetric around local Z
+        R_best, P_best = _canonicalize_axisymmetric_rot(R)
+        r_xy = 0.5 * (size[0] + size[1])
+        size_best = np.array([r_xy, r_xy, size[2]], dtype=float)
+    elif is_isotropic_eps:
+        # Exact-axis octahedral group O (e1 == e2: X, Y, Z share identical exponent)
+        candidates = []
+        for P, perm in OCTAHEDRAL_GROUP:
+            s_new = size[list(perm)]
+            if s_new[0] + 1e-7 >= s_new[1] and s_new[1] + 1e-7 >= s_new[2]:
+                R_new = R @ P
+                candidates.append((_matrix_key(R_new), R_new, P, s_new))
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        _, R_best, P_best, size_best = candidates[0]
+    else:
+        # General superquadric: X and Y always share exponent 2/e2 -> exact D4 subgroup preserves SDF
+        candidates = []
+        for P, perm in D4_Z_GROUP:
+            s_new = size[list(perm)]
+            if s_new[0] + 1e-7 >= s_new[1]:
+                R_new = R @ P
+                candidates.append((_matrix_key(R_new), R_new, P, s_new))
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        _, R_best, P_best, size_best = candidates[0]
+
+    p.size = size_best
+    p.quat = canonicalize_quat(rotmat_to_quat(R_best))
+    p.pos = np.where(np.abs(p.pos) < 1e-12, 0.0, p.pos)
+    # Rotate custom tuple compliance axes into the canonical local frame
+    new_modes = []
+    for mode in p.compliance_modes:
+        if isinstance(mode.axis, tuple):
+            ax = np.asarray(mode.axis, dtype=float) @ P_best
+            ax /= max(np.linalg.norm(ax), 1e-12)
+            new_modes.append(ComplianceMode(tuple(float(v) for v in ax), copy.deepcopy(mode.gain_mpn)))
+        else:
+            new_modes.append(copy.deepcopy(mode))
+    p.compliance_modes = new_modes
+    return p
+
+
+def _expand_bits_10(v: int) -> int:
+    v = int(v) & 0x3FF
+    v = (v | (v << 16)) & 0x030000FF
+    v = (v | (v << 8)) & 0x0300F00F
+    v = (v | (v << 4)) & 0x030C30C3
+    v = (v | (v << 2)) & 0x09249249
+    return v
+
+
+def morton3d(pos: np.ndarray, scale_ref: float = 0.1, bound: float = 12.0) -> int:
+    """Compute a deterministic 30-bit Morton Z-order index in dimensionless coordinates."""
+    normed = np.asarray(pos, dtype=float) / max(float(scale_ref), 1e-6)
+    u = np.clip((normed + bound) / (2.0 * bound), 0.0, 1.0)
+    q = np.floor(u * 1023.0 + 0.5).astype(int)
+    return (_expand_bits_10(q[0]) << 2) | (_expand_bits_10(q[1]) << 1) | _expand_bits_10(q[2])
+
+
+def canonicalize_body(
+    body: PhyselBody,
+    scale_ref: float = 0.1,
+    rename_physels: bool = True,
+) -> tuple[PhyselBody, dict[str, str]]:
+    """Canonicalize all physels within a body and sort them deterministically (coarse-to-fine)."""
+    b = copy.deepcopy(body)
+    canon_physels = [canonicalize_physel(p) for p in b.physels]
+
+    def _physel_key(p: Physel):
+        vol = round(p.volume_estimate(), 7)
+        qpos = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.pos)
+        qsize = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.size)
+        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize)
+
+    canon_physels.sort(key=_physel_key)
+    pid_remap: dict[str, str] = {}
+    if rename_physels:
+        for idx, p in enumerate(canon_physels):
+            new_pid = f"p{idx}"
+            pid_remap[p.pid] = new_pid
+            p.pid = new_pid
+        for p in canon_physels:
+            if p.parent_pid is not None:
+                p.parent_pid = pid_remap.get(p.parent_pid, p.parent_pid)
+    else:
+        for p in canon_physels:
+            pid_remap[p.pid] = p.pid
+    b.physels = canon_physels
+    return b, pid_remap
+
+
+def _body_bounds_z(body: PhyselBody) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """Conservative AABB min/max XY and Z bounds over solid physels."""
+    solids = [p for p in body.physels if p.sign >= 0] or body.physels
+    mins, maxs = [], []
+    for p in solids:
+        R = np.abs(quat_to_rotmat(p.quat))
+        ext = R @ p.size
+        mins.append(p.pos - ext)
+        maxs.append(p.pos + ext)
+    lo = np.min(mins, axis=0)
+    hi = np.max(maxs, axis=0)
+    return float(lo[2]), float(hi[2]), lo[:2], hi[:2]
+
+
+def _tarjan_scc(nodes: list[int], adj: dict[int, set[int]]) -> list[list[int]]:
+    """Tarjan strongly connected components algorithm (returns SCCs in reverse topological order)."""
+    index = 0
+    indices: dict[int, int] = {}
+    lowlink: dict[int, int] = {}
+    stack: list[int] = []
+    on_stack: set[int] = set()
+    sccs: list[list[int]] = []
+
+    def strongconnect(v: int):
+        nonlocal index
+        indices[v] = index
+        lowlink[v] = index
+        index += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in sorted(adj.get(v, ())):
+            if w not in indices:
+                strongconnect(w)
+                lowlink[v] = min(lowlink[v], lowlink[w])
+            elif w in on_stack:
+                lowlink[v] = min(lowlink[v], indices[w])
+        if lowlink[v] == indices[v]:
+            comp = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                comp.append(w)
+                if w == v:
+                    break
+            sccs.append(comp)
+
+    for n in nodes:
+        if n not in indices:
+            strongconnect(n)
+    return sccs
+
+
+def canonicalize_world(
+    world: PhyselWorld,
+    rename_bodies: bool = False,
+    rename_physels: bool = True,
+) -> PhyselWorld:
+    """Return a strictly canonicalized deep copy of a PhyselWorld.
+
+    Steps:
+      1. Canonicalize each body's physels & poses (preserving SDF < 1e-8 m).
+      2. Build support + container + joint dependency graph; condense cycles via Tarjan SCCs.
+      3. Deterministically sort SCCs (Kahn + tie-breaking by regime, Morton 3D, volume, size).
+      4. Centrally remap all (body_id, pid) references across container_id, parent_pid, interactions.
+    """
+    w = copy.deepcopy(world)
+    scale_ref = max(float(w.field.scale_ref_m), 1e-6)
+    n_bodies = len(w.bodies)
+    if n_bodies == 0:
+        return w
+
+    canon_bodies: list[PhyselBody] = []
+    pid_maps: dict[str, dict[str, str]] = {}
+    for body in w.bodies:
+        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_physels=rename_physels)
+        canon_bodies.append(cb)
+        pid_maps[cb.id] = pmap
+
+    id_to_idx = {b.id: i for i, b in enumerate(canon_bodies)}
+    bounds = [_body_bounds_z(b) for b in canon_bodies]
+
+    # Deterministic intrinsic tie-breaking key per body (independent of input ID string!)
+    def _body_tie_key(idx: int):
+        b = canon_bodies[idx]
+        com = b.com_world()
+        vol = round(b.net_volume_estimate(), 6)
+        mass = round(b.total_mass_belief().mean, 4)
+        qcom = tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in com)
+        p_sig = tuple(
+            (p.level, -p.sign, int(np.floor((p.volume_estimate() / (scale_ref**3)) * 100.0 + 0.5)))
+            for p in b.physels
+        )
+        return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, p_sig)
+
+    # Directed dependency edges u -> v meaning u must precede v
+    adj: dict[int, set[int]] = {i: set() for i in range(n_bodies)}
+    for i, b in enumerate(canon_bodies):
+        # Container precedes contained fluid
+        if b.container_id is not None and b.container_id in id_to_idx:
+            parent_idx = id_to_idx[b.container_id]
+            if parent_idx != i:
+                adj[parent_idx].add(i)
+
+    # Joint parent precedes child
+    for edge in w.interactions:
+        if isinstance(edge, JointEdge):
+            ba = edge.pair[0].split(".", 1)[0]
+            bb = edge.pair[1].split(".", 1)[0]
+            if ba in id_to_idx and bb in id_to_idx and ba != bb:
+                adj[id_to_idx[ba]].add(id_to_idx[bb])
+
+    # Vertical support: fixed or lower body A supports upper body B
+    tol_z = 0.03 * scale_ref + 0.005
+    for i in range(n_bodies):
+        zmin_i, zmax_i, xymin_i, xymax_i = bounds[i]
+        for j in range(n_bodies):
+            if i == j:
+                continue
+            zmin_j, zmax_j, _, _ = bounds[j]
+            com_j = canon_bodies[j].com_world()
+            in_xy = (
+                xymin_i[0] - 1e-4 <= com_j[0] <= xymax_i[0] + 1e-4
+                and xymin_i[1] - 1e-4 <= com_j[1] <= xymax_i[1] + 1e-4
+            )
+            if in_xy and zmin_j >= zmax_i - tol_z and zmax_j > zmax_i + 1e-4:
+                adj[i].add(j)
+
+    # Fixed bodies always precede dynamic bodies unless explicitly reversed
+    fixed_idxs = [i for i, b in enumerate(canon_bodies) if b.regime == "fixed"]
+    dyn_idxs = [i for i, b in enumerate(canon_bodies) if b.regime != "fixed"]
+    for fi in fixed_idxs:
+        for di in dyn_idxs:
+            adj[fi].add(di)
+
+    # Condense cycles via Tarjan SCCs
+    sccs = _tarjan_scc(list(range(n_bodies)), adj)
+    # Sort members inside each SCC deterministically
+    for comp in sccs:
+        comp.sort(key=_body_tie_key)
+    node_to_scc = {}
+    for s_idx, comp in enumerate(sccs):
+        for n in comp:
+            node_to_scc[n] = s_idx
+
+    scc_adj: dict[int, set[int]] = {s: set() for s in range(len(sccs))}
+    indeg = {s: 0 for s in range(len(sccs))}
+    for u, nbrs in adj.items():
+        su = node_to_scc[u]
+        for v in nbrs:
+            sv = node_to_scc[v]
+            if su != sv and sv not in scc_adj[su]:
+                scc_adj[su].add(sv)
+                indeg[sv] += 1
+
+    scc_key = {s: _body_tie_key(comp[0]) for s, comp in enumerate(sccs)}
+    ready = sorted([s for s, deg in indeg.items() if deg == 0], key=lambda s: scc_key[s])
+    ordered_indices: list[int] = []
+    while ready:
+        cur = ready.pop(0)
+        ordered_indices.extend(sccs[cur])
+        for nxt in scc_adj[cur]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                ready.append(nxt)
+                ready.sort(key=lambda s: scc_key[s])
+
+    ordered_bodies = [canon_bodies[i] for i in ordered_indices]
+
+    # Centralized body_id & pid remapping
+    body_remap: dict[str, str] = {}
+    for rank, b in enumerate(ordered_bodies):
+        old_id = b.id
+        new_id = f"b{rank}" if rename_bodies else old_id
+        body_remap[old_id] = new_id
+        b.id = new_id
+
+    for b in ordered_bodies:
+        if b.container_id is not None:
+            b.container_id = body_remap.get(b.container_id, b.container_id)
+
+    body_rank = {b.id: rank for rank, b in enumerate(ordered_bodies)}
+
+    def _remap_endpoint(ep: str) -> str:
+        bid, pid = ep.split(".", 1)
+        new_pid = pid_maps.get(bid, {}).get(pid, pid)
+        new_bid = body_remap.get(bid, bid)
+        return f"{new_bid}.{new_pid}"
+
+    new_interactions = []
+    for edge in w.interactions:
+        e = copy.deepcopy(edge)
+        ep_a, ep_b = _remap_endpoint(e.pair[0]), _remap_endpoint(e.pair[1])
+        if isinstance(e, (ContactEdge, BondEdge)):
+            ba, pa = ep_a.split(".", 1)
+            bb, pb = ep_b.split(".", 1)
+            if (body_rank.get(ba, 999), pa) > (body_rank.get(bb, 999), pb):
+                ep_a, ep_b = ep_b, ep_a
+                if isinstance(e, ContactEdge):
+                    e.normal = -np.asarray(e.normal, dtype=float)
+                elif isinstance(e, BondEdge):
+                    e.rest_rel_pos = -np.asarray(e.rest_rel_pos, dtype=float)
+        e.pair = (ep_a, ep_b)
+        new_interactions.append(e)
+
+    def _edge_sort_key(edge):
+        etype = 0 if isinstance(edge, JointEdge) else (1 if isinstance(edge, BondEdge) else 2)
+        ba, pa = edge.pair[0].split(".", 1)
+        bb, pb = edge.pair[1].split(".", 1)
+        return (etype, body_rank.get(ba, 999), pa, body_rank.get(bb, 999), pb)
+
+    new_interactions.sort(key=_edge_sort_key)
+    for idx, edge in enumerate(new_interactions):
+        if rename_bodies:
+            edge.eid = f"e{idx}"
+
+    w.bodies = ordered_bodies
+    w.interactions = new_interactions
+    w.compute_diagnostics()
+    return w

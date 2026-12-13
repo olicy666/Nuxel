@@ -1,0 +1,234 @@
+"""Unit tests for Physel-3D v0.2: CSG LOD cavities, canonicalization, tokenizer, auto-fit, and factory."""
+
+import copy
+import numpy as np
+import pytest
+
+from physel3d import (
+    GaussianParam,
+    JointEdge,
+    MaterialBelief,
+    MuJoCoVerifier,
+    Physel,
+    PhyselBody,
+    PhyselTokenizer,
+    PhyselWorld,
+    PhysicsField,
+    canonicalize_physel,
+    canonicalize_world,
+    compile_to_mujoco_xml,
+    fit_physel_body_adaptive,
+    generate_verified_corpus,
+    make_hollow_vessel,
+    quat_normalize,
+    randomize_world_symmetries,
+    render_with_bpy,
+)
+
+
+def test_csg_cavity_sdf_finite_diff_gradient_and_mass_exclusion():
+    cup = make_hollow_vessel(
+        "mug",
+        "elastoplastic",
+        (0.0, 0.0),
+        outer_r=0.05,
+        half_h=0.06,
+        wall=0.01,
+        belief=MaterialBelief(mass_kg=GaussianParam(0.30, 0.05), yield_force_n=GaussianParam(8.0, 1.0)),
+    )
+    # Cavity has 0 mass and does not inflate total mass or shift COM
+    assert cup.total_mass_belief().mean == pytest.approx(0.30, abs=1e-9)
+    assert cup.net_volume_estimate() < cup.physels[0].volume_estimate()
+
+    # Center of hollow interior is OUTSIDE the solid (d > 0), while wall ring is INSIDE (d < 0)
+    assert float(cup.sdf(np.array([0.0, 0.0, 0.07]))) > 0.005
+    assert float(cup.sdf(np.array([0.045, 0.0, 0.06]))) < -0.001
+    # Level-0 coarse query treats it as a closed envelope (interior center < 0)
+    assert float(cup.sdf(np.array([0.0, 0.0, 0.07]), max_level=0)) < -0.01
+
+    # Finite-difference check on analytical normal along inner cavity wall & outer rim
+    test_pts = np.array([
+        [0.039, 0.0, 0.075],   # inner cavity wall
+        [0.051, 0.0, 0.060],   # outer wall
+        [0.0, 0.0, 0.015],     # bottom cavity floor
+    ])
+    _, normals = cup.sdf_and_normal(test_pts)
+    eps = 1e-5
+    for pt, n_ana in zip(test_pts, normals):
+        grad_fd = np.zeros(3)
+        for ax in range(3):
+            dp = np.zeros(3)
+            dp[ax] = eps
+            grad_fd[ax] = (float(cup.sdf(pt + dp)) - float(cup.sdf(pt - dp))) / (2.0 * eps)
+        n_fd = grad_fd / np.linalg.norm(grad_fd)
+        assert float(np.dot(n_ana, n_fd)) > 0.99
+
+    # Malformed parent_pid rejected on construction
+    with pytest.raises(ValueError, match="unknown parent_pid"):
+        PhyselBody("bad", "rigid", [Physel("p0", [0, 0, 0], [1, 0, 0, 0], [0.1]*3, [0.2, 0.2], parent_pid="ghost")])
+
+
+def test_canonicalization_uniqueness_symmetry_invariance_and_cycle_safety():
+    table = PhyselBody("table", "fixed", [Physel("top", [0, 0, -0.05], [1, 0, 0, 0], [0.7, 0.6, 0.05], [0.15, 0.15])])
+    cup = make_hollow_vessel("cup", "elastoplastic", (0.20, 0.05), 0.045, 0.06, 0.01,
+                             MaterialBelief(mass_kg=GaussianParam(0.25, 0.05)))
+    box = PhyselBody("box", "rigid", [Physel("b", [-0.18, 0.04, 0.051], quat_normalize([0.92, 0.1, -0.2, 0.3]),
+                                             [0.07, 0.05, 0.04], [0.2, 0.2],
+                                             belief=MaterialBelief(mass_kg=GaussianParam(0.50, 0.05)))])
+    drw = PhyselBody("drawer", "articulated", [Physel("d", [0.0, -0.25, 0.08], [1, 0, 0, 0], [0.12, 0.08, 0.04], [0.15, 0.15])])
+    world = PhyselWorld(
+        field=PhysicsField.moon(),
+        bodies=[table, cup, box, drw],
+        interactions=[JointEdge("j1", ("table.top", "drawer.d"), "prismatic", np.array([1, 0, 0]),
+                                np.zeros(3), (0.0, 0.30), GaussianParam(2.0, 0.2), GaussianParam(2.0, 0.2))],
+    )
+
+    ref_canon = canonicalize_world(world, rename_bodies=True, rename_physels=True)
+    tok = PhyselTokenizer(n_bins=256)
+    ref_str = tok.encode_to_str(ref_canon, canonicalize=False)
+
+    rng = np.random.default_rng(7)
+    probe_pts = rng.uniform(-0.35, 0.35, size=(120, 3))
+    for _ in range(25):
+        perturbed = randomize_world_symmetries(world, rng)
+        c = canonicalize_world(perturbed, rename_bodies=True, rename_physels=True)
+        assert tok.encode_to_str(c, canonicalize=False) == ref_str
+        # Verify exact SDF invariance for every body
+        for b_ref, b_c in zip(ref_canon.bodies, c.bodies):
+            assert np.max(np.abs(b_ref.sdf(probe_pts) - b_c.sdf(probe_pts))) < 1e-8
+
+    # Cyclic support-like overlapping bodies must still canonicalize cleanly without hanging
+    ov1 = PhyselBody("a", "rigid", [Physel("p", [0, 0, 0.05], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
+    ov2 = PhyselBody("b", "rigid", [Physel("p", [0.01, 0, 0.051], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
+    w_cyc = PhyselWorld(bodies=[ov1, ov2])
+    c_cyc1 = canonicalize_world(w_cyc, rename_bodies=True)
+    c_cyc2 = canonicalize_world(PhyselWorld(bodies=[ov2, ov1]), rename_bodies=True)
+    assert tok.encode_to_str(c_cyc1, canonicalize=False) == tok.encode_to_str(c_cyc2, canonicalize=False)
+
+
+    # Verify strict non-symmetric near-threshold superquadric preserves exact SDF (< 1e-9 m)
+    near_sym = Physel("ns", [0.1, -0.05, 0.08], quat_normalize([0.8, 0.2, -0.3, 0.5]), [0.050, 0.0515, 0.06], [0.20, 0.23])
+    c_ns = canonicalize_physel(near_sym)
+    assert np.max(np.abs(near_sym.sdf(probe_pts) - c_ns.sdf(probe_pts))) < 1e-9
+
+
+def test_tokenizer_smallest3_qw_zero_and_strict_bounds():
+    # Extreme 180-degree rotation where qw == 0 (fragile under naive 3-component sqrt!)
+    q_180 = np.array([0.0, 0.0, 1.0, 0.0])
+    # Multi-level tree with non-p0 parent_pid to verify explicit parent_code round-trip
+    p_root0 = Physel("p0", [0.15, -0.10, 0.08], q_180, [0.08, 0.05, 0.04], [0.2, 0.2],
+                     belief=MaterialBelief(mass_kg=GaussianParam(0.45, 0.12),
+                                           friction=GaussianParam(0.32, 0.08),
+                                           stiffness_npm=GaussianParam(2400.0, 300.0),
+                                           yield_force_n=GaussianParam(15.0, 1.5)),
+                     sign=1, level=0, parent_pid=None)
+    p_root1 = Physel("p1", [0.15, -0.02, 0.08], [1, 0, 0, 0], [0.04, 0.04, 0.03], [0.2, 0.2],
+                     sign=1, level=0, parent_pid=None)
+    p_cav = Physel("p2", [0.15, -0.02, 0.09], [1, 0, 0, 0], [0.025, 0.025, 0.02], [0.2, 0.2],
+                   sign=-1, level=1, parent_pid="p1")
+    box = PhyselBody("b", "rigid", [p_root0, p_root1, p_cav])
+    w = PhyselWorld(field=PhysicsField.mars(), bodies=[box])
+
+    tok10 = PhyselTokenizer(n_bins=1024, strict_bounds=True)
+    ids = tok10.encode(w)
+    dec = tok10.decode(ids)
+    assert abs(dec.field.gravity_mps2[2] - (-3.72)) < 0.05
+    # Verify non-p0 parent_pid preserved cleanly
+    cav_dec = [p for p in dec.bodies[0].physels if p.sign < 0][0]
+    assert cav_dec.parent_pid == "p1"
+    p_orig = canonicalize_physel(p_root0)
+    p_dec = dec.bodies[0].physels[0]
+    assert np.linalg.norm(p_orig.pos - p_dec.pos) < 0.003
+    assert abs(p_orig.belief.mass_kg.mean - p_dec.belief.mass_kg.mean) / p_orig.belief.mass_kg.mean < 0.02
+    # Hallucinated out-of-ball smallest-3 triple (a=b=c=0.707 -> r^2=1.5 > 1) safely projects to valid unit quat
+    q_hall = tok10._decode_quat_s3(0, (0.707, 0.707, 0.707))
+    assert np.isclose(np.linalg.norm(q_hall), 1.0) and q_hall[0] >= 0.49
+    # String grammar 1-to-1 round trip
+    s = tok10.encode_to_str(w)
+    dec_s = tok10.decode_from_str("prefix\n" + s + "\nsuffix")
+    assert tok10.encode(dec_s, canonicalize=False) == tok10.encode(dec, canonicalize=False)
+
+    # Overflow raises when strict_bounds=True
+    huge = PhyselBody("h", "rigid", [Physel("p0", [99.0, 0.0, 0.0], [1, 0, 0, 0], [0.05]*3, [0.2, 0.2])])
+    with pytest.raises(ValueError, match="out of range"):
+        tok10.encode(PhyselWorld(bodies=[huge]))
+
+
+def test_adaptive_auto_lod_hollow_cup_and_l_bracket():
+    # 1. Hollow cup: adaptive fitter discovers CSG cavity (sign == -1) automatically
+    gt_cup = make_hollow_vessel("gt_cup", "elastoplastic", (0.0, 0.0), 0.05, 0.06, 0.01,
+                                MaterialBelief(mass_kg=GaussianParam(0.25, 0.02)))
+    pts_out, _ = gt_cup.physels[0].sample_surface(180, seed=1)
+    pts_in, _ = gt_cup.physels[1].sample_surface(120, seed=2)
+    # Keep true outer & inner cavity points lying near the CSG surface
+    all_pts = np.vstack([pts_out, pts_in])
+    d_all, n_all = gt_cup.sdf_and_normal(all_pts)
+    surf_mask = np.abs(d_all) < 0.008
+    surf_pts, surf_norms = all_pts[surf_mask], n_all[surf_mask]
+
+    res_cup = fit_physel_body_adaptive(
+        surf_pts, body_id="auto_cup", surface_normals=surf_norms,
+        max_physels=3, rmse_tol=0.005, n_iters=60, backend="numpy", allow_cavities=True,
+    )
+    assert any(p.sign < 0 for p in res_cup.body.physels)
+    assert float(res_cup.body.sdf(np.array([0.0, 0.0, 0.075]))) > 0.0
+
+    # 2. Non-convex L-bracket: adaptive fitter automatically splits from 1 -> 2 positive physels
+    l_gt = PhyselBody("l_gt", "rigid", [
+        Physel("v", [-0.08, 0.0, 0.12], [1, 0, 0, 0], [0.05, 0.06, 0.12], [0.2, 0.2]),
+        Physel("h", [0.04, 0.0, 0.04], [1, 0, 0, 0], [0.12, 0.06, 0.04], [0.2, 0.2]),
+    ])
+    p0, _ = l_gt.physels[0].sample_surface(120, seed=3)
+    p1, _ = l_gt.physels[1].sample_surface(120, seed=4)
+    raw = np.vstack([p0, p1])
+    dl, nl = l_gt.sdf_and_normal(raw)
+    mask = np.abs(dl) < 0.01
+    res_l = fit_physel_body_adaptive(
+        raw[mask], body_id="auto_l", surface_normals=nl[mask],
+        max_physels=3, rmse_tol=0.008, n_iters=45, backend="numpy", allow_cavities=True,
+    )
+    assert len(res_l.body.physels) >= 2
+    assert not any(p.sign < 0 for p in res_l.body.physels)
+    assert res_l.surface_rmse < 0.015
+
+
+def test_factory_corpus_disjoint_splits_and_bridges(tmp_path):
+    from physel3d import compile_to_blender_script
+    import ast
+
+    train, st_tr = generate_verified_corpus(18, split="train", seed=10, verify_with_mujoco=False)
+    train_hashes = {r["hash"] for r in train}
+    test, st_te = generate_verified_corpus(12, split="test", seed=999, verify_with_mujoco=False, exclude_hashes=train_hashes)
+    assert st_tr["generated"] == 18 and st_te["generated"] == 12
+    assert train_hashes.isdisjoint({r["hash"] for r in test})
+    # Verify strictly disjoint friction parameter bands between train and test
+    train_frics = {obj["friction"] for r in train for obj in r["meta"]["objects"]}
+    test_frics = {obj["friction"] for r in test for obj in r["meta"]["objects"]}
+    assert train_frics.isdisjoint(test_frics)
+
+    # Verify hollow vessel compiles cleanly to MuJoCo XML without emitting negative-cavity collision geom
+    cup = make_hollow_vessel("cup", "elastoplastic", (0.0, 0.0), 0.05, 0.06, 0.01,
+                             MaterialBelief(mass_kg=GaussianParam(0.28, 0.02), yield_force_n=GaussianParam(10.0, 1.0)))
+    table = PhyselBody("table", "fixed", [Physel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.6, 0.6, 0.05], [0.12, 0.12])])
+    w = PhyselWorld(bodies=[table, cup])
+    xml = compile_to_mujoco_xml(w)
+    assert "cup_p0" in xml and "cup_p1" not in xml
+    # Standalone Blender script now applies EXACT Boolean Difference for cavities
+    script = compile_to_blender_script(w)
+    ast.parse(script)
+    assert "BOOLEAN" in script and "DIFFERENCE" in script
+
+    try:
+        import mujoco  # noqa: F401
+        roll = MuJoCoVerifier().verify_rollout(w, duration_s=0.25)
+        assert roll["passed"] is True
+    except ImportError:
+        with pytest.raises(ImportError, match="verify_with_mujoco=True"):
+            generate_verified_corpus(1, split="train", seed=0, verify_with_mujoco=True)
+
+    try:
+        import bpy  # noqa: F401
+        out = render_with_bpy(w, str(tmp_path / "hollow_cup.png"), samples=8, resolution=(160, 120))
+        assert out["mesh_count"] == 2 and out["mean_intensity"] > 3.0
+    except ImportError:
+        pass
