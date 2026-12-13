@@ -22,7 +22,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 
 import numpy as np
 
-from .canonical import canonicalize_quat, canonicalize_world
+from .canonical import canonicalize_physel, canonicalize_quat, canonicalize_world
 from .field import PhysicsField
 from .interactions import BondEdge, JointEdge
 from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize
@@ -723,8 +723,18 @@ class PhyselTokenizer:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _encode_quat_s3_dec(q: np.ndarray, decimals: int = 4) -> tuple[int, tuple[float, float, float]]:
-        """Smallest-3 decimal quaternion encoder guaranteeing exact string idempotence E(D(E(q))) == E(q)."""
+    def _encode_quat_s3_dec(
+        q: np.ndarray,
+        decimals: int = 4,
+        physel_for_canon_check: Physel | None = None,
+        canon_mode: str = "closest_identity",
+    ) -> tuple[int, tuple[float, float, float]]:
+        """Smallest-3 decimal quaternion encoder guaranteeing exact string idempotence E(D(E(q))) == E(q).
+
+        When `physel_for_canon_check` is provided (canonical encoding), enforces quantization-aware
+        canonical cell invariance so boundary rotations like 45 deg (sin(22.5)=0.38268 -> 0.3826 instead
+        of 0.3827) never cross Voronoi boundaries into a 2-cycle upon re-canonicalization.
+        """
         qn = canonicalize_quat(q)
         largest, (a, b, c) = PhyselTokenizer._encode_quat_s3(qn)
         if qn[largest] < 0.0:
@@ -733,10 +743,19 @@ class PhyselTokenizer:
         base_i = [int(_quant_decimal(x, decimals) * scale) for x in (a, b, c)]
         other_idx = [idx for idx in range(4) if idx != largest]
 
+        q_size_dec = (
+            np.array([float(_quant_decimal(v, decimals)) for v in physel_for_canon_check.size], dtype=float)
+            if physel_for_canon_check is not None else None
+        )
+        q_eps_dec = (
+            np.array([float(_quant_decimal(v, 2)) for v in physel_for_canon_check.eps], dtype=float)
+            if physel_for_canon_check is not None else None
+        )
+
         best_dot = -1.0
         best_rem: tuple[float, float, float] | None = None
 
-        def _check_candidate(ia: int, ib: int, ic: int) -> tuple[float, tuple[float, float, float]] | None:
+        def _check_candidate(ia: int, ib: int, ic: int, require_canon_cell: bool) -> tuple[float, tuple[float, float, float]] | None:
             ra, rb, rc = ia / scale, ib / scale, ic / scale
             r2 = ra * ra + rb * rb + rc * rc
             if r2 > 1.0:
@@ -757,23 +776,44 @@ class PhyselTokenizer:
             re_i = tuple(int(_quant_decimal(x, decimals) * scale) for x in rem2)
             if re_i != (ia, ib, ic):
                 return None
+            # Quantization-aware canonical cell check (eliminates 45-deg Voronoi boundary 2-cycles!)
+            if require_canon_cell and physel_for_canon_check is not None:
+                p_probe = Physel(
+                    "probe",
+                    physel_for_canon_check.pos,
+                    q_cand,
+                    q_size_dec,
+                    q_eps_dec,
+                )
+                p_rec = canonicalize_physel(p_probe, mode=canon_mode)
+                l3, rem3 = PhyselTokenizer._encode_quat_s3(p_rec.quat)
+                if l3 != largest:
+                    return None
+                re_i3 = tuple(int(_quant_decimal(x, decimals) * scale) for x in rem3)
+                if re_i3 != (ia, ib, ic):
+                    return None
+                if np.max(np.abs(p_rec.size - q_size_dec)) > 1e-9:
+                    return None
             dot = abs(float(np.dot(q_cand, qn)))
             return dot, (ra, rb, rc)
 
-        # Search immediate 3x3x3 decimal grid neighborhood
-        for da in (-1, 0, 1):
-            for db in (-1, 0, 1):
-                for dc in (-1, 0, 1):
-                    res = _check_candidate(base_i[0] + da, base_i[1] + db, base_i[2] + dc)
-                    if res is not None and res[0] > best_dot:
-                        best_dot, best_rem = res
+        # First search immediate 3x3x3 grid enforcing full canonical-cell fixed point
+        for req_cell in (True, False) if physel_for_canon_check is not None else (False,):
+            for da in (-1, 0, 1):
+                for db in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        res = _check_candidate(base_i[0] + da, base_i[1] + db, base_i[2] + dc, require_canon_cell=req_cell)
+                        if res is not None and res[0] > best_dot:
+                            best_dot, best_rem = res
+            if best_rem is not None:
+                break
 
         # Guaranteed fallback: shrink toward 0 in integer steps until inside strict fixed-point domain
         if best_rem is None:
             cur = list(base_i)
             for _ in range(16):
                 cur = [c - 1 if c > 0 else (c + 1 if c < 0 else 0) for c in cur]
-                res = _check_candidate(cur[0], cur[1], cur[2])
+                res = _check_candidate(cur[0], cur[1], cur[2], require_canon_cell=False)
                 if res is not None:
                     best_rem = res[1]
                     break
@@ -836,9 +876,9 @@ class PhyselTokenizer:
         world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
         return world
 
-    def encode_decimal_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+    def encode_decimal_str(self, world: PhyselWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
         """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
         f = w.field
         parts: list[str] = [
             "<W>",
@@ -858,7 +898,11 @@ class PhyselTokenizer:
             parts.append(f"B {b.regime} {c_str} {_fmt_canon_dec(fl_val, 2)}")
             pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
             for p in b.physels:
-                lq, (qa, qb, qc) = self._encode_quat_s3_dec(p.quat, decimals=4)
+                lq, (qa, qb, qc) = self._encode_quat_s3_dec(
+                    p.quat, decimals=4,
+                    physel_for_canon_check=(p if canonicalize else None),
+                    canon_mode=canon_mode,
+                )
                 meta = self._pack_meta(p.level, p.sign, lq)
                 parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
                 mb = p.belief
@@ -1400,9 +1444,9 @@ class PhyselTokenizer:
             raise ValueError("unclosed B block")
         return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
 
-    def encode_compact_json(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+    def encode_compact_json(self, world: PhyselWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
         """Mode D (Compact Canonical JSON): equal-info JSON baseline with identical fields & decimal precisions."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
         f = w.field
         body_idx = {b.id: i for i, b in enumerate(w.bodies)}
         bodies_payload = []
@@ -1410,7 +1454,11 @@ class PhyselTokenizer:
             pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
             p_rows = []
             for p in b.physels:
-                lq, (qa, qb, qc) = self._encode_quat_s3_dec(p.quat, decimals=4)
+                lq, (qa, qb, qc) = self._encode_quat_s3_dec(
+                    p.quat, decimals=4,
+                    physel_for_canon_check=(p if canonicalize else None),
+                    canon_mode=canon_mode,
+                )
                 meta = self._pack_meta(p.level, p.sign, lq)
                 parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
                 mb = p.belief
@@ -1718,18 +1766,20 @@ def encode_world_codec(
     codec: str = "full_decimal",
     canonicalize: bool = True,
     strict_bounds: bool = False,
+    canon_mode: str = "closest_identity",
 ) -> str:
     """Unified multi-codec encoder operating directly on continuous PhyselWorld instances."""
+    w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
     if codec == "opaque_8bit":
-        return PhyselTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(world, canonicalize=canonicalize)
+        return PhyselTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "opaque_10bit":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_to_str(world, canonicalize=canonicalize)
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "material_decimal":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(world, canonicalize=canonicalize)
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(w, canonicalize=False)
     if codec == "full_decimal":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=canonicalize)
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False) if not canonicalize else PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode)
     if codec == "compact_json":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=canonicalize)
+        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(w, canonicalize=False) if not canonicalize else PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=True, canon_mode=canon_mode)
     raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")
 
 

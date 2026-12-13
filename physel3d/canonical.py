@@ -94,8 +94,15 @@ def _canonicalize_axisymmetric_rot(R: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return R_canon, P_rel
 
 
-def canonicalize_physel(physel: Physel) -> Physel:
-    """Canonicalize a single Physel's local orientation and axis ordering without changing its SDF."""
+def canonicalize_physel(physel: Physel, mode: str = "closest_identity") -> Physel:
+    """Canonicalize a single Physel's local orientation and axis ordering without changing its SDF.
+
+    Modes:
+      - 'closest_identity' (v0.4 default): size-independent closest-to-identity geodesic selection over
+        OCTAHEDRAL_GROUP / D4_Z_GROUP using explicit 1e-6 trace tolerance + deterministic _matrix_key.
+        Preserves upright world-aligned boxes/tables at q=[1,0,0,0] while maintaining exact O_24/D4 invariance.
+      - 'size_sorted' (v0.3 legacy): sorts semi-axes sx >= sy >= sz (retained for controlled ablation).
+    """
     p = copy.deepcopy(physel)
     R = quat_to_rotmat(p.quat)
     size = p.size.copy()
@@ -121,6 +128,22 @@ def canonicalize_physel(physel: Physel) -> Physel:
         elif abs(size[0] - size[2]) / max_all < 1e-9:
             spheroid_unique_ax = 1
 
+    def _select_closest_identity(group):
+        # Distinct R @ P in a finite symmetry group satisfy ||R_i - R_j||_F >= 2.0, so an explicit
+        # trace-tolerance tie-set followed by _matrix_key is 100% size-independent and free of round() cliffs.
+        cands = []
+        max_tr = -1e9
+        for P, perm in group:
+            R_new = R @ P
+            tr = float(np.trace(R_new))
+            if tr > max_tr:
+                max_tr = tr
+            cands.append((tr, R_new, P, size[list(perm)]))
+        top = [c for c in cands if c[0] >= max_tr - 1e-6]
+        top.sort(key=lambda item: _matrix_key(item[1], decimals=6), reverse=True)
+        _, R_b, P_b, s_b = top[0]
+        return R_b, P_b, s_b
+
     if is_sphere_like:
         # Exact sphere -> canonical identity frame without distorting radii
         R_best = np.eye(3, dtype=float)
@@ -138,25 +161,29 @@ def canonicalize_physel(physel: Physel) -> Physel:
         R_best, P_best = _canonicalize_axisymmetric_rot(R)
         size_best = size.copy()
     elif is_isotropic_eps:
-        # Exact-axis octahedral group O (e1 == e2 => X, Y, Z share identical exponent 2/e1)
-        candidates = []
-        for P, perm in OCTAHEDRAL_GROUP:
-            s_new = size[list(perm)]
-            if s_new[0] + 1e-9 >= s_new[1] and s_new[1] + 1e-9 >= s_new[2]:
-                R_new = R @ P
-                candidates.append((_matrix_key(R_new, decimals=6), R_new, P, s_new))
-        candidates.sort(key=lambda item: item[0], reverse=True)
-        _, R_best, P_best, size_best = candidates[0]
+        if mode == "size_sorted":
+            candidates = []
+            for P, perm in OCTAHEDRAL_GROUP:
+                s_new = size[list(perm)]
+                if s_new[0] + 1e-9 >= s_new[1] and s_new[1] + 1e-9 >= s_new[2]:
+                    R_new = R @ P
+                    candidates.append((_matrix_key(R_new, decimals=6), R_new, P, s_new))
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            _, R_best, P_best, size_best = candidates[0]
+        else:
+            R_best, P_best, size_best = _select_closest_identity(OCTAHEDRAL_GROUP)
     else:
-        # General superquadric: X and Y always share exponent 2/e2 -> exact D4 subgroup preserves SDF
-        candidates = []
-        for P, perm in D4_Z_GROUP:
-            s_new = size[list(perm)]
-            if s_new[0] + 1e-9 >= s_new[1]:
-                R_new = R @ P
-                candidates.append((_matrix_key(R_new, decimals=6), R_new, P, s_new))
-        candidates.sort(key=lambda item: item[0], reverse=True)
-        _, R_best, P_best, size_best = candidates[0]
+        if mode == "size_sorted":
+            candidates = []
+            for P, perm in D4_Z_GROUP:
+                s_new = size[list(perm)]
+                if s_new[0] + 1e-9 >= s_new[1]:
+                    R_new = R @ P
+                    candidates.append((_matrix_key(R_new, decimals=6), R_new, P, s_new))
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            _, R_best, P_best, size_best = candidates[0]
+        else:
+            R_best, P_best, size_best = _select_closest_identity(D4_Z_GROUP)
 
     p.size = size_best
     p.quat = canonicalize_quat(rotmat_to_quat(R_best))
@@ -195,10 +222,11 @@ def canonicalize_body(
     body: PhyselBody,
     scale_ref: float = 0.1,
     rename_physels: bool = True,
+    mode: str = "closest_identity",
 ) -> tuple[PhyselBody, dict[str, str]]:
     """Canonicalize all physels within a body and sort them deterministically (coarse-to-fine)."""
     b = copy.deepcopy(body)
-    canon_physels = [canonicalize_physel(p) for p in b.physels]
+    canon_physels = [canonicalize_physel(p, mode=mode) for p in b.physels]
 
     def _physel_key(p: Physel):
         vol = round(p.volume_estimate(), 7)
@@ -208,11 +236,15 @@ def canonicalize_body(
         qquat = tuple(int(round(float(v) * 10000.0)) for v in p.quat)
         qmat = (
             round(float(p.belief.mass_kg.mean), 5),
+            round(float(p.belief.mass_kg.std), 5),
             round(float(p.belief.friction.mean), 4),
+            round(float(p.belief.friction.std), 4),
             round(float(p.belief.stiffness_npm.mean), 2),
+            round(float(p.belief.stiffness_npm.std), 2),
             round(float(p.belief.yield_force_n.mean), 3),
+            round(float(p.belief.yield_force_n.std), 3),
         )
-        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, qmat)
+        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, qmat, 0 if p.parent_pid is None else 1)
 
     canon_physels.sort(key=_physel_key)
     pid_remap: dict[str, str] = {}
@@ -288,13 +320,14 @@ def canonicalize_world(
     rename_bodies: bool = False,
     rename_physels: bool = True,
     compute_diag: bool = False,
+    mode: str = "closest_identity",
 ) -> PhyselWorld:
     """Return a strictly canonicalized deep copy of a PhyselWorld.
 
     Steps:
       1. Canonicalize each body's physels & poses (preserving SDF < 1e-8 m).
       2. Build support + container + joint dependency graph; condense cycles via Tarjan SCCs.
-      3. Deterministically sort SCCs (Kahn + tie-breaking by regime, Morton 3D, volume, size).
+      3. Deterministically sort SCCs (Kahn + tie-breaking by regime, Morton 3D, volume, size, full material/uncertainty).
       4. Centrally remap all (body_id, pid) references across container_id, parent_pid, interactions.
     """
     w = copy.deepcopy(world)
@@ -306,37 +339,45 @@ def canonicalize_world(
     canon_bodies: list[PhyselBody] = []
     pid_maps: dict[str, dict[str, str]] = {}
     for body in w.bodies:
-        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_physels=rename_physels)
+        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_physels=rename_physels, mode=mode)
         canon_bodies.append(cb)
         pid_maps[cb.id] = pmap
 
     id_to_idx = {b.id: i for i, b in enumerate(canon_bodies)}
     bounds = [_body_bounds_z(b) for b in canon_bodies]
 
-    # Deterministic intrinsic tie-breaking key per body (independent of input ID string!)
+    # Deterministic intrinsic tie-breaking key per body (covers ALL serializable fields, independent of input ID!)
     def _body_tie_key(idx: int):
         b = canon_bodies[idx]
         com = b.com_world()
         vol = round(b.net_volume_estimate(), 6)
         mass = round(b.total_mass_belief().mean, 4)
         qcom = tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in com)
+        pid_rank = {p.pid: k for k, p in enumerate(b.physels)}
         p_sig = tuple(
             (
                 p.level,
                 -p.sign,
+                -1 if p.parent_pid is None else pid_rank.get(p.parent_pid, -1),
                 int(np.floor((p.volume_estimate() / (scale_ref**3)) * 100.0 + 0.5)),
                 tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in p.pos),
                 tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in p.size),
                 tuple(int(round(float(v) * 1000.0)) for v in p.eps),
                 tuple(int(round(float(v) * 10000.0)) for v in p.quat),
                 round(float(p.belief.mass_kg.mean), 5),
+                round(float(p.belief.mass_kg.std), 5),
                 round(float(p.belief.friction.mean), 4),
+                round(float(p.belief.friction.std), 4),
                 round(float(p.belief.stiffness_npm.mean), 2),
+                round(float(p.belief.stiffness_npm.std), 2),
                 round(float(p.belief.yield_force_n.mean), 3),
+                round(float(p.belief.yield_force_n.std), 3),
             )
             for p in b.physels
         )
-        return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, p_sig)
+        fill_val = round(float(b.fill_ratio_belief.mean), 4) if b.fill_ratio_belief is not None else 0.0
+        has_cont = 0 if b.container_id is None else 1
+        return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, has_cont, fill_val, p_sig)
 
     # Directed dependency edges u -> v meaning u must precede v
     adj: dict[int, set[int]] = {i: set() for i in range(n_bodies)}
