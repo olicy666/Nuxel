@@ -109,13 +109,13 @@ def run_phase0_audit(
             for prop in ("mass", "friction", "stiffness", "yield_f")
         }
 
-    # 3. Zero verbatim leakage on prompt_derived_easy & prompt_derived_hard + zero 'canonical' string
-    leak_easy = 0
-    leak_hard = 0
+    # 3. Lexical numeric leakage audit split by train vs test/cf (full scanner catches x/unit-adjacent numbers)
+    leak_easy_train = sum(audit_prompt_leakage(r["prompt_derived_easy"], r["meta"])["leaked_count"] for r in train_records)
+    leak_hard_train = sum(audit_prompt_leakage(r["prompt_derived_hard"], r["meta"])["leaked_count"] for r in train_records)
+    leak_easy_eval = sum(audit_prompt_leakage(r["prompt_derived_easy"], r["meta"])["leaked_count"] for r in test_records + cf_records)
+    leak_hard_eval = sum(audit_prompt_leakage(r["prompt_derived_hard"], r["meta"])["leaked_count"] for r in test_records + cf_records)
     canon_word_count = 0
     for r in all_records:
-        leak_easy += audit_prompt_leakage(r["prompt_derived_easy"], r["meta"])["leaked_count"]
-        leak_hard += audit_prompt_leakage(r["prompt_derived_hard"], r["meta"])["leaked_count"]
         for pk in ("prompt_si", "prompt_derived_easy", "prompt_derived_hard"):
             if "canonical" in r[pk].lower():
                 canon_word_count += 1
@@ -149,8 +149,10 @@ def run_phase0_audit(
         "world_hash_overlap_cf": hash_overlap_cf,
         "raw_material_overlap": raw_overlap,
         "codec_material_overlap": codec_overlap,
-        "prompt_derived_easy_verbatim_leaks": leak_easy,
-        "prompt_derived_hard_verbatim_leaks": leak_hard,
+        "prompt_derived_easy_train_crossfield_collisions": leak_easy_train,
+        "prompt_derived_hard_train_crossfield_collisions": leak_hard_train,
+        "prompt_derived_easy_eval_verbatim_leaks": leak_easy_eval,
+        "prompt_derived_hard_eval_verbatim_leaks": leak_hard_eval,
         "canonical_word_leaks": canon_word_count,
         "cf_gravity_weight_string_mismatches": cf_weight_mismatches,
         "codec_gt_references": codec_gt_refs,
@@ -207,8 +209,8 @@ def main():
     for c, props in audit["codec_material_overlap"].items():
         for prop, d in props.items():
             assert d["test_overlap"] == 0 and d["cf_overlap"] == 0, f"Codec {c} overlap on {prop}: {d}"
-    assert audit["prompt_derived_easy_verbatim_leaks"] == 0, f"Derived-easy leakage: {audit['prompt_derived_easy_verbatim_leaks']}"
-    assert audit["prompt_derived_hard_verbatim_leaks"] == 0, f"Derived-hard leakage: {audit['prompt_derived_hard_verbatim_leaks']}"
+    assert audit["prompt_derived_easy_eval_verbatim_leaks"] == 0, f"Derived-easy eval leakage: {audit['prompt_derived_easy_eval_verbatim_leaks']}"
+    assert audit["prompt_derived_hard_eval_verbatim_leaks"] == 0, f"Derived-hard eval leakage: {audit['prompt_derived_hard_eval_verbatim_leaks']}"
     assert audit["canonical_word_leaks"] == 0
     assert audit["cf_gravity_weight_string_mismatches"] == 0
 

@@ -64,8 +64,8 @@ SUPPORTED_CODECS = (
     "compact_json",
 )
 
-_CANON_DEC_RE = re.compile(r"^(?:0(?:\.\d+)?|-?(?:[1-9]\d*(?:\.\d+)?|0\.\d+))$")
-_NONNEG_INT_RE = re.compile(r"^(?:0|[1-9]\d*)$")
+_CANON_DEC_RE = re.compile(r"^(?:0(?:\.\d+)?|-?(?:[1-9]\d*(?:\.\d+)?|0\.\d+))$", re.ASCII)
+_NONNEG_INT_RE = re.compile(r"^(?:0|[1-9]\d*)$", re.ASCII)
 
 
 def _quant_decimal(val: float, decimals: int) -> Decimal:
@@ -73,7 +73,8 @@ def _quant_decimal(val: float, decimals: int) -> Decimal:
     if not math.isfinite(v):
         raise ValueError(f"non-finite value cannot be formatted canonically: {val!r}")
     q = Decimal("1") if decimals <= 0 else Decimal(f"1e-{decimals}")
-    d = Decimal(f"{v:.12f}").quantize(q, rounding=ROUND_HALF_EVEN)
+    # Use exact shortest IEEE-754 decimal representation to avoid pre-rounding double-rounding
+    d = Decimal(str(v)).quantize(q, rounding=ROUND_HALF_EVEN)
     if d == 0:
         return Decimal("0")
     return d
@@ -99,8 +100,9 @@ def _json_canon_num(val: float, decimals: int) -> int | float:
     return float(d)
 
 
-def _parse_canon_dec(raw: str, strict: bool = True) -> float:
-    """Parse canonical decimal token; strict mode rejects NaN/Inf/sci-notation/+/-0/leading zeros."""
+def _parse_canon_dec(raw: str, strict: bool = True, decimals: int | None = None) -> float:
+    """Parse canonical decimal token; strict mode enforces ASCII-only digits, no -0/sci/+/leading-0,
+    and exact fixed decimal width when `decimals` is specified ('0' for zero, exact width for non-zero)."""
     if not isinstance(raw, str):
         raise ValueError(f"expected decimal string token, got {type(raw).__name__}")
     if strict:
@@ -111,6 +113,16 @@ def _parse_canon_dec(raw: str, strict: bool = True) -> float:
             raise ValueError(f"non-finite decimal token {raw!r}")
         if raw.startswith("-") and v == 0.0:
             raise ValueError(f"negative zero rejected in strict mode: {raw!r}")
+        if decimals is not None:
+            if v == 0.0:
+                if raw != "0":
+                    raise ValueError(f"canonical zero must be '0', got {raw!r}")
+            elif decimals == 0:
+                if "." in raw:
+                    raise ValueError(f"integer decimal field (decimals=0) rejects fractional token {raw!r}")
+            else:
+                if "." not in raw or len(raw.split(".", 1)[1]) != decimals:
+                    raise ValueError(f"expected exactly {decimals} decimal places, got {raw!r}")
         return v
     v = float(raw)
     if not math.isfinite(v):
@@ -455,10 +467,16 @@ class PhyselTokenizer:
                     mu_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 15], strict=strict), "log_friction", strict=strict)
                     k_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 16], strict=strict), "log_stiffness", strict=strict)
                     y_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 17], strict=strict), "log_yield", strict=strict)
-                    rel_m = self._dequant(self._tok_bin(toks[i + 18], strict=strict), "rel_std", strict=strict)
+                    rel_m_bin = self._tok_bin(toks[i + 18], strict=strict)
+                    rel_m = self._dequant(rel_m_bin, "rel_std", strict=strict)
                     rel_mu = self._dequant(self._tok_bin(toks[i + 19], strict=strict), "rel_std", strict=strict)
                     rel_k = self._dequant(self._tok_bin(toks[i + 20], strict=strict), "rel_std", strict=strict)
                     if sg < 0:
+                        if strict and (mass_bin != 0 or rel_m_bin != 0):
+                            raise ValueError(
+                                f"negative CSG cavity must have mass_bin=0 and rel_m_bin=0, "
+                                f"got mass_bin={mass_bin}, rel_m_bin={rel_m_bin}"
+                            )
                         mass_param = GaussianParam(0.0, 0.0)
                     else:
                         m_mean = 10.0 ** self._dequant(mass_bin, "log_mass", strict=strict)
@@ -641,6 +659,8 @@ class PhyselTokenizer:
         block = s[start:end + 4]
 
         def _parse_bin(raw: str) -> int:
+            if strict and not _NONNEG_INT_RE.match(raw):
+                raise ValueError(f"invalid non-negative integer bin {raw!r}")
             v = int(raw)
             if strict and (v < 0 or v >= self.n_bins):
                 raise ValueError(f"bin {v} out of range [0, {self.n_bins - 1}]")
@@ -929,12 +949,12 @@ class PhyselTokenizer:
                     raise ValueError("F block must appear exactly once immediately after <W>")
                 if len(cols) != 7:
                     raise ValueError(f"F expects 6 decimal values, got {len(cols) - 1}")
-                gx = _parse_canon_dec(cols[1], strict=strict)
-                gy = _parse_canon_dec(cols[2], strict=strict)
-                gz = _parse_canon_dec(cols[3], strict=strict)
-                l_ref = _parse_canon_dec(cols[4], strict=strict)
-                m_ref = _parse_canon_dec(cols[5], strict=strict)
-                damp = _parse_canon_dec(cols[6], strict=strict)
+                gx = _parse_canon_dec(cols[1], strict=strict, decimals=2)
+                gy = _parse_canon_dec(cols[2], strict=strict, decimals=2)
+                gz = _parse_canon_dec(cols[3], strict=strict, decimals=2)
+                l_ref = _parse_canon_dec(cols[4], strict=strict, decimals=2)
+                m_ref = _parse_canon_dec(cols[5], strict=strict, decimals=2)
+                damp = _parse_canon_dec(cols[6], strict=strict, decimals=2)
                 if l_ref <= 0.0 or m_ref <= 0.0 or damp < 0.0:
                     raise ValueError(f"invalid F physical constants: l_ref={l_ref}, m_ref={m_ref}, damp={damp}")
                 field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damp)
@@ -947,7 +967,7 @@ class PhyselTokenizer:
                     raise ValueError(f"unknown regime {cols[1]!r}")
                 cur_regime = cols[1]
                 cur_container = None if cols[2] == "-" else f"b{_parse_nonneg_int(cols[2], strict=strict)}"
-                cur_fill = _parse_canon_dec(cols[3], strict=strict)
+                cur_fill = _parse_canon_dec(cols[3], strict=strict, decimals=2)
                 if strict and not (0.0 <= cur_fill <= 1.0):
                     raise ValueError(f"fill_ratio {cur_fill} outside [0, 1]")
                 cur_physels = []
@@ -962,25 +982,25 @@ class PhyselTokenizer:
                     raise ValueError(f"invalid physel meta code {meta_raw}")
                 lv, sg, lq = self._unpack_meta(meta_raw)
                 parent_code = _parse_nonneg_int(cols[2], strict=strict)
-                px = _parse_canon_dec(cols[3], strict=strict)
-                py = _parse_canon_dec(cols[4], strict=strict)
-                pz = _parse_canon_dec(cols[5], strict=strict)
-                qa = _parse_canon_dec(cols[6], strict=strict)
-                qb = _parse_canon_dec(cols[7], strict=strict)
-                qc = _parse_canon_dec(cols[8], strict=strict)
+                px = _parse_canon_dec(cols[3], strict=strict, decimals=4)
+                py = _parse_canon_dec(cols[4], strict=strict, decimals=4)
+                pz = _parse_canon_dec(cols[5], strict=strict, decimals=4)
+                qa = _parse_canon_dec(cols[6], strict=strict, decimals=4)
+                qb = _parse_canon_dec(cols[7], strict=strict, decimals=4)
+                qc = _parse_canon_dec(cols[8], strict=strict, decimals=4)
                 quat = self._decode_quat_s3_dec(lq, (qa, qb, qc), strict=strict)
-                sx = _parse_canon_dec(cols[9], strict=strict)
-                sy = _parse_canon_dec(cols[10], strict=strict)
-                sz = _parse_canon_dec(cols[11], strict=strict)
-                e1 = _parse_canon_dec(cols[12], strict=strict)
-                e2 = _parse_canon_dec(cols[13], strict=strict)
-                mass = _parse_canon_dec(cols[14], strict=strict)
-                mu = _parse_canon_dec(cols[15], strict=strict)
-                stiff = _parse_canon_dec(cols[16], strict=strict)
-                yf = _parse_canon_dec(cols[17], strict=strict)
-                rel_m = _parse_canon_dec(cols[18], strict=strict)
-                rel_mu = _parse_canon_dec(cols[19], strict=strict)
-                rel_k = _parse_canon_dec(cols[20], strict=strict)
+                sx = _parse_canon_dec(cols[9], strict=strict, decimals=4)
+                sy = _parse_canon_dec(cols[10], strict=strict, decimals=4)
+                sz = _parse_canon_dec(cols[11], strict=strict, decimals=4)
+                e1 = _parse_canon_dec(cols[12], strict=strict, decimals=2)
+                e2 = _parse_canon_dec(cols[13], strict=strict, decimals=2)
+                mass = _parse_canon_dec(cols[14], strict=strict, decimals=2)
+                mu = _parse_canon_dec(cols[15], strict=strict, decimals=2)
+                stiff = _parse_canon_dec(cols[16], strict=strict, decimals=0)
+                yf = _parse_canon_dec(cols[17], strict=strict, decimals=1)
+                rel_m = _parse_canon_dec(cols[18], strict=strict, decimals=2)
+                rel_mu = _parse_canon_dec(cols[19], strict=strict, decimals=2)
+                rel_k = _parse_canon_dec(cols[20], strict=strict, decimals=2)
                 if sx <= 0.0 or sy <= 0.0 or sz <= 0.0:
                     raise ValueError(f"non-positive physel size: ({sx}, {sy}, {sz})")
                 if e1 <= 0.0 or e2 <= 0.0 or e1 > 4.0 or e2 > 4.0:
@@ -1050,9 +1070,9 @@ class PhyselTokenizer:
                 ax_id = _parse_nonneg_int(cols[4], strict=strict)
                 if ax_id >= len(AXES):
                     raise ValueError(f"invalid joint axis code {ax_id}")
-                lim_hi = _parse_canon_dec(cols[5], strict=strict)
-                sfric = _parse_canon_dec(cols[6], strict=strict)
-                damp = _parse_canon_dec(cols[7], strict=strict)
+                lim_hi = _parse_canon_dec(cols[5], strict=strict, decimals=4)
+                sfric = _parse_canon_dec(cols[6], strict=strict, decimals=1)
+                damp = _parse_canon_dec(cols[7], strict=strict, decimals=1)
                 if lim_hi < 0.0 or sfric < 0.0 or damp < 0.0:
                     raise ValueError("negative joint parameter rejected")
                 interactions.append(
@@ -1074,8 +1094,8 @@ class PhyselTokenizer:
                     raise ValueError(f"EB expects 7 fields, got {len(cols) - 1}")
                 ba_idx = _parse_nonneg_int(cols[2], strict=strict)
                 bb_idx = _parse_nonneg_int(cols[3], strict=strict)
-                ystrain = _parse_canon_dec(cols[5], strict=strict)
-                stiff = _parse_canon_dec(cols[6], strict=strict)
+                ystrain = _parse_canon_dec(cols[5], strict=strict, decimals=2)
+                stiff = _parse_canon_dec(cols[6], strict=strict, decimals=0)
                 if ystrain < 0.0 or stiff <= 0.0:
                     raise ValueError("invalid bond edge parameter")
                 interactions.append(
@@ -1264,10 +1284,10 @@ class PhyselTokenizer:
                 sz = (10.0 ** self._dequant(_bin(cols[11]), "log_size_hat", strict=strict)) * l_ref
                 e1 = self._dequant(_bin(cols[12]), "eps", strict=strict)
                 e2 = self._dequant(_bin(cols[13]), "eps", strict=strict)
-                mass = _parse_canon_dec(cols[14], strict=strict)
-                mu = _parse_canon_dec(cols[15], strict=strict)
-                stiff = _parse_canon_dec(cols[16], strict=strict)
-                yf = _parse_canon_dec(cols[17], strict=strict)
+                mass = _parse_canon_dec(cols[14], strict=strict, decimals=2)
+                mu = _parse_canon_dec(cols[15], strict=strict, decimals=2)
+                stiff = _parse_canon_dec(cols[16], strict=strict, decimals=0)
+                yf = _parse_canon_dec(cols[17], strict=strict, decimals=1)
                 rel_m_b = _bin(cols[18])
                 rel_m = self._dequant(rel_m_b, "rel_std", strict=strict)
                 rel_mu = self._dequant(_bin(cols[19]), "rel_std", strict=strict)
@@ -1491,7 +1511,37 @@ class PhyselTokenizer:
         def _reject_const(c: str):
             raise ValueError(f"illegal JSON constant {c!r}")
 
-        data = json.loads(raw_json, parse_constant=_reject_const)
+        def _strict_pairs(pairs: list[tuple[str, object]]) -> dict:
+            out: dict = {}
+            for k, v in pairs:
+                if k in out:
+                    raise ValueError(f"duplicate JSON key {k!r}")
+                out[k] = v
+            return out
+
+        def _strict_int(raw: str) -> int:
+            if raw.startswith("-0"):
+                raise ValueError(f"negative integer zero rejected in strict JSON: {raw!r}")
+            return int(raw)
+
+        def _strict_float(raw: str) -> float:
+            if "e" in raw or "E" in raw:
+                raise ValueError(f"scientific notation rejected in strict JSON: {raw!r}")
+            v = float(raw)
+            if raw.startswith("-") and v == 0.0:
+                raise ValueError(f"negative float zero rejected in strict JSON: {raw!r}")
+            return v
+
+        if strict:
+            data = json.loads(
+                raw_json,
+                parse_constant=_reject_const,
+                parse_int=_strict_int,
+                parse_float=_strict_float,
+                object_pairs_hook=_strict_pairs,
+            )
+        else:
+            data = json.loads(raw_json, parse_constant=_reject_const)
         if not isinstance(data, dict):
             raise ValueError("top-level JSON must be an object")
         if strict and set(data.keys()) != {"f", "b", "e"}:

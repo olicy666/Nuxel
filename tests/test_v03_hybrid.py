@@ -141,13 +141,17 @@ def test_v03_quaternion_edge_cases_and_strict_parser_rejections():
     assert "-0.0000" not in good_dec
     assert "0.0000" not in good_dec
 
-    # Reject negative zero, leading zeros, sci-notation, NaN, prose, illegal quat norm, non-zero cavity mass
+    # Reject negative zero, leading zeros, sci-notation, NaN, prose, non-ASCII digits, wrong field width
     for bad in (
         good_dec.replace("F 0 0 -3.72", "F -0 0 -3.72"),
+        good_dec.replace("F 0 0 -3.72", "F 0.00 0 -3.72"),
         good_dec.replace("F 0 0 -3.72", "F 00.0 0 -3.72"),
         good_dec.replace("0.10", "1e-1", 1),
         good_dec.replace("0.10", "+0.10", 1),
         good_dec.replace("0.10", "NaN", 1),
+        good_dec.replace(" 0.21 ", " 0.1995 "),
+        good_dec.replace("1520", "1520.0"),
+        good_dec.replace("0.21", "0.٢١"),
         "extra prose\n" + good_dec,
         good_dec + "\n" + good_dec,
     ):
@@ -158,27 +162,40 @@ def test_v03_quaternion_edge_cases_and_strict_parser_rejections():
     with pytest.raises(ValueError, match="illegal smallest-3"):
         tok._decode_quat_s3_dec(0, (0.7071, 0.7071, 0.7071), strict=True)
 
-    # Negative CSG cavity with non-zero mass rejected in full_decimal, material_decimal, compact_json
-    lines = good_dec.splitlines()
-    bad_cav_lines = []
-    for ln in lines:
-        if ln.startswith("P ") and ((int(ln.split()[1]) >> 2) & 1) == 1:
-            cols = ln.split()
-            cols[14] = "0.05"
-            bad_cav_lines.append(" ".join(cols))
-        else:
-            bad_cav_lines.append(ln)
-    with pytest.raises(ValueError, match="negative CSG cavity"):
-        decode_world_codec("\n".join(bad_cav_lines), "full_decimal", strict=True)
+    # Negative CSG cavity with non-zero mass rejected in ALL 4 codecs (opaque_10bit, material_decimal, full_decimal, compact_json)
+    for c_name, bad_val in (
+        ("full_decimal", "0.05"),
+        ("material_decimal", "0.05"),
+        ("opaque_10bit", "42"),
+    ):
+        s_ok = encode_world_codec(w, c_name, canonicalize=True)
+        bad_cav_lines = []
+        for ln in s_ok.splitlines():
+            if ln.startswith("P ") and ((int(ln.split()[1]) >> 2) & 1) == 1:
+                cols = ln.split()
+                cols[14] = bad_val
+                bad_cav_lines.append(" ".join(cols))
+            else:
+                bad_cav_lines.append(ln)
+        with pytest.raises(ValueError, match="negative CSG cavity"):
+            decode_world_codec("\n".join(bad_cav_lines), c_name, strict=True)
 
-    # Strict JSON rejections (bool, NaN, prose)
+    # Strict JSON rejections (bool, NaN, prose, duplicate keys, integer -0, sci-notation)
     good_json = encode_world_codec(w, "compact_json", canonicalize=True)
-    with pytest.raises(ValueError):
-        decode_world_codec("here is json: " + good_json, "compact_json", strict=True)
-    with pytest.raises(ValueError):
-        decode_world_codec(good_json.replace("[0,0,-3.72", "[true,0,-3.72"), "compact_json", strict=True)
-    with pytest.raises(ValueError):
-        decode_world_codec(good_json.replace("-3.72", "NaN"), "compact_json", strict=True)
+    for bad_j in (
+        "here is json: " + good_json,
+        good_json.replace("[0,0,-3.72", "[true,0,-3.72"),
+        good_json.replace("-3.72", "NaN"),
+        good_json.replace("[0,0,-3.72", "[-0,0,-3.72"),
+        good_json.replace("0.1,0.5", "1e-1,0.5"),
+        '{"f":[0,0,-3.72,0.1,0.5,0.01],"f":[0,0,-3.72,0.1,0.5,0.01],"b":[],"e":[]}',
+    ):
+        with pytest.raises(ValueError):
+            decode_world_codec(bad_j, "compact_json", strict=True)
+
+    # No pre-rounding double-rounding in _quant_decimal (Astra M3 regression)
+    from physel3d.tokenizer import _fmt_canon_dec
+    assert _fmt_canon_dec(0.1250000000001, 2) == "0.13"
 
 
 def test_v03_derived_prompts_zero_leakage_and_counterfactuals():
@@ -187,12 +204,16 @@ def test_v03_derived_prompts_zero_leakage_and_counterfactuals():
     cf = generate_counterfactual_pairs(n_pairs=12, seed=33, verify_with_mujoco=False)
     assert len(cf) == 24
 
-    # Zero verbatim target leakage on prompt_derived_hard + zero 'canonical' word across all prompts
+    # Zero same-field target leakage across ALL prompts + zero 'canonical' word + scanner catches x-adjacent numbers
     for r in tr + te + cf:
         leak = audit_prompt_leakage(r["prompt_derived_hard"], r["meta"])
-        assert leak["leaked_count"] == 0, f"Leakage in {r['id']}: {leak}"
+        assert leak["same_field_leaked_count"] == 0, f"Same-field leakage in {r['id']}: {leak}"
         for pk in ("prompt_si", "prompt_derived_easy", "prompt_derived_hard"):
             assert "canonical" not in r[pk].lower()
+    # Verify full lexical scanner catches x-adjacent cross-field numbers (Astra M1 regression)
+    synth_meta = {"objects": [{"mass": 0.21, "friction": 0.33, "stiffness": 1500.0, "yield_f": 9.8, "sx": 0.05, "sy": 0.05, "sz": 0.05}]}
+    synth_leak = audit_prompt_leakage("full_dims=(13.8x9.8x10.4)cm, crush_limit=9800mN", synth_meta)
+    assert synth_leak["leaked_count"] == 1 and synth_leak["same_field_leaked_count"] == 0
 
     # Exact bit-for-bit weight string invariance on gravity_weight counterfactual pairs
     grav_arms: dict[str, dict[str, dict]] = {}
@@ -239,3 +260,22 @@ def test_v03_gt_controlled_rollout_catches_mass_error():
     assert ev_heavy["acc_material_5pct"] is False
     assert ev_heavy["gt_controlled_rollout_ok"] is False
     assert ev_heavy["s_joint_v03"] is False
+
+    # Astra H3 regression: swapped table X/Y orientation (160mm error) MUST fail full-scene S_joint_v03!
+    w_bad_table = copy.deepcopy(w_gt)
+    tb = next(b for b in w_bad_table.bodies if b.regime == "fixed")
+    tb.physels[0].size = np.array([tb.physels[0].size[1] + 0.12, tb.physels[0].size[0], tb.physels[0].size[2]])
+    ev_bt = evaluate_world_against_gt(w_bad_table, rec, verifier=verifier)
+    assert ev_bt["table_geom_ok"] is False
+    assert ev_bt["s_joint_v03"] is False
+
+    # Astra H3 regression: rotated hollow cavity + wrong eps=[3,3] MUST fail CSG+SDF check!
+    rec_cup = next(r for r in te if r["archetype"] == "fragile_cup_table")
+    w_bad_cav = PhyselWorld.from_physir(rec_cup["physir_json"], fmt="json")
+    cb = next(b for b in w_bad_cav.bodies if b.regime != "fixed")
+    cav = next(p for p in cb.physels if p.sign < 0)
+    cav.quat = quat_normalize([np.sqrt(0.5), np.sqrt(0.5), 0.0, 0.0])
+    cav.eps = np.array([3.0, 3.0])
+    ev_bc = evaluate_world_against_gt(w_bad_cav, rec_cup, verifier=verifier)
+    assert ev_bc["csg_geometry_ok"] is False
+    assert ev_bc["s_joint_v03"] is False

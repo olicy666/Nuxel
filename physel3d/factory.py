@@ -703,9 +703,29 @@ def describe_world_prompt_v03(
 
 
 def audit_prompt_leakage(prompt: str, meta: dict) -> dict:
-    """Audit whether canonical SI target strings for derived parameters appear verbatim in a prompt."""
-    num_tokens = set(re.findall(r"(?<![A-Za-z0-9_.])-?\d+(?:\.\d+)?(?![A-Za-z0-9_.])", prompt))
+    """Audit whether canonical SI target strings for derived parameters appear in a prompt.
+
+    Separates:
+      - `same_field_leaks`: target value appearing inside its own observable clause (must always be 0).
+      - `leaked_count`: full numeric lexical scan across the entire prompt (including numbers adjacent to
+        units or 'x' separators), capturing accidental cross-field collisions (e.g. cm dimension == yield N).
+    """
+    num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", prompt, flags=re.ASCII))
+    clause_patterns = {
+        "mass": r"(?:weight|mass)=[^,\n]+",
+        "friction": r"(?:breakaway_at_2N|friction)=[^,\n]+",
+        "stiffness": r"(?:spring_at_2mm|stiffness)=[^,\n]+",
+        "yield_f": r"(?:crush_limit|yield)=[^,\n]+",
+        "sx": r"full_dims=[^,\n]+",
+        "sy": r"full_dims=[^,\n]+",
+        "sz": r"full_dims=[^,\n]+",
+    }
+    clause_tokens = {
+        k: set(re.findall(r"-?\d+(?:\.\d+)?", " ".join(re.findall(pat, prompt)), flags=re.ASCII))
+        for k, pat in clause_patterns.items()
+    }
     leaked: list[dict] = []
+    same_field: list[dict] = []
     for idx_o, item in enumerate(meta["objects"]):
         checks = {
             "mass": _fmt_canon_dec(item["mass"], 2),
@@ -717,9 +737,16 @@ def audit_prompt_leakage(prompt: str, meta: dict) -> dict:
             "sz": _fmt_canon_dec(item["sz"], 4),
         }
         for field_name, canon_str in checks.items():
+            if canon_str in clause_tokens[field_name]:
+                same_field.append({"obj_idx": idx_o, "field": field_name, "value": canon_str})
             if canon_str in num_tokens:
                 leaked.append({"obj_idx": idx_o, "field": field_name, "value": canon_str})
-    return {"leaked_count": len(leaked), "leaked_items": leaked}
+    return {
+        "same_field_leaked_count": len(same_field),
+        "same_field_leaked_items": same_field,
+        "leaked_count": len(leaked),
+        "leaked_items": leaked,
+    }
 
 
 def _pack_v03_record(

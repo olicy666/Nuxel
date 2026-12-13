@@ -20,8 +20,8 @@ from physel3d.bridges.blender_bridge import render_with_bpy
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
 from physel3d.factory import GRAVITY_SPECS, MATERIAL_BANDS
 from physel3d.interactions import JointEdge
-from physel3d.primitives import GaussianParam
-from physel3d.tokenizer import decode_world_codec
+from physel3d.primitives import GaussianParam, quat_to_rotmat
+from physel3d.tokenizer import decode_world_codec, encode_world_codec
 from physel3d.world import PhyselWorld
 
 
@@ -109,6 +109,27 @@ def _in_train_bands(val: float, prop: str) -> bool:
     return any(lo - 1e-9 <= val <= hi + 1e-9 for lo, hi in MATERIAL_BANDS["train"][key])
 
 
+def _world_oriented_extents(physel) -> np.ndarray:
+    """World-frame axis-aligned half-extents of a rotated physel: |R| @ size."""
+    R = quat_to_rotmat(physel.quat)
+    return np.abs(R) @ np.asarray(physel.size, dtype=float)
+
+
+def _csg_body_sdf_agreement(gt_body, pred_body, grid_n: int = 6) -> float:
+    """Deterministic 3D SDF inside/outside sign agreement across a body's world bounding box."""
+    gt_solid = next((p for p in gt_body.physels if p.sign >= 0), gt_body.physels[0])
+    ext = _world_oriented_extents(gt_solid) * 1.25
+    c = np.asarray(gt_solid.pos, dtype=float)
+    xs = np.linspace(c[0] - ext[0], c[0] + ext[0], grid_n)
+    ys = np.linspace(c[1] - ext[1], c[1] + ext[1], grid_n)
+    zs = np.linspace(c[2] - ext[2], c[2] + ext[2], grid_n)
+    gx, gy, gz = np.meshgrid(xs, ys, zs, indexing="ij")
+    pts = np.column_stack((gx.ravel(), gy.ravel(), gz.ravel()))
+    gt_in = np.asarray(gt_body.sdf(pts), dtype=float) <= 0.0
+    pr_in = np.asarray(pred_body.sdf(pts), dtype=float) <= 0.0
+    return float(np.mean(gt_in == pr_in))
+
+
 def _get_gt_rollout_reference(
     gt_record: dict,
     gt_world: PhyselWorld,
@@ -171,6 +192,9 @@ def _get_gt_rollout_reference(
                     "gt_slide_passed": bool(r_slide["passed"]),
                     "gt_slide_tipped": bool(r_slide["tipping_events"]),
                     "gt_slide_crushed": bool(r_slide["crush_events"]),
+                    "gt_slide_target_tipped": bool(gt_bid in r_slide["tipping_events"]),
+                    "gt_slide_target_crushed": bool(gt_bid in r_slide["crush_events"]),
+                    "gt_slide_penetration_m": float(r_slide["max_penetration_m"]),
                     "gt_slide_disp": (p1_s - p0_s).tolist(),
                 })
             probes[idx] = entry
@@ -217,22 +241,47 @@ def evaluate_world_against_gt(
         and jnt_conn_ok
     )
 
-    # 3. 3D Hungarian matching vs unquantized continuous GT
+    # 3. 3D Hungarian matching vs unquantized continuous GT (both fixed table & dynamic bodies)
+    gt_fixed = [b for b in gt_world.bodies if b.regime == "fixed"]
+    pr_fixed = [b for b in pred_world.bodies if b.regime == "fixed"]
+    table_geom_ok = False
+    table_world_ext_err_mm = None
+    if len(gt_fixed) == len(pr_fixed) == 1 and len(pr_fixed[0].physels) == 1:
+        gt_tp = gt_fixed[0].physels[0]
+        pr_tp = pr_fixed[0].physels[0]
+        t_pos_err = float(np.linalg.norm(pr_tp.pos - gt_tp.pos))
+        t_ext_err = float(np.linalg.norm(_world_oriented_extents(pr_tp) - _world_oriented_extents(gt_tp)))
+        t_eps_err = float(np.max(np.abs(np.asarray(pr_tp.eps) - np.asarray(gt_tp.eps))))
+        table_world_ext_err_mm = float(1000.0 * t_ext_err)
+        table_geom_ok = bool(t_pos_err < 0.015 and t_ext_err < 0.008 and t_eps_err < 0.05)
+
+    gt_dyn = [b for b in gt_world.bodies if b.regime != "fixed"]
+    gt_dyn_pairs, _ = hungarian_3d_match(gt_objs, gt_dyn)
+    gt_body_by_idx = {idx: gb for idx, _, gb in gt_dyn_pairs}
+
     pr_dyn = [b for b in pred_world.bodies if b.regime != "fixed"]
     pairs, unmatched = hungarian_3d_match(gt_objs, pr_dyn)
 
-    pos_errs, size_errs = [], []
+    pos_errs, size_errs, world_ext_errs = [], [], []
     mat_rel_errs = {"mass": [], "friction": [], "stiffness": [], "yield_f": []}
     band_hits = {"mass": [], "friction": [], "stiffness": [], "yield_f": []}
     seen_snaps = {"mass": [], "friction": [], "stiffness": [], "yield_f": []}
     obj_all4_5pct = []
     csg_checks = []
+    hollow_csg_checks = []
+    full_body_geom_checks = []
     cav_pos_errs, cav_size_errs = [], []
 
-    for _, g, pb in pairs:
-        p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+    for g_idx, g, pb in pairs:
+        gb = gt_body_by_idx[g_idx]
+        gt_solid = next((p for p in gb.physels if p.sign >= 0), gb.physels[0])
+        pos_physels = [p for p in pb.physels if p.sign >= 0]
+        p_solid = pos_physels[0] if pos_physels else pb.physels[0]
         pos_errs.append(float(np.linalg.norm(pb.com_world() - g["pos"])))
         size_errs.append(float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"]))))
+        w_ext_err = float(np.linalg.norm(_world_oriented_extents(p_solid) - _world_oriented_extents(gt_solid)))
+        world_ext_errs.append(w_ext_err)
+        eps_err = float(np.max(np.abs(np.asarray(p_solid.eps) - np.asarray(gt_solid.eps))))
 
         pr_vals = {
             "mass": float(pb.total_mass_belief().mean),
@@ -253,13 +302,16 @@ def evaluate_world_against_gt(
             seen_snaps[prop].append(_in_train_bands(pr_vals[prop], prop))
         obj_all4_5pct.append(all4_ok)
 
-        # Strict per-body CSG cavity ownership, hierarchy, and geometry check (< 5 mm)
+        # Strict per-body CSG cavity ownership, hierarchy, world-oriented geometry, eps & 3D SDF check
         cavs = [p for p in pb.physels if p.sign < 0]
         if g["hollow"]:
-            if len(cavs) == 1:
+            if len(cavs) == 1 and len(pos_physels) == 1:
                 c = cavs[0]
+                gt_cav = next(p for p in gb.physels if p.sign < 0)
                 c_pos_err = float(np.linalg.norm(c.pos - g["cav_pos"]))
-                c_sz_err = float(np.linalg.norm(np.sort(c.size) - np.sort(g["cav_size"])))
+                c_sz_err = float(np.linalg.norm(_world_oriented_extents(c) - _world_oriented_extents(gt_cav)))
+                c_eps_err = float(np.max(np.abs(np.asarray(c.eps) - np.asarray(gt_cav.eps))))
+                sdf_agree = _csg_body_sdf_agreement(gb, pb, grid_n=6)
                 cav_pos_errs.append(c_pos_err)
                 cav_size_errs.append(c_sz_err)
                 csg_ok = bool(
@@ -269,20 +321,41 @@ def evaluate_world_against_gt(
                     and abs(c.belief.mass_kg.mean) < 1e-9
                     and c_pos_err < 0.005
                     and c_sz_err < 0.005
+                    and c_eps_err < 0.05
+                    and sdf_agree >= 0.95
                 )
             else:
                 csg_ok = False
+            hollow_csg_checks.append(csg_ok)
         else:
             csg_ok = (len(cavs) == 0)
         csg_checks.append(csg_ok)
+        full_body_geom_checks.append(bool(
+            len(pos_physels) == 1
+            and float(np.linalg.norm(pb.com_world() - g["pos"])) < 0.015
+            and w_ext_err < 0.008
+            and eps_err < 0.05
+            and csg_ok
+        ))
 
     csg_geometry_ok = bool(unmatched == 0 and bool(csg_checks) and all(csg_checks))
+    has_hollow = bool(hollow_csg_checks)
+    csg_hollow_ok = bool(unmatched == 0 and all(hollow_csg_checks)) if has_hollow else None
+    full_scene_geom_ok = bool(
+        unmatched == 0
+        and table_geom_ok
+        and bool(full_body_geom_checks)
+        and all(full_body_geom_checks)
+    )
     topo_strict_ok = bool(topo_basic_ok and csg_geometry_ok)
     acc_material_5pct = bool(unmatched == 0 and bool(obj_all4_5pct) and all(obj_all4_5pct))
+    acc_material_5pct_obj_rate = float(np.mean(obj_all4_5pct)) if (unmatched == 0 and obj_all4_5pct) else 0.0
 
     # 4. GT-Controlled Paired MuJoCo 4.1.0 Rollout (same GT-derived forces on BOTH GT and Predicted worlds!)
     mj_stable = False
     gt_rollout_ok = False
+    rollout_clean_ok: bool | None = None
+    rollout_failmatch_ok: bool | None = None
     mj_diag = "mujoco_unavailable"
     lift_disp_errs_mm: list[float] = []
     slide_disp_errs_mm: list[float] = []
@@ -296,6 +369,8 @@ def evaluate_world_against_gt(
                 gt_ref = _get_gt_rollout_reference(gt_record, gt_world, gt_objs, verifier, cache=gt_rollout_cache)
                 pred_by_idx = {idx: pb for idx, _, pb in pairs}
                 all_probes_ok = True
+                clean_flags: list[bool] = []
+                failmatch_flags: list[bool] = []
                 for tidx in gt_ref["targets"]:
                     pb = pred_by_idx[tidx]
                     spec = gt_ref["probes"][tidx]
@@ -315,6 +390,7 @@ def evaluate_world_against_gt(
                             and abs(d_pr[2]) < 0.02
                             and abs(d_pr[0] - d_gt[0]) <= tol
                         )
+                        clean_flags.append(ok_one)
                         slide_disp_errs_mm.append(float(1000.0 * abs(d_pr[0] - d_gt[0])))
                     else:
                         # Lift probe under exact GT force 1.45 * m_gt * |g_gt|
@@ -327,6 +403,7 @@ def evaluate_world_against_gt(
                         dz_gt = float(spec["gt_lift_disp"][2])
                         tol_l = max(0.012, 0.30 * abs(dz_gt))
                         ok_lift = bool(pr_l["passed"] and dz_pr > 0.015 and abs(dz_pr - dz_gt) <= tol_l)
+                        clean_flags.append(ok_lift)
                         lift_disp_errs_mm.append(float(1000.0 * abs(dz_pr - dz_gt)))
 
                         # Slide probe under exact GT force (mu_gt + 0.35) * m_gt * |g_gt|
@@ -337,25 +414,33 @@ def evaluate_world_against_gt(
                                 applied_forces={pb.id: spec["slide_force"]},
                                 duration_s=spec["slide_duration_s"],
                             )
+                            p0_s = np.asarray(pr_s["initial_poses"][pb.id]["pos"], dtype=float)
+                            p1_s = np.asarray(pr_s["final_poses"][pb.id]["pos"], dtype=float)
+                            dx_pr = float(p1_s[0] - p0_s[0])
+                            dx_gt = float(spec["gt_slide_disp"][0])
+                            slide_disp_errs_mm.append(float(1000.0 * abs(dx_pr - dx_gt)))
                             if spec["gt_slide_passed"]:
-                                p0_s = np.asarray(pr_s["initial_poses"][pb.id]["pos"], dtype=float)
-                                p1_s = np.asarray(pr_s["final_poses"][pb.id]["pos"], dtype=float)
-                                dx_pr = float(p1_s[0] - p0_s[0])
-                                dx_gt = float(spec["gt_slide_disp"][0])
                                 tol_s = max(0.012, 0.30 * abs(dx_gt))
                                 ok_slide = bool(pr_s["passed"] and abs(dx_pr - dx_gt) <= tol_s)
-                                slide_disp_errs_mm.append(float(1000.0 * abs(dx_pr - dx_gt)))
+                                clean_flags.append(ok_slide)
                             else:
+                                # Strict failure-response check: target-body events + penetration + displacement match!
+                                tol_f = max(0.015, 0.30 * abs(dx_gt))
                                 ok_slide = bool(
                                     pr_s["all_finite"]
-                                    and (bool(pr_s["tipping_events"]) == bool(spec["gt_slide_tipped"]))
-                                    and (bool(pr_s["crush_events"]) == bool(spec["gt_slide_crushed"]))
+                                    and (pr_s["max_penetration_m"] <= max(0.015, spec["gt_slide_penetration_m"] + 0.005))
+                                    and ((pb.id in pr_s["tipping_events"]) == spec["gt_slide_target_tipped"])
+                                    and ((pb.id in pr_s["crush_events"]) == spec["gt_slide_target_crushed"])
+                                    and (abs(dx_pr - dx_gt) <= tol_f)
                                 )
+                                failmatch_flags.append(ok_slide)
                         ok_one = bool(ok_lift and ok_slide)
                     if not ok_one:
                         all_probes_ok = False
                         break
                 gt_rollout_ok = all_probes_ok
+                rollout_clean_ok = all(clean_flags) if clean_flags else True
+                rollout_failmatch_ok = all(failmatch_flags) if failmatch_flags else None
         except Exception as exc:
             mj_stable = False
             gt_rollout_ok = False
@@ -363,13 +448,14 @@ def evaluate_world_against_gt(
 
     pos_mm = float(1000.0 * np.mean(pos_errs)) if pos_errs else None
     size_mm = float(1000.0 * np.mean(size_errs)) if size_errs else None
+    world_ext_mm = float(1000.0 * np.mean(world_ext_errs)) if world_ext_errs else None
     mass_pct = float(100.0 * np.mean(mat_rel_errs["mass"])) if mat_rel_errs["mass"] else None
     fric_pct = float(100.0 * np.mean(mat_rel_errs["friction"])) if mat_rel_errs["friction"] else None
     stiff_pct = float(100.0 * np.mean(mat_rel_errs["stiffness"])) if mat_rel_errs["stiffness"] else None
     yield_pct = float(100.0 * np.mean(mat_rel_errs["yield_f"])) if mat_rel_errs["yield_f"] else None
 
-    # Backward-compatible v0.2 S_joint (reported alongside strict S_joint_v03 for direct comparison)
-    props_v02 = (
+    # Legacy-thresholds + new GT-controlled rollout (explicitly named to distinguish from Bench 8 v0.2)
+    props_legacy = (
         unmatched == 0
         and pos_mm is not None and pos_mm < 30.0
         and size_mm is not None and size_mm < 15.0
@@ -378,10 +464,10 @@ def evaluate_world_against_gt(
         and stiff_pct is not None and stiff_pct < 25.0
         and yield_pct is not None and yield_pct < 25.0
     )
-    s_joint_v02 = bool(gravity_ok and topo_basic_ok and props_v02 and mj_stable and gt_rollout_ok)
+    s_joint_legacy_gt = bool(gravity_ok and topo_basic_ok and props_legacy and mj_stable and gt_rollout_ok)
 
-    # Strict v0.3 S_joint: closes Nearest-Seen Oracle loophole AND enforces CSG geometry + GT-controlled dynamics
-    s_joint_v03 = bool(
+    # Dynamic-object task success (dynamic pos/sorted-size/CSG/materials + GT-controlled MuJoCo)
+    s_joint_v03_dyn = bool(
         gravity_ok
         and topo_strict_ok
         and unmatched == 0
@@ -392,6 +478,12 @@ def evaluate_world_against_gt(
         and gt_rollout_ok
     )
 
+    # Strict full-scene reconstruction success (adds fixed table orientation, dynamic world orientation, eps, CSG SDF)
+    s_joint_v03_full = bool(
+        s_joint_v03_dyn
+        and full_scene_geom_ok
+    )
+
     all_hits = [h for lst in band_hits.values() for h in lst]
     all_snaps = [s for lst in seen_snaps.values() for s in lst]
 
@@ -399,16 +491,26 @@ def evaluate_world_against_gt(
         "grammar_valid": True,
         "gravity_ok": bool(gravity_ok),
         "topo_basic_ok": bool(topo_basic_ok),
+        "table_geom_ok": bool(table_geom_ok),
         "csg_geometry_ok": bool(csg_geometry_ok),
+        "has_hollow": bool(has_hollow),
+        "csg_hollow_ok": csg_hollow_ok,
+        "full_scene_geom_ok": bool(full_scene_geom_ok),
         "topo_strict_ok": bool(topo_strict_ok),
         "acc_material_5pct": bool(acc_material_5pct),
+        "acc_material_5pct_obj_rate": float(acc_material_5pct_obj_rate),
         "mujoco_stable": bool(mj_stable),
         "gt_controlled_rollout_ok": bool(gt_rollout_ok),
-        "s_joint_v02": bool(s_joint_v02),
-        "s_joint_v03": bool(s_joint_v03),
+        "rollout_clean_ok": rollout_clean_ok,
+        "rollout_failmatch_ok": rollout_failmatch_ok,
+        "s_joint_legacy_thresh_gt_rollout": bool(s_joint_legacy_gt),
+        "s_joint_v03_dyn": bool(s_joint_v03_dyn),
+        "s_joint_v03": bool(s_joint_v03_full),
         "mujoco_diag": mj_diag,
         "pos_err_mm": pos_mm,
         "size_err_mm": size_mm,
+        "world_ext_err_mm": world_ext_mm,
+        "table_world_ext_err_mm": table_world_ext_err_mm,
         "cav_pos_err_mm": float(1000.0 * np.mean(cav_pos_errs)) if cav_pos_errs else None,
         "cav_size_err_mm": float(1000.0 * np.mean(cav_size_errs)) if cav_size_errs else None,
         "mass_rel_err_pct": mass_pct,
@@ -431,6 +533,7 @@ def evaluate_prediction_str(
     verifier: MuJoCoVerifier | None = None,
     gt_rollout_cache: dict | None = None,
 ) -> dict:
+    has_hollow = any(o.get("hollow", False) for o in gt_record["meta"]["objects"])
     try:
         pred_world = decode_world_codec(pred_text, codec=codec, strict=True)
     except Exception as exc:
@@ -438,12 +541,20 @@ def evaluate_prediction_str(
             "grammar_valid": False,
             "gravity_ok": False,
             "topo_basic_ok": False,
+            "table_geom_ok": False,
             "csg_geometry_ok": False,
+            "has_hollow": bool(has_hollow),
+            "csg_hollow_ok": False if has_hollow else None,
+            "full_scene_geom_ok": False,
             "topo_strict_ok": False,
             "acc_material_5pct": False,
+            "acc_material_5pct_obj_rate": 0.0,
             "mujoco_stable": False,
             "gt_controlled_rollout_ok": False,
-            "s_joint_v02": False,
+            "rollout_clean_ok": False,
+            "rollout_failmatch_ok": None,
+            "s_joint_legacy_thresh_gt_rollout": False,
+            "s_joint_v03_dyn": False,
             "s_joint_v03": False,
             "heldout_band_hit_rate": 0.0,
             "seen_snap_rate": 0.0,
@@ -466,26 +577,52 @@ def paired_bootstrap_ci(values: list[float], n_boot: int = 1000, seed: int = 202
     }
 
 
+def paired_diff_bootstrap_ci(
+    rows_a: list[dict],
+    rows_b: list[dict],
+    metric_key: str,
+    n_boot: int = 1000,
+    seed: int = 2026,
+) -> dict:
+    """True scene-level paired bootstrap difference CI: mean(A - B) in percentage points."""
+    map_a = {r["id"]: 100.0 * float(bool(r.get(metric_key, False))) for r in rows_a}
+    map_b = {r["id"]: 100.0 * float(bool(r.get(metric_key, False))) for r in rows_b}
+    common = sorted(set(map_a.keys()) & set(map_b.keys()))
+    diffs = np.array([map_a[i] - map_b[i] for i in common], dtype=float)
+    ci = paired_bootstrap_ci(diffs.tolist(), n_boot=n_boot, seed=seed)
+    return {
+        "n_paired": len(common),
+        "diff_pp": ci["mean"],
+        "ci95_lo": ci["ci95_lo"],
+        "ci95_hi": ci["ci95_hi"],
+        "significant_95": bool(ci["ci95_lo"] > 0.0 or ci["ci95_hi"] < 0.0) if ci["ci95_lo"] is not None else False,
+    }
+
+
 def summarize_rows(rows: list[dict], train_info: dict | None = None) -> dict:
     valid = [r for r in rows if r["grammar_valid"]]
     def _pct_ci(key: str) -> dict:
-        ci = paired_bootstrap_ci([100.0 * float(bool(r.get(key, False))) for r in rows])
-        return ci
+        return paired_bootstrap_ci([100.0 * float(bool(r.get(key, False))) for r in rows])
 
     def _rate_ci(key: str) -> dict:
-        ci = paired_bootstrap_ci([100.0 * float(r.get(key, 0.0)) for r in rows])
-        return ci
+        return paired_bootstrap_ci([100.0 * float(r.get(key, 0.0)) for r in rows])
 
     def _mean_valid(key: str) -> float | None:
         vals = [r[key] for r in valid if r.get(key) is not None]
         return float(np.mean(vals)) if vals else None
 
-    s_v03 = _pct_ci("s_joint_v03")
+    s_full = _pct_ci("s_joint_v03")
+    s_dyn = _pct_ci("s_joint_v03_dyn")
     acc5 = _pct_ci("acc_material_5pct")
     band_hit = _rate_ci("heldout_band_hit_rate")
     snap = _rate_ci("seen_snap_rate")
     csg = _pct_ci("csg_geometry_ok")
     roll = _pct_ci("gt_controlled_rollout_ok")
+    hollow_rows = [r for r in rows if r.get("has_hollow")]
+    csg_hollow_pct = (
+        float(100.0 * np.mean([bool(r.get("csg_hollow_ok", False)) for r in hollow_rows]))
+        if hollow_rows else None
+    )
 
     per_prop_hit = {}
     per_prop_snap = {}
@@ -499,11 +636,15 @@ def summarize_rows(rows: list[dict], train_info: dict | None = None) -> dict:
         "n_eval": len(rows),
         "grammar_valid_pct": float(100.0 * np.mean([r["grammar_valid"] for r in rows])),
         "gravity_acc_pct": float(100.0 * np.mean([r["gravity_ok"] for r in rows])),
+        "table_geom_acc_pct": float(100.0 * np.mean([r.get("table_geom_ok", False) for r in rows])),
         "topo_basic_pct": float(100.0 * np.mean([r["topo_basic_ok"] for r in rows])),
         "csg_geometry_acc_pct": csg["mean"],
         "csg_geometry_ci95": [csg["ci95_lo"], csg["ci95_hi"]],
+        "csg_hollow_subset_acc_pct": csg_hollow_pct,
+        "full_scene_geom_acc_pct": float(100.0 * np.mean([r.get("full_scene_geom_ok", False) for r in rows])),
         "acc_material_5pct": acc5["mean"],
         "acc_material_5pct_ci95": [acc5["ci95_lo"], acc5["ci95_hi"]],
+        "acc_material_5pct_obj_mean": float(100.0 * np.mean([r.get("acc_material_5pct_obj_rate", 0.0) for r in rows])),
         "heldout_band_hit_pct": band_hit["mean"],
         "heldout_band_hit_ci95": [band_hit["ci95_lo"], band_hit["ci95_hi"]],
         "seen_snap_rate_pct": snap["mean"],
@@ -513,11 +654,15 @@ def summarize_rows(rows: list[dict], train_info: dict | None = None) -> dict:
         "mujoco_stable_pct": float(100.0 * np.mean([r["mujoco_stable"] for r in rows])),
         "gt_controlled_rollout_pct": roll["mean"],
         "gt_controlled_rollout_ci95": [roll["ci95_lo"], roll["ci95_hi"]],
-        "s_joint_v02_pct": float(100.0 * np.mean([r["s_joint_v02"] for r in rows])),
-        "s_joint_v03_pct": s_v03["mean"],
-        "s_joint_v03_ci95": [s_v03["ci95_lo"], s_v03["ci95_hi"]],
+        "s_joint_legacy_thresh_gt_rollout_pct": float(100.0 * np.mean([r.get("s_joint_legacy_thresh_gt_rollout", False) for r in rows])),
+        "s_joint_v03_dyn_pct": s_dyn["mean"],
+        "s_joint_v03_dyn_ci95": [s_dyn["ci95_lo"], s_dyn["ci95_hi"]],
+        "s_joint_v03_pct": s_full["mean"],
+        "s_joint_v03_ci95": [s_full["ci95_lo"], s_full["ci95_hi"]],
         "pos_err_mm_valid": _mean_valid("pos_err_mm"),
         "size_err_mm_valid": _mean_valid("size_err_mm"),
+        "world_ext_err_mm_valid": _mean_valid("world_ext_err_mm"),
+        "table_world_ext_err_mm_valid": _mean_valid("table_world_ext_err_mm"),
         "cav_pos_err_mm_valid": _mean_valid("cav_pos_err_mm"),
         "mass_rel_err_pct_valid": _mean_valid("mass_rel_err_pct"),
         "friction_rel_err_pct_valid": _mean_valid("friction_rel_err_pct"),
@@ -603,6 +748,12 @@ def evaluate_counterfactual_pairs(
 
         ga = gt_dynamic_objects_unquantized(ra)[0]
         gb = gt_dynamic_objects_unquantized(rb)[0]
+        gt_wa = PhyselWorld.from_physir(ra["physir_json"], fmt="json")
+        gt_wb = PhyselWorld.from_physir(rb["physir_json"], fmt="json")
+        gt_ba = next(b for b in gt_wa.bodies if b.regime != "fixed")
+        gt_bb = next(b for b in gt_wb.bodies if b.regime != "fixed")
+        gt_pa = next(p for p in gt_ba.physels if p.sign >= 0)
+        gt_pb = next(p for p in gt_bb.physels if p.sign >= 0)
         da = [b for b in wa.bodies if b.regime != "fixed"]
         db = [b for b in wb.bodies if b.regime != "fixed"]
         if len(da) != 1 or len(db) != 1:
@@ -612,6 +763,12 @@ def evaluate_counterfactual_pairs(
         ba, bb = da[0], db[0]
         pa = next((p for p in ba.physels if p.sign >= 0), ba.physels[0])
         pb = next((p for p in bb.physels if p.sign >= 0), bb.physels[0])
+        abs_geom_ok = bool(
+            float(np.linalg.norm(ba.com_world() - ga["pos"])) < 0.005
+            and float(np.linalg.norm(bb.com_world() - gb["pos"])) < 0.005
+            and float(np.linalg.norm(_world_oriented_extents(pa) - _world_oriented_extents(gt_pa))) < 0.005
+            and float(np.linalg.norm(_world_oriented_extents(pb) - _world_oriented_extents(gt_pb))) < 0.005
+        )
 
         if cf_type == "gravity_weight":
             gz_a_gt = float(GRAVITY_SPECS[ra["meta"]["gravity_key"]][1])
@@ -628,10 +785,13 @@ def evaluate_counterfactual_pairs(
             err_b = abs(mb - gb["mass"]) / gb["mass"]
             ratio_err = abs(pr_ratio / gt_ratio - 1.0)
             invar_ok = (
-                abs(pa.belief.friction.mean - pb.belief.friction.mean) / max(ga["friction"], 1e-6) < 0.08
-                and float(np.linalg.norm(pa.size - pb.size)) < 0.005
+                abs(pa.belief.friction.mean - ga["friction"]) / ga["friction"] < 0.03
+                and abs(pb.belief.friction.mean - gb["friction"]) / gb["friction"] < 0.03
+                and abs(pa.belief.stiffness_npm.mean - ga["stiffness"]) / ga["stiffness"] < 0.03
+                and abs(pb.belief.stiffness_npm.mean - gb["stiffness"]) / gb["stiffness"] < 0.03
+                and abs_geom_ok
             )
-            passed = bool(grav_ok and mb > ma and ratio_err < 0.10 and err_a < 0.10 and err_b < 0.10 and invar_ok)
+            passed = bool(grav_ok and mb > ma and ratio_err < 0.05 and err_a < 0.03 and err_b < 0.03 and invar_ok)
             pair_details.append({
                 "pair_id": pid, "cf_type": cf_type, "passed": passed,
                 "m_A": ma, "m_B": mb, "gt_m_A": ga["mass"], "gt_m_B": gb["mass"],
@@ -644,17 +804,18 @@ def evaluate_counterfactual_pairs(
             ma, mb = float(ba.total_mass_belief().mean), float(bb.total_mass_belief().mean)
             ok_mu = (
                 mu_b > mu_a
-                and abs(mu_a - ga["friction"]) / ga["friction"] < 0.05
-                and abs(mu_b - gb["friction"]) / gb["friction"] < 0.05
+                and abs(mu_a - ga["friction"]) / ga["friction"] < 0.03
+                and abs(mu_b - gb["friction"]) / gb["friction"] < 0.03
             )
             ok_k = (
                 k_b > k_a
-                and abs(k_a - ga["stiffness"]) / ga["stiffness"] < 0.05
-                and abs(k_b - gb["stiffness"]) / gb["stiffness"] < 0.05
+                and abs(k_a - ga["stiffness"]) / ga["stiffness"] < 0.03
+                and abs(k_b - gb["stiffness"]) / gb["stiffness"] < 0.03
             )
             invar_ok = (
-                abs(ma - mb) / max(ga["mass"], 1e-6) < 0.08
-                and float(np.linalg.norm(pa.size - pb.size)) < 0.005
+                abs(ma - ga["mass"]) / ga["mass"] < 0.03
+                and abs(mb - gb["mass"]) / gb["mass"] < 0.03
+                and abs_geom_ok
             )
             passed = bool(ok_mu and ok_k and invar_ok)
             pair_details.append({
@@ -662,7 +823,7 @@ def evaluate_counterfactual_pairs(
                 "mu_A": mu_a, "mu_B": mu_b, "k_A": k_a, "k_B": k_b,
             })
 
-        else:  # cavity_wall (wall 8mm vs 14mm -> d_wall = +6mm, d_r_cav = -6mm, d_h_cav = -3mm, d_z_cav = +6mm)
+        else:  # cavity_wall (wall 8mm vs 14mm -> exact absolute outer+cavity geometry AND delta shifts)
             cav_a = [p for p in ba.physels if p.sign < 0]
             cav_b = [p for p in bb.physels if p.sign < 0]
             if len(cav_a) != 1 or len(cav_b) != 1:
@@ -670,16 +831,25 @@ def evaluate_counterfactual_pairs(
                 pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": False, "error": "missing_cavity"})
             else:
                 ca, cb = cav_a[0], cav_b[0]
+                gt_ca = next(p for p in gt_ba.physels if p.sign < 0)
+                gt_cb = next(p for p in gt_bb.physels if p.sign < 0)
                 hier_ok = (
                     ca.level == 1 and ca.parent_pid == "p0" and cb.level == 1 and cb.parent_pid == "p0"
                     and abs(ca.belief.mass_kg.mean) < 1e-9 and abs(cb.belief.mass_kg.mean) < 1e-9
+                )
+                abs_cav_ok = bool(
+                    abs_geom_ok
+                    and float(np.linalg.norm(ca.pos - ga["cav_pos"])) < 0.003
+                    and float(np.linalg.norm(cb.pos - gb["cav_pos"])) < 0.003
+                    and float(np.linalg.norm(_world_oriented_extents(ca) - _world_oriented_extents(gt_ca))) < 0.003
+                    and float(np.linalg.norm(_world_oriented_extents(cb) - _world_oriented_extents(gt_cb))) < 0.003
                 )
                 outer_invar = float(np.linalg.norm(pa.size - pb.size)) < 0.002 and float(np.linalg.norm(pa.pos - pb.pos)) < 0.002
                 dr = float(0.5 * (ca.size[0] + ca.size[1]) - 0.5 * (cb.size[0] + cb.size[1]))
                 dh = float(ca.size[2] - cb.size[2])
                 dz = float(cb.pos[2] - ca.pos[2])
                 shift_ok = (abs(dr - 0.006) < 0.002) and (abs(dh - 0.003) < 0.002) and (abs(dz - 0.006) < 0.002)
-                passed = bool(hier_ok and outer_invar and shift_ok)
+                passed = bool(hier_ok and abs_cav_ok and outer_invar and shift_ok)
                 pair_details.append({
                     "pair_id": pid, "cf_type": cf_type, "passed": passed,
                     "dr_mm": 1000.0 * dr, "dh_mm": 1000.0 * dh, "dz_mm": 1000.0 * dz,
@@ -849,12 +1019,12 @@ def plot_v03_figures_and_summary(out_dir: Path, report: dict) -> None:
         return (
             f"| {name} | {row['grammar_valid_pct']:.1f} | {row['csg_geometry_acc_pct']:.1f} | "
             f"{row['acc_material_5pct']:.1f} | {row['heldout_band_hit_pct']:.1f} | {row['seen_snap_rate_pct']:.1f} | "
-            f"{row['gt_controlled_rollout_pct']:.1f} | {row['s_joint_v02_pct']:.1f} | "
+            f"{row['gt_controlled_rollout_pct']:.1f} | {row['s_joint_v03_dyn_pct']:.1f} | "
             f"**{row['s_joint_v03_pct']:.1f}** [{ci[0]:.1f}, {ci[1]:.1f}] | {pe} | {me} |"
         )
 
     header = [
-        "| Condition | Grammar (%) | CSG Geom (%) | Mat <5% (%) | Band Hit (%) | Seen Snap (%) | GT-Ctrl Rollout (%) | S_joint_v02 (%) | S_joint_v03 (%) [95% CI] | Pos3D (mm) | Mass Err (%) |",
+        "| Condition | Grammar (%) | CSG+SDF (%) | Mat <5% (%) | Band Hit (%) | Seen Snap (%) | GT-Ctrl Rollout (%) | S_joint_dyn (%) | S_joint_full (%) [95% CI] | Pos3D (mm) | Mass Err (%) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     lines = ["# Physel-3D v0.3 Benchmark 9 Verified Summary", "", "## 1. Codec GT References & Diagnostic Oracles (Fresh Held-Out N=48)", ""] + header
@@ -903,7 +1073,52 @@ def plot_v03_figures_and_summary(out_dir: Path, report: dict) -> None:
                 f"**{v['overall_cf_pass_pct']:.1f}** [{ci[0]:.1f}, {ci[1]:.1f}] |"
             )
 
+    if report.get("paired_diff_ci95"):
+        lines += [
+            "",
+            "## 7. True Scene-Level Paired-Difference Bootstrap 95% CIs (B=1000, seed=2026)",
+            "",
+            "| Comparison | Metric | Diff (pp) | Paired 95% CI | Significant (p<0.05) |",
+            "|---|---|---:|---:|---|",
+        ]
+        for label, d in report["paired_diff_ci95"].items():
+            lines.append(
+                f"| {label} | {d['metric']} | {d['diff_pp']:+.1f} | [{d['ci95_lo']:+.1f}, {d['ci95_hi']:+.1f}] | {d['significant_95']} |"
+            )
+
     (out_dir / "summary_v03.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _build_cf_shortcut_baseline_preds(cf_records: list[dict]) -> list[dict]:
+    """Diagnostic constant/template shortcut baseline verifying strict CF evaluator blocks naive cheats."""
+    cav_tpl_a = next(r["targets"]["full_decimal"] for r in cf_records if r["cf_pair_id"] == "cf_cav_00" and r["cf_arm"] == "A")
+    cav_tpl_b = next(r["targets"]["full_decimal"] for r in cf_records if r["cf_pair_id"] == "cf_cav_00" and r["cf_arm"] == "B")
+    preds = []
+    for r in cf_records:
+        if r["cf_type"] == "gravity_weight":
+            # Ignores weight completely: predicts constant Earth=0.21 kg, Mars=0.55 kg on exact GT geometry
+            w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            m_const = 0.21 if r["cf_arm"] == "A" else 0.55
+            for b in w.bodies:
+                if b.regime != "fixed":
+                    for p in b.physels:
+                        if p.sign >= 0:
+                            p.belief.mass_kg = GaussianParam(m_const, 0.10 * m_const)
+            preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": encode_world_codec(w, "full_decimal", canonicalize=False)})
+        elif r["cf_type"] == "cavity_wall":
+            preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": cav_tpl_a if r["cf_arm"] == "A" else cav_tpl_b})
+        else:
+            # Constant midpoints of low/high test bands
+            w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            mu_c = 0.33 if r["cf_arm"] == "A" else 0.60
+            k_c = 1500.0 if r["cf_arm"] == "A" else 2600.0
+            for b in w.bodies:
+                if b.regime != "fixed":
+                    for p in b.physels:
+                        p.belief.friction = GaussianParam(mu_c, 0.05 * mu_c)
+                        p.belief.stiffness_npm = GaussianParam(k_c, 0.05 * k_c)
+            preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": encode_world_codec(w, "full_decimal", canonicalize=False)})
+    return preds
 
 
 def main():
@@ -914,6 +1129,7 @@ def main():
     parser.add_argument("--cf-jsonl", required=True)
     parser.add_argument("--preds-json", required=True, help="Comma-separated prediction shard JSON paths")
     parser.add_argument("--render-demos", action="store_true")
+    parser.add_argument("--allow-no-mujoco", action="store_true")
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
@@ -936,7 +1152,9 @@ def main():
     try:
         import mujoco  # noqa: F401
         verifier = MuJoCoVerifier()
-    except ImportError:
+    except ImportError as exc:
+        if not args.allow_no_mujoco:
+            raise ImportError("MuJoCo is required for official Bench 9 evaluation (pass --allow-no-mujoco explicitly to bypass).") from exc
         verifier = None
 
     gt_cache: dict = {}
@@ -1061,6 +1279,42 @@ def main():
                 fig.savefig(out_dir / "demo_v03_direct_worlds.png", dpi=220)
                 plt.close(fig)
 
+    # Add diagnostic constant/template CF shortcut baseline to verify strict CF gating
+    if cf_records:
+        cf_shortcut_preds = _build_cf_shortcut_baseline_preds(cf_records)
+        counterfactuals_24["CF_Constant_Shortcut_Baseline"] = evaluate_counterfactual_pairs(
+            cf_shortcut_preds, codec="full_decimal", cf_records=cf_records,
+        )
+
+    # True scene-level paired-difference bootstrap 95% CIs for headline comparisons
+    paired_diff_ci95 = {}
+    diff_specs = [
+        ("Canonical - NonCanonical (N400, FullDec SI)", "FullDecimal_Canonical_SI_N400_S100::test_si", "FullDecimal_NonCanonical_SI_N400_S100::test_si"),
+        ("FullDecimal - Opaque10 (Bench 9B-Hard)", "FullDecimal_DerivedHard_N1200_S150::test_derived_hard", "Opaque10_DerivedHard_N1200_S150::test_derived_hard"),
+        ("FullDecimal - MaterialDecimal (Bench 9B-Hard)", "FullDecimal_DerivedHard_N1200_S150::test_derived_hard", "MaterialDecimal_DerivedHard_N1200_S150::test_derived_hard"),
+        ("FullDecimal - CompactJSON (Bench 9B-Hard)", "FullDecimal_DerivedHard_N1200_S150::test_derived_hard", "CompactJSON_DerivedHard_N1200_S150::test_derived_hard"),
+        ("FullDecimal - Opaque10 (Bench 9A-SI)", "FullDecimal_SI_N1200_S150::test_si", "Opaque10_SI_N1200_S150::test_si"),
+    ]
+    for label, ka, kb in diff_specs:
+        if ka in all_details and kb in all_details:
+            for mkey, mname in (("s_joint_v03_dyn", "S_joint_dyn"), ("s_joint_v03", "S_joint_full")):
+                dci = paired_diff_bootstrap_ci(all_details[ka], all_details[kb], mkey)
+                dci["metric"] = mname
+                paired_diff_ci95[f"{label} [{mname}]"] = dci
+
+    # Preserve existing rendered demo file inventory if already rendered on disk
+    render_dir = out_dir / "renders_v03"
+    if not rendered_demos and render_dir.exists():
+        for gt_png in sorted(render_dir.glob("v03_gt_*.png")):
+            arch = gt_png.stem.replace("v03_gt_", "")
+            pr_png = render_dir / f"v03_pred_{arch}.png"
+            mj_png = render_dir / f"v03_mujoco_{arch}.png"
+            if pr_png.exists():
+                entry = {"archetype": arch, "gt_blender": str(gt_png), "pred_blender": str(pr_png)}
+                if mj_png.exists():
+                    entry["pred_mujoco"] = str(mj_png)
+                rendered_demos.append(entry)
+
     report = {
         "benchmark": "bench9_v03_hybrid_codecs",
         "model_path": model_path,
@@ -1075,6 +1329,7 @@ def main():
         "bench9b_hard_transfer": bench9b_hard_transfer,
         "bench9b_hard_supervised": bench9b_hard_supervised,
         "counterfactuals_24": counterfactuals_24,
+        "paired_diff_ci95": paired_diff_ci95,
         "rendered_demos": rendered_demos,
         "details": all_details,
     }
