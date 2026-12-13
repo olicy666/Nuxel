@@ -135,8 +135,8 @@ def _train_lora(
     train_records: list[dict],
     target_field: str,
     epochs: int = 4,
-    micro_batch: int = 4,
-    grad_accum: int = 4,
+    micro_batch: int = 2,
+    grad_accum: int = 8,
     lr: float = 3e-4,
     seed: int = 42,
     device: str = "cuda",
@@ -153,6 +153,8 @@ def _train_lora(
         task_type="CAUSAL_LM",
     )
     model = get_peft_model(base_model, lora_cfg)
+    model.enable_input_require_grads()
+    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.train()
 
     items = _build_training_tensors(tokenizer, train_records, target_field)
@@ -267,6 +269,8 @@ def main():
                 "predictions": preds,
             }
             base_model.config.use_cache = False
+            gc.collect()
+            torch.cuda.empty_cache()
         else:
             subset = train_all[:n_tr]
             peft_model, train_info = _train_lora(
@@ -278,6 +282,7 @@ def main():
                 seed=args.seed,
                 device=device,
             )
+            peft_model.gradient_checkpointing_disable()
             peft_model.config.use_cache = True
             t_inf = time.perf_counter()
             preds = _generate_predictions(peft_model, tokenizer, test_records, device=device, one_shot_example=None)
