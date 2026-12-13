@@ -279,3 +279,90 @@ def test_physir_lossless_roundtrip_patch_and_diagnostics():
         world.apply_patch([{"op": "bogus"}])
     with pytest.raises(ValueError):
         world.apply_patch([{"op": "remove_body", "body_id": "missing"}])
+
+
+def test_p0_deep_interior_sdf_coincident_contact_rigid_cavity_and_cbf_abstain():
+    """Regression suite for Audit Findings #03, #06, #08, #09."""
+    import trimesh
+    from physel3d import SafeActiveProber, bind_skin_to_body, make_hollow_vessel, step_world, superquadric_mesh_arrays
+    from physel3d.bridges.mujoco_bridge import _inertia, sync_back_to_world
+    from physel3d.bridges.llm_loop import PhysicsCompilerLoop, ScriptedTestBackend
+    import json
+
+    # 1. Deep-interior SDF monotonicity & strictly negative sign for r = 1e-10 .. 0.05 (Finding #09)
+    box = Physel("b", [0, 0, 0], [1, 0, 0, 0], [0.1, 0.1, 0.1], [0.2, 0.2])
+    for r in (0.0, 1e-10, 1e-6, 1e-4, 1e-2, 0.05):
+        d = float(box.sdf([r, 0.0, 0.0]))
+        assert np.isfinite(d) and d < -0.04, f"Deep-interior SDF flipped at r={r}: d={d}"
+
+    # 2. Coincident bodies produce zero RuntimeWarnings and finite normals (Finding #03)
+    b1 = PhyselBody("a", "rigid", [Physel("p", [0, 0, 0.1], [1, 0, 0, 0], [0.05, 0.05, 0.05], [0.2, 0.2])])
+    b2 = PhyselBody("b", "rigid", [Physel("p", [0, 0, 0.1], [1, 0, 0, 0], [0.05, 0.05, 0.05], [0.2, 0.2])])
+    contacts = PhyselWorld(bodies=[b1, b2]).detect_contacts()
+    assert len(contacts) == 1
+    assert np.all(np.isfinite(contacts[0].normal)) and np.isclose(np.linalg.norm(contacts[0].normal), 1.0)
+
+    # 3. Hollow cup body-level rigid dynamics: 0-mass cavity moves rigidly with outer shell (Finding #03)
+    table = PhyselBody("table", "fixed", [Physel("t", [0, 0, -0.05], [1, 0, 0, 0], [0.6, 0.6, 0.05], [0.1, 0.1])])
+    cup = make_hollow_vessel("cup", "rigid", (0.0, 0.0), 0.05, 0.06, 0.01,
+                             MaterialBelief(mass_kg=GaussianParam(0.30, 0.02), yield_force_n=GaussianParam(15.0, 1.0)))
+    rel_before = cup.physels[1].pos - cup.physels[0].pos
+    w_step, _ = step_world(PhyselWorld(bodies=[table, cup]), dt=0.01, n_substeps=5, actions={"cup": np.array([0, 0, 4.0, 0, 0, 0])})
+    c_after = w_step.get_body("cup")
+    rel_after = c_after.physels[1].pos - c_after.physels[0].pos
+    assert np.allclose(rel_after, rel_before, atol=1e-4)
+    assert np.linalg.norm(c_after.physels[1].pos) < 1.0
+
+    # 4. Ultra-fragile CBF strict abstention when 2-sigma yield lower bound <= 0 (Finding #06)
+    fragile = PhyselBody("f", "elastoplastic", [
+        Physel("p", [0, 0, 0.05], [1, 0, 0, 0], [0.04, 0.04, 0.05], [0.2, 1.0],
+               belief=MaterialBelief(yield_force_n=GaussianParam(1.0, 0.8)))
+    ])
+    sel = SafeActiveProber().select_safe_probe(PhyselWorld(bodies=[fragile]), "f")
+    assert sel["abstained"] is True and sel["probe_action"] is None and sel["safe_limit_n"] <= 0.0
+
+    # 5. Exact Barr superquadric cylinder inertia: I_z == 0.5 m r^2 (Finding #08)
+    cyl = PhyselBody("cyl", "rigid", [Physel("p", [0, 0, 0], [1, 0, 0, 0], [0.1, 0.1, 0.2], [0.001, 1.0])])
+    diag_i, _ = _inertia(cyl, mass=2.0)
+    assert abs(min(diag_i) - 0.5 * 2.0 * (0.1 ** 2)) < 1e-4
+
+    # 6. Blender pole-welded superquadric mesh is strictly watertight manifold (0 boundary edges) (Finding #08)
+    verts, faces = superquadric_mesh_arrays(cup.physels[0], u_res=24, v_res=16)
+    tm = trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+    assert tm.is_watertight and tm.is_winding_consistent
+
+    # 7. Bound visual skin only places surfels on visible CSG zero-level surface (Finding #08)
+    skin = bind_skin_to_body(cup, n_surfels_per_physel=48)
+    from physel3d import transform_skin_world
+    wpts, _ = transform_skin_world(cup, skin)
+    assert len(wpts) > 0 and float(np.max(np.abs(cup.sdf(wpts)))) < 0.005
+
+    # 8. sync_back_to_world preserves relative physel rotations & net COM (Finding #08)
+    q90 = quat_normalize([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)])
+    multi = PhyselBody("m", "rigid", [
+        Physel("p0", [0.0, 0.0, 0.1], [1, 0, 0, 0], [0.05, 0.03, 0.03], [0.2, 0.2]),
+        Physel("p1", [0.06, 0.0, 0.1], q90, [0.04, 0.02, 0.02], [0.2, 0.2]),
+    ])
+    w_m = PhyselWorld(bodies=[multi])
+    synced = sync_back_to_world(w_m, {"m": {"pos": multi.com_world().tolist(), "quat": [1.0, 0.0, 0.0, 0.0]}})
+    assert np.allclose(synced.get_physel("m", "p1").quat, q90, atol=1e-6)
+
+    # 9. LLM loop accumulates ever_crushed across rounds & keeps current_world intact on invalid patch (Finding #04)
+    responses = [
+        json.dumps({"reasoning": "too hard", "decision": "execute", "execute_action": {"grip_force_n": 15.0}}),
+        json.dumps({"reasoning": "bad patch", "decision": "patch_scene", "patch_ops": [
+            {"op": "set_pose", "body_id": "cup", "pid": "p0", "pos": [9.0, 9.0, 9.0]},
+            {"op": "bogus_op"},
+        ]}),
+        json.dumps({"reasoning": "gentle", "decision": "execute", "execute_action": {"grip_force_n": 3.0}}),
+    ]
+    w_loop = PhyselWorld(bodies=[table, cup])
+    orig_pos = w_loop.get_physel("cup", "p0").pos.copy()
+    res_loop = PhysicsCompilerLoop(ScriptedTestBackend(responses), max_rounds=4).run(
+        w_loop,
+        "test",
+        eval_execute_fn=lambda w, a: {"passed": a.get("grip_force_n", 99) <= 5.0, "crushed": a.get("grip_force_n", 0) > 10.0},
+    )
+    assert res_loop["success"] is True and res_loop["crushed"] is True and res_loop["ever_crushed"] is True
+    assert res_loop["llm_calls"] == 3 and res_loop["rounds_used"] == 3
+    assert np.allclose(res_loop["final_world"].get_physel("cup", "p0").pos, orig_pos)

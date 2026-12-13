@@ -1,11 +1,13 @@
 """Fixed-slot discrete tokenizer for Canonical Physel-3D Worlds.
 
 Key design properties:
-  - Fixed arity: 7 tokens/Field, 4 tokens/Body, 20 tokens/Physel, 8 tokens/Edge.
-  - Smallest-3 quaternion quantization: encodes largest_idx (2 bits) in the Physel meta
-    token and quantizes the 3 remaining components strictly in [-1/sqrt(2), +1/sqrt(2)],
-    eliminating numerical singularity near qw = 0.
-  - Dimensionless position & log-scale size/material buckets for scale-invariant coverage.
+  - Fixed arity: 7 tokens/Field, 4 tokens/Body, 21 tokens/Physel (explicit parent_idx), 8 tokens/Edge.
+  - Exact-zero symmetric quantization: symmetric ranges (gravity, pos_hat, quat_s3) use an odd
+    effective grid (0..n_bins-2 when n_bins is even) so exact 0.0 maps to the center bin with zero bias.
+  - Structural zero mass for CSG cavities (sign == -1): avoids artificial clipping on 0 kg cavities.
+  - Smallest-3 quaternion quantization: encodes largest_idx (2 bits) with deterministic 1-ULP tie-break
+    and enforces q_max >= max(|a|, |b|, |c|) on decode.
+  - JointEdge grammar currently encodes positive upper limits (0, lim_hi) and body-origin anchors.
   - Supports both integer token-ID streams (native Transformer pretraining) and compact
     BPE-clean grammar strings (frozen-vocab LLM LoRA / zero-Blender direct generation).
 """
@@ -87,6 +89,13 @@ class PhyselTokenizer:
     def vocab_size(self) -> int:
         return BIN_OFFSET + self.n_bins
 
+    def _max_bin(self, key: str) -> int:
+        lo, hi = RANGES[key]
+        # Symmetric ranges use an odd number of active levels so exact 0.0 hits the center bin
+        if abs(lo + hi) < 1e-12 and (self.n_bins % 2 == 0):
+            return self.n_bins - 2
+        return self.n_bins - 1
+
     def _quant(self, value: float, key: str, stats: dict) -> int:
         lo, hi = RANGES[key]
         v = float(value)
@@ -94,25 +103,39 @@ class PhyselTokenizer:
             if self.strict_bounds:
                 raise ValueError(f"value {v} out of range [{lo}, {hi}] for {key}")
             stats["clipped_count"] += 1
+            clipped_fields = stats.setdefault("clipped_fields", {})
+            clipped_fields[key] = clipped_fields.get(key, 0) + 1
             v = min(max(v, lo), hi)
+        max_b = self._max_bin(key)
         u = (v - lo) / max(hi - lo, 1e-12)
-        return int(round(u * (self.n_bins - 1)))
+        return int(round(u * max_b))
 
-    def _dequant(self, b: int, key: str) -> float:
+    def _dequant(self, b: int, key: str, strict: bool = False) -> float:
         lo, hi = RANGES[key]
-        idx = min(max(int(b), 0), self.n_bins - 1)
-        return lo + (idx / max(self.n_bins - 1, 1)) * (hi - lo)
+        max_b = self._max_bin(key)
+        bi = int(b)
+        if strict and (bi < 0 or bi > max_b):
+            raise ValueError(f"bin {bi} out of valid range [0, {max_b}] for {key}")
+        idx = min(max(bi, 0), max_b)
+        if abs(lo + hi) < 1e-12 and idx * 2 == max_b:
+            return 0.0
+        return lo + (idx / max(max_b, 1)) * (hi - lo)
 
     def _bin_tok(self, b: int) -> int:
         return BIN_OFFSET + min(max(int(b), 0), self.n_bins - 1)
 
-    def _tok_bin(self, tok: int) -> int:
-        return min(max(int(tok) - BIN_OFFSET, 0), self.n_bins - 1)
+    def _tok_bin(self, tok: int, strict: bool = False) -> int:
+        raw = int(tok) - BIN_OFFSET
+        if strict and (raw < 0 or raw >= self.n_bins):
+            raise ValueError(f"token {tok} is not a valid bin token in [{BIN_OFFSET}, {BIN_OFFSET + self.n_bins - 1}]")
+        return min(max(raw, 0), self.n_bins - 1)
 
     @staticmethod
     def _encode_quat_s3(q: np.ndarray) -> tuple[int, tuple[float, float, float]]:
-        qn = quat_normalize(q)
-        largest = int(np.argmax(np.abs(qn)))
+        qn = canonicalize_quat(q)
+        abs_q = np.abs(qn)
+        # Deterministic tie-break guards 1-ULP flips on 90-degree rotations (e.g. [0.7071, 0, 0.7071, 0])
+        largest = int(np.flatnonzero(abs_q >= abs_q.max() - 1e-12)[0])
         if qn[largest] < 0.0:
             qn = -qn
         rem = [float(qn[i]) for i in range(4) if i != largest]
@@ -121,13 +144,15 @@ class PhyselTokenizer:
     @staticmethod
     def _decode_quat_s3(largest: int, rem: tuple[float, float, float]) -> np.ndarray:
         a, b, c = rem
-        # Project onto radius sqrt(0.75) ball so q_max = sqrt(1 - r^2) >= 0.5 is ALWAYS dominant
+        # Enforce q_max = sqrt(1 - ||r||^2) >= max(|a|, |b|, |c|) <=> ||r||^2 + max(r_i^2) <= 1
         norm_sq = a * a + b * b + c * c
-        if norm_sq > 0.75:
-            scale = math.sqrt(0.75 / norm_sq)
+        max_rem_sq = max(a * a, b * b, c * c)
+        denom_sq = norm_sq + max_rem_sq
+        if denom_sq > 1.0:
+            scale = 1.0 / math.sqrt(denom_sq)
             a, b, c = a * scale, b * scale, c * scale
-            norm_sq = 0.75
-        q_max = math.sqrt(max(0.25, 1.0 - norm_sq))
+            norm_sq = a * a + b * b + c * c
+        q_max = math.sqrt(max(0.0, 1.0 - norm_sq))
         out = [0.0, 0.0, 0.0, 0.0]
         vals = [a, b, c]
         vi = 0
@@ -198,6 +223,13 @@ class PhyselTokenizer:
                 pos_hat = p.pos / l_ref
                 size_hat = np.maximum(p.size / l_ref, 1e-4)
                 mb = p.belief
+                # Structural zero mass code for CSG negative cavities (sign < 0) avoids clipping
+                if p.sign < 0:
+                    mass_bin = 0
+                    rel_m_bin = 0
+                else:
+                    mass_bin = self._quant(math.log10(max(mb.mass_kg.mean, 1e-4)), "log_mass", stats)
+                    rel_m_bin = self._quant(mb.mass_kg.relative_uncertainty(), "rel_std", stats)
                 tokens.extend([
                     TOK_PHYSEL,
                     self._bin_tok(meta),
@@ -213,11 +245,11 @@ class PhyselTokenizer:
                     self._bin_tok(self._quant(math.log10(size_hat[2]), "log_size_hat", stats)),
                     self._bin_tok(self._quant(p.eps[0], "eps", stats)),
                     self._bin_tok(self._quant(p.eps[1], "eps", stats)),
-                    self._bin_tok(self._quant(math.log10(max(mb.mass_kg.mean, 1e-4)), "log_mass", stats)),
+                    self._bin_tok(mass_bin),
                     self._bin_tok(self._quant(math.log10(max(mb.friction.mean, 1e-3)), "log_friction", stats)),
                     self._bin_tok(self._quant(math.log10(max(mb.stiffness_npm.mean, 1.0)), "log_stiffness", stats)),
                     self._bin_tok(self._quant(math.log10(max(mb.yield_force_n.mean, 0.1)), "log_yield", stats)),
-                    self._bin_tok(self._quant(mb.mass_kg.relative_uncertainty(), "rel_std", stats)),
+                    self._bin_tok(rel_m_bin),
                     self._bin_tok(self._quant(mb.friction.relative_uncertainty(), "rel_std", stats)),
                     self._bin_tok(self._quant(mb.stiffness_npm.relative_uncertainty(), "rel_std", stats)),
                 ])
@@ -265,8 +297,12 @@ class PhyselTokenizer:
         self.last_encode_stats = stats
         return tokens
 
-    def decode(self, token_ids: list[int]) -> PhyselWorld:
-        """Decode a discrete integer token stream back into a valid PhyselWorld."""
+    def decode(self, token_ids: list[int], strict: bool = True) -> PhyselWorld:
+        """Decode a discrete integer token stream back into a valid PhyselWorld.
+
+        When strict=True (default), enforces closed /B and EOS delimiters, valid bin bounds,
+        non-empty bodies with at least one positive physel, and valid container/edge references.
+        """
         toks = [int(t) for t in token_ids]
         i = 0
         n = len(toks)
@@ -275,12 +311,12 @@ class PhyselTokenizer:
         i += 1
         if toks[i] != TOK_FIELD or i + 7 > n:
             raise ValueError("missing or truncated FIELD block")
-        gx = self._dequant(self._tok_bin(toks[i + 1]), "gravity")
-        gy = self._dequant(self._tok_bin(toks[i + 2]), "gravity")
-        gz = self._dequant(self._tok_bin(toks[i + 3]), "gravity")
-        l_ref = 10.0 ** self._dequant(self._tok_bin(toks[i + 4]), "log_scale_ref")
-        m_ref = 10.0 ** self._dequant(self._tok_bin(toks[i + 5]), "log_mass_ref")
-        damping = max(0.0, 10.0 ** self._dequant(self._tok_bin(toks[i + 6]), "log_damping") - 1e-3)
+        gx = self._dequant(self._tok_bin(toks[i + 1], strict=strict), "gravity", strict=strict)
+        gy = self._dequant(self._tok_bin(toks[i + 2], strict=strict), "gravity", strict=strict)
+        gz = self._dequant(self._tok_bin(toks[i + 3], strict=strict), "gravity", strict=strict)
+        l_ref = 10.0 ** self._dequant(self._tok_bin(toks[i + 4], strict=strict), "log_scale_ref", strict=strict)
+        m_ref = 10.0 ** self._dequant(self._tok_bin(toks[i + 5], strict=strict), "log_mass_ref", strict=strict)
+        damping = max(0.0, 10.0 ** self._dequant(self._tok_bin(toks[i + 6], strict=strict), "log_damping", strict=strict) - 1e-3)
         field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damping)
         i += 7
 
@@ -291,39 +327,50 @@ class PhyselTokenizer:
             if toks[i] == TOK_BODY:
                 if i + 4 > n:
                     raise ValueError("truncated BODY header")
-                r_idx = min(max(self._tok_bin(toks[i + 1]), 0), len(REGIMES) - 1)
+                r_raw = self._tok_bin(toks[i + 1], strict=strict)
+                if strict and (r_raw < 0 or r_raw >= len(REGIMES)):
+                    raise ValueError(f"invalid regime bin {r_raw}")
+                r_idx = min(max(r_raw, 0), len(REGIMES) - 1)
                 regime = REGIMES[r_idx]
                 c_raw = toks[i + 2]
-                container_id = None if c_raw == TOK_NONE else f"b{self._tok_bin(c_raw)}"
-                fill_val = self._dequant(self._tok_bin(toks[i + 3]), "fill_ratio")
+                container_id = None if c_raw == TOK_NONE else f"b{self._tok_bin(c_raw, strict=strict)}"
+                fill_val = self._dequant(self._tok_bin(toks[i + 3], strict=strict), "fill_ratio", strict=strict)
                 i += 4
                 physels: list[Physel] = []
                 while i < n and toks[i] == TOK_PHYSEL:
                     if i + 21 > n:
                         raise ValueError("truncated PHYSEL 21-token slot")
-                    lv, sg, lq = self._unpack_meta(self._tok_bin(toks[i + 1]))
-                    parent_code = self._tok_bin(toks[i + 2])
-                    px = self._dequant(self._tok_bin(toks[i + 3]), "pos_hat") * l_ref
-                    py = self._dequant(self._tok_bin(toks[i + 4]), "pos_hat") * l_ref
-                    pz = self._dequant(self._tok_bin(toks[i + 5]), "pos_hat") * l_ref
-                    qa = self._dequant(self._tok_bin(toks[i + 6]), "quat_s3")
-                    qb = self._dequant(self._tok_bin(toks[i + 7]), "quat_s3")
-                    qc = self._dequant(self._tok_bin(toks[i + 8]), "quat_s3")
+                    meta_raw = self._tok_bin(toks[i + 1], strict=strict)
+                    if strict and (meta_raw < 0 or meta_raw > 31):
+                        raise ValueError(f"invalid physel meta code {meta_raw}")
+                    lv, sg, lq = self._unpack_meta(meta_raw)
+                    parent_code = self._tok_bin(toks[i + 2], strict=strict)
+                    px = self._dequant(self._tok_bin(toks[i + 3], strict=strict), "pos_hat", strict=strict) * l_ref
+                    py = self._dequant(self._tok_bin(toks[i + 4], strict=strict), "pos_hat", strict=strict) * l_ref
+                    pz = self._dequant(self._tok_bin(toks[i + 5], strict=strict), "pos_hat", strict=strict) * l_ref
+                    qa = self._dequant(self._tok_bin(toks[i + 6], strict=strict), "quat_s3", strict=strict)
+                    qb = self._dequant(self._tok_bin(toks[i + 7], strict=strict), "quat_s3", strict=strict)
+                    qc = self._dequant(self._tok_bin(toks[i + 8], strict=strict), "quat_s3", strict=strict)
                     quat = self._decode_quat_s3(lq, (qa, qb, qc))
-                    sx = (10.0 ** self._dequant(self._tok_bin(toks[i + 9]), "log_size_hat")) * l_ref
-                    sy = (10.0 ** self._dequant(self._tok_bin(toks[i + 10]), "log_size_hat")) * l_ref
-                    sz = (10.0 ** self._dequant(self._tok_bin(toks[i + 11]), "log_size_hat")) * l_ref
-                    e1 = self._dequant(self._tok_bin(toks[i + 12]), "eps")
-                    e2 = self._dequant(self._tok_bin(toks[i + 13]), "eps")
-                    m_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 14]), "log_mass")
-                    mu_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 15]), "log_friction")
-                    k_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 16]), "log_stiffness")
-                    y_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 17]), "log_yield")
-                    rel_m = self._dequant(self._tok_bin(toks[i + 18]), "rel_std")
-                    rel_mu = self._dequant(self._tok_bin(toks[i + 19]), "rel_std")
-                    rel_k = self._dequant(self._tok_bin(toks[i + 20]), "rel_std")
+                    sx = (10.0 ** self._dequant(self._tok_bin(toks[i + 9], strict=strict), "log_size_hat", strict=strict)) * l_ref
+                    sy = (10.0 ** self._dequant(self._tok_bin(toks[i + 10], strict=strict), "log_size_hat", strict=strict)) * l_ref
+                    sz = (10.0 ** self._dequant(self._tok_bin(toks[i + 11], strict=strict), "log_size_hat", strict=strict)) * l_ref
+                    e1 = self._dequant(self._tok_bin(toks[i + 12], strict=strict), "eps", strict=strict)
+                    e2 = self._dequant(self._tok_bin(toks[i + 13], strict=strict), "eps", strict=strict)
+                    mass_bin = self._tok_bin(toks[i + 14], strict=strict)
+                    mu_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 15], strict=strict), "log_friction", strict=strict)
+                    k_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 16], strict=strict), "log_stiffness", strict=strict)
+                    y_mean = 10.0 ** self._dequant(self._tok_bin(toks[i + 17], strict=strict), "log_yield", strict=strict)
+                    rel_m = self._dequant(self._tok_bin(toks[i + 18], strict=strict), "rel_std", strict=strict)
+                    rel_mu = self._dequant(self._tok_bin(toks[i + 19], strict=strict), "rel_std", strict=strict)
+                    rel_k = self._dequant(self._tok_bin(toks[i + 20], strict=strict), "rel_std", strict=strict)
+                    if sg < 0:
+                        mass_param = GaussianParam(0.0, 0.0)
+                    else:
+                        m_mean = 10.0 ** self._dequant(mass_bin, "log_mass", strict=strict)
+                        mass_param = GaussianParam(m_mean, rel_m * m_mean)
                     belief = MaterialBelief(
-                        mass_kg=GaussianParam(m_mean, rel_m * m_mean),
+                        mass_kg=mass_param,
                         friction=GaussianParam(mu_mean, rel_mu * mu_mean),
                         stiffness_npm=GaussianParam(k_mean, rel_k * k_mean),
                         damping_ratio=GaussianParam(0.6, 0.05),
@@ -351,6 +398,10 @@ class PhyselTokenizer:
                     i += 21
                 if i < n and toks[i] == TOK_END_BODY:
                     i += 1
+                elif strict:
+                    raise ValueError(f"body b{len(bodies)} missing closing TOK_END_BODY (/B)")
+                if strict and (len(physels) == 0 or not any(p.sign >= 0 for p in physels)):
+                    raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
                 fill_belief = GaussianParam(fill_val, 0.15) if (regime == "fluid" and container_id is not None) else None
                 bodies.append(
                     PhyselBody(
@@ -364,48 +415,75 @@ class PhyselTokenizer:
             elif toks[i] == TOK_EDGE_JOINT:
                 if i + 8 > n:
                     raise ValueError("truncated JOINT edge")
-                jtype = "prismatic" if self._tok_bin(toks[i + 1]) == 0 else "revolute"
-                ba_idx = self._tok_bin(toks[i + 2])
-                bb_idx = self._tok_bin(toks[i + 3])
-                ax_id = min(max(self._tok_bin(toks[i + 4]), 0), len(AXES) - 1)
-                lim_hi = self._dequant(self._tok_bin(toks[i + 5]), "joint_limit")
-                sfric = 10.0 ** self._dequant(self._tok_bin(toks[i + 6]), "log_joint_param")
-                damp = 10.0 ** self._dequant(self._tok_bin(toks[i + 7]), "log_joint_param")
+                j_code = self._tok_bin(toks[i + 1], strict=strict)
+                if strict and j_code not in (0, 1):
+                    raise ValueError(f"invalid joint type code {j_code}")
+                jtype = "prismatic" if j_code == 0 else "revolute"
+                ba_idx = self._tok_bin(toks[i + 2], strict=strict)
+                bb_idx = self._tok_bin(toks[i + 3], strict=strict)
+                ax_raw = self._tok_bin(toks[i + 4], strict=strict)
+                if strict and (ax_raw < 0 or ax_raw >= len(AXES)):
+                    raise ValueError(f"invalid joint axis code {ax_raw}")
+                ax_id = min(max(ax_raw, 0), len(AXES) - 1)
+                lim_hi = self._dequant(self._tok_bin(toks[i + 5], strict=strict), "joint_limit", strict=strict)
+                sfric = 10.0 ** self._dequant(self._tok_bin(toks[i + 6], strict=strict), "log_joint_param", strict=strict)
+                damp = 10.0 ** self._dequant(self._tok_bin(toks[i + 7], strict=strict), "log_joint_param", strict=strict)
                 interactions.append(
                     JointEdge(
-                        f"e{len(interactions)}",
-                        (f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
-                        jtype,
-                        AXES[ax_id].copy(),
-                        np.zeros(3),
-                        (0.0, lim_hi),
-                        GaussianParam(sfric, 0.1 * sfric),
-                        GaussianParam(damp, 0.1 * damp),
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        joint_type=jtype,
+                        axis=AXES[ax_id].copy(),
+                        anchor=np.zeros(3),
+                        limits=(0.0, lim_hi),
+                        damping_belief=GaussianParam(damp, 0.1 * damp),
+                        static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
                     )
                 )
                 i += 8
             elif toks[i] == TOK_EDGE_BOND:
                 if i + 8 > n:
                     raise ValueError("truncated BOND edge")
-                ba_idx = self._tok_bin(toks[i + 2])
-                bb_idx = self._tok_bin(toks[i + 3])
-                ystrain = self._dequant(self._tok_bin(toks[i + 5]), "fill_ratio")
-                stiff = 10.0 ** self._dequant(self._tok_bin(toks[i + 6]), "log_stiffness")
+                ba_idx = self._tok_bin(toks[i + 2], strict=strict)
+                bb_idx = self._tok_bin(toks[i + 3], strict=strict)
+                ystrain = self._dequant(self._tok_bin(toks[i + 5], strict=strict), "fill_ratio", strict=strict)
+                stiff = 10.0 ** self._dequant(self._tok_bin(toks[i + 6], strict=strict), "log_stiffness", strict=strict)
                 interactions.append(
-                    BondEdge(f"e{len(interactions)}", (f"b{ba_idx}.p0", f"b{bb_idx}.p0"), np.zeros(3), stiff, ystrain)
+                    BondEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
+                        rest_rel_pos=np.zeros(3),
+                        stiffness_npm=stiff,
+                        yield_strain=ystrain,
+                    )
                 )
                 i += 8
             else:
                 raise ValueError(f"unexpected token {toks[i]} at position {i}")
 
+        if strict:
+            if i >= n or toks[i] != TOK_EOS:
+                raise ValueError("token stream missing terminating TOK_EOS")
+            if i != n - 1:
+                raise ValueError(f"trailing tokens after TOK_EOS at position {i + 1}")
+            if len(bodies) == 0:
+                raise ValueError("world must contain at least one body")
+
         valid_ids = {b.id for b in bodies}
         for b in bodies:
             if b.container_id is not None and b.container_id not in valid_ids:
+                if strict:
+                    raise ValueError(f"body {b.id} references unknown container_id {b.container_id}")
                 b.container_id = None
-        valid_interactions = [
-            e for e in interactions
-            if e.pair[0].split(".", 1)[0] in valid_ids and e.pair[1].split(".", 1)[0] in valid_ids
-        ]
+        valid_interactions = []
+        for e in interactions:
+            ba = e.pair[0].split(".", 1)[0]
+            bb = e.pair[1].split(".", 1)[0]
+            if ba not in valid_ids or bb not in valid_ids or ba == bb:
+                if strict:
+                    raise ValueError(f"edge {e.eid} has invalid endpoint pair {e.pair}")
+                continue
+            valid_interactions.append(e)
         world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
         world.compute_diagnostics()
         return world
@@ -453,14 +531,21 @@ class PhyselTokenizer:
                 raise ValueError(f"cannot stringify token {t}")
         return "\n".join(parts)
 
-    def decode_from_str(self, text: str) -> PhyselWorld:
+    def decode_from_str(self, text: str, strict: bool = True) -> PhyselWorld:
         """Parse a compact grammar string (extracting <W>...</W> if surrounded by prose) back to PhyselWorld."""
         s = text.strip()
         start = s.find("<W>")
-        end = s.find("</W>")
+        end = s.find("</W>", start + 3) if start >= 0 else -1
         if start < 0 or end < 0 or end <= start:
             raise ValueError("missing <W> ... </W> Physel-3D world token block")
         block = s[start:end + 4]
+
+        def _parse_bin(raw: str) -> int:
+            v = int(raw)
+            if strict and (v < 0 or v >= self.n_bins):
+                raise ValueError(f"bin {v} out of range [0, {self.n_bins - 1}]")
+            return self._bin_tok(v)
+
         toks: list[int] = []
         for raw_line in block.splitlines():
             line = raw_line.strip()
@@ -469,14 +554,18 @@ class PhyselTokenizer:
             cols = line.split()
             head = cols[0]
             if head == "<W>":
+                if strict and len(cols) != 1:
+                    raise ValueError(f"<W> takes no arguments, got {cols}")
                 toks.append(TOK_BOS)
             elif head == "</W>":
+                if strict and len(cols) != 1:
+                    raise ValueError(f"</W> takes no arguments, got {cols}")
                 toks.append(TOK_EOS)
             elif head == "F":
                 if len(cols) != 7:
                     raise ValueError(f"F expects 6 bins, got {len(cols) - 1}")
                 toks.append(TOK_FIELD)
-                toks.extend(self._bin_tok(int(v)) for v in cols[1:])
+                toks.extend(_parse_bin(v) for v in cols[1:])
             elif head == "B":
                 if len(cols) != 4:
                     raise ValueError(f"B expects 3 fields, got {len(cols) - 1}")
@@ -484,25 +573,27 @@ class PhyselTokenizer:
                     raise ValueError(f"unknown regime {cols[1]!r}")
                 toks.append(TOK_BODY)
                 toks.append(self._bin_tok(REGIME_TO_ID[cols[1]]))
-                toks.append(TOK_NONE if cols[2] == "-" else self._bin_tok(int(cols[2])))
-                toks.append(self._bin_tok(int(cols[3])))
+                toks.append(TOK_NONE if cols[2] == "-" else _parse_bin(cols[2]))
+                toks.append(_parse_bin(cols[3]))
             elif head == "/B":
+                if strict and len(cols) != 1:
+                    raise ValueError(f"/B takes no arguments, got {cols}")
                 toks.append(TOK_END_BODY)
             elif head == "P":
                 if len(cols) != 21:
                     raise ValueError(f"P expects 20 bins, got {len(cols) - 1}")
                 toks.append(TOK_PHYSEL)
-                toks.extend(self._bin_tok(int(v)) for v in cols[1:])
+                toks.extend(_parse_bin(v) for v in cols[1:])
             elif head == "EJ":
                 if len(cols) != 8:
                     raise ValueError(f"EJ expects 7 bins, got {len(cols) - 1}")
                 toks.append(TOK_EDGE_JOINT)
-                toks.extend(self._bin_tok(int(v)) for v in cols[1:])
+                toks.extend(_parse_bin(v) for v in cols[1:])
             elif head == "EB":
                 if len(cols) != 8:
                     raise ValueError(f"EB expects 7 bins, got {len(cols) - 1}")
                 toks.append(TOK_EDGE_BOND)
-                toks.extend(self._bin_tok(int(v)) for v in cols[1:])
+                toks.extend(_parse_bin(v) for v in cols[1:])
             else:
                 raise ValueError(f"unknown grammar token {head!r}")
-        return self.decode(toks)
+        return self.decode(toks, strict=strict)

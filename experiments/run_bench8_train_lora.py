@@ -135,6 +135,7 @@ def _train_lora(
     train_records: list[dict],
     target_field: str,
     epochs: int = 4,
+    max_steps: int | None = None,
     micro_batch: int = 2,
     grad_accum: int = 8,
     lr: float = 3e-4,
@@ -161,8 +162,15 @@ def _train_lora(
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.01)
 
-    total_micro = math.ceil(len(items) / micro_batch) * epochs
-    total_steps = max(1, math.ceil(total_micro / grad_accum))
+    eff_batch = micro_batch * grad_accum
+    steps_per_ep = max(1, math.ceil(len(items) / eff_batch))
+    if max_steps is not None and int(max_steps) > 0:
+        total_steps = int(max_steps)
+        n_epochs = max(1, math.ceil(total_steps / steps_per_ep) + 1)
+    else:
+        n_epochs = int(epochs)
+        total_micro = math.ceil(len(items) / micro_batch) * n_epochs
+        total_steps = max(1, math.ceil(total_micro / grad_accum))
 
     def _lr_lambda(step: int) -> float:
         warmup = max(2, int(0.08 * total_steps))
@@ -180,7 +188,10 @@ def _train_lora(
     micro_idx = 0
     opt.zero_grad()
 
-    for ep in range(epochs):
+    stop = False
+    for ep in range(n_epochs):
+        if stop:
+            break
         order = list(range(len(items)))
         rng.shuffle(order)
         for s in range(0, len(order), micro_batch):
@@ -193,7 +204,8 @@ def _train_lora(
             loss.backward()
             accum_loss += float(loss.detach().cpu())
             micro_idx += 1
-            if micro_idx % grad_accum == 0 or (ep == epochs - 1 and s + micro_batch >= len(order)):
+            hit_end = (max_steps is None and ep == n_epochs - 1 and s + micro_batch >= len(order))
+            if micro_idx % grad_accum == 0 or hit_end:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 opt.step()
                 sched.step()
@@ -201,13 +213,17 @@ def _train_lora(
                 step_count += 1
                 losses.append(accum_loss)
                 accum_loss = 0.0
+                if max_steps is not None and step_count >= int(max_steps):
+                    stop = True
+                    break
 
     elapsed = time.perf_counter() - t0
     train_info = {
         "n_samples": len(train_records),
         "target_field": target_field,
-        "epochs": epochs,
+        "epochs": float(step_count * eff_batch / max(len(train_records), 1)),
         "optimizer_steps": step_count,
+        "fixed_steps_cap": max_steps,
         "initial_loss": float(losses[0]) if losses else None,
         "final_loss": float(losses[-1]) if losses else None,
         "train_time_s": float(elapsed),
@@ -247,12 +263,16 @@ def main():
     )
     base_model.config.use_cache = False
 
+    # Tuple: (name, n_train, target_field, max_steps_or_None, use_one_shot)
     conditions = [
-        ("ZeroShot_N0", 0, "canonical_tokens"),
-        ("LoRA_NonCanonical_N400", 400, "noncanonical_tokens"),
-        ("LoRA_Canonical_N100", 100, "canonical_tokens"),
-        ("LoRA_Canonical_N400", 400, "canonical_tokens"),
-        ("LoRA_Canonical_N1200", min(1200, len(train_all)), "canonical_tokens"),
+        ("ZeroShot_N0", 0, "canonical_tokens", 0, False),
+        ("OneShot_N0", 0, "canonical_tokens", 0, True),
+        ("LoRA_NonCanonical_N400_S100", 400, "noncanonical_tokens", 100, False),
+        ("LoRA_Canonical_N400_S100", 400, "canonical_tokens", 100, False),
+        ("LoRA_Canonical_N100_S150", 100, "canonical_tokens", 150, False),
+        ("LoRA_Canonical_N400_S150", 400, "canonical_tokens", 150, False),
+        ("LoRA_Canonical_N1200_S150", min(1200, len(train_all)), "canonical_tokens", 150, False),
+        ("LoRA_Canonical_N1200_S300", min(1200, len(train_all)), "canonical_tokens", 300, False),
     ]
     if args.only_conditions.strip():
         keep = {c.strip() for c in args.only_conditions.split(",") if c.strip()}
@@ -260,17 +280,21 @@ def main():
 
     results = {"model_path": args.model_path, "n_test": len(test_records), "conditions": {}}
 
-    for cname, n_tr, field_key in conditions:
-        print(f"\n=== Running Bench 8 condition: {cname} (N={n_tr}, field={field_key}) ===", flush=True)
+    for cname, n_tr, field_key, step_cap, use_one_shot in conditions:
+        print(f"\n=== Running Bench 8 condition: {cname} (N={n_tr}, steps={step_cap}, field={field_key}, 1shot={use_one_shot}) ===", flush=True)
         if n_tr == 0:
             base_model.config.use_cache = True
             t_inf = time.perf_counter()
             preds = _generate_predictions(
                 base_model, tokenizer, test_records, device=device,
-                one_shot_example=train_all[0], max_new_tokens=args.max_new_tokens,
+                one_shot_example=(train_all[0] if use_one_shot else None),
+                max_new_tokens=args.max_new_tokens,
             )
             results["conditions"][cname] = {
-                "train_info": {"n_samples": 0, "target_field": field_key, "epochs": 0, "optimizer_steps": 0},
+                "train_info": {
+                    "n_samples": 0, "target_field": field_key, "epochs": 0,
+                    "optimizer_steps": 0, "one_shot": bool(use_one_shot),
+                },
                 "infer_time_s": float(time.perf_counter() - t_inf),
                 "predictions": preds,
             }
@@ -285,6 +309,7 @@ def main():
                 subset,
                 target_field=field_key,
                 epochs=args.epochs,
+                max_steps=step_cap,
                 seed=args.seed,
                 device=device,
             )

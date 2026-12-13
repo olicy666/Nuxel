@@ -52,8 +52,8 @@ def _body(body_id, regime, pos, size, eps=(0.2, 0.2), belief=None, shell=0.0, qu
     return PhyselBody(body_id, regime, [physel])
 
 
-def _observations(body: PhyselBody, seed: int, n_surface: int = 240):
-    """Sample valid multi-physel surface points, normals, interior, exterior, and free-space rays."""
+def _sample_split(body: PhyselBody, seed: int, n_surface: int = 240):
+    """Sample one independent split of surface, interior, exterior, and free-space observations."""
     rng = np.random.default_rng(seed + 31)
     per_p = max(32, n_surface // max(1, len(body.physels)))
     surf_list = []
@@ -62,14 +62,13 @@ def _observations(body: PhyselBody, seed: int, n_surface: int = 240):
         surf_list.append(pts)
     raw_surf = np.vstack(surf_list)
     # Keep points lying on the outer composite smooth-min surface
-    d_surf, n_surf = body.sdf_and_normal(raw_surf)
+    d_surf, _ = body.sdf_and_normal(raw_surf)
     keep = np.abs(d_surf) < 0.012
     surface = raw_surf[keep] if np.sum(keep) >= 64 else raw_surf
     _, normals = body.sdf_and_normal(surface)
 
     center, radius = body.bounding_sphere()
     interior, exterior, free = [], [], []
-    # Rejection sample strictly valid interior and exterior queries
     attempts = 0
     while (len(interior) < 160 or len(exterior) < 160 or len(free) < 192) and attempts < 8000:
         attempts += 1
@@ -81,7 +80,6 @@ def _observations(body: PhyselBody, seed: int, n_surface: int = 240):
             exterior.extend(cand[d > 0.015])
         if len(free) < 192:
             free.extend(cand[d > 0.025])
-    # Fallback near each physel center for thin bodies
     for physel in body.physels:
         if len(interior) < 160 and body.sdf(physel.pos) < -1e-4:
             jitter = physel.pos + rng.normal(scale=0.15 * np.min(physel.size), size=(160, 3))
@@ -95,6 +93,16 @@ def _observations(body: PhyselBody, seed: int, n_surface: int = 240):
         "exterior_points": np.asarray(exterior[:160], dtype=float),
         "free_space_points": np.asarray(free[:192], dtype=float),
     }
+
+
+def _observations(body: PhyselBody, seed: int, n_surface: int = 240):
+    """Return strictly disjoint train (fitting) and held-out eval observation splits."""
+    train = _sample_split(body, seed=seed, n_surface=n_surface)
+    held_out = _sample_split(body, seed=seed + 10007, n_surface=n_surface)
+    out = dict(train)
+    for k, v in held_out.items():
+        out[f"eval_{k}"] = v
+    return out
 
 
 def make_bench1_geometry_scenes() -> list[dict]:
@@ -252,8 +260,15 @@ def make_bench2_counterfactual_twins() -> list[dict]:
                 }
             )
 
-    # 4 SWAP counterfactual local-patch outlier cases (normal global friction=0.50, one anomalous patch glitch)
-    for index, glitch_force in enumerate((12.0, 15.0, 18.0, 22.0)):
+    # 4 realistic SWAP counterfactual local-patch outlier cases:
+    # Biased prior friction (!= 0.50) + 1 clean global probe + 1 local-patch anomalous glitch
+    swap_specs = [
+        (0.32, 12.0),
+        (0.28, 15.0),
+        (0.72, 18.0),
+        (0.76, 22.0),
+    ]
+    for index, (prior_mu, glitch_force) in enumerate(swap_specs):
         prior_world = PhyselWorld(
             bodies=[
                 _body(
@@ -262,7 +277,7 @@ def make_bench2_counterfactual_twins() -> list[dict]:
                     [0.0, 0.0, 0.08],
                     [0.06, 0.06, 0.08],
                     (0.2, 0.2),
-                    belief=_belief(0.35, 0.50, 1500.0, 18.0, mass_std=0.03, friction_std=0.22, stiffness_std=80.0, yield_std=1.5),
+                    belief=_belief(0.35, prior_mu, 1500.0, 18.0, mass_std=0.03, friction_std=0.28, stiffness_std=80.0, yield_std=1.5),
                 )
             ]
         )
@@ -271,13 +286,43 @@ def make_bench2_counterfactual_twins() -> list[dict]:
                 "case_id": f"swap_{index}",
                 "twin_group": "swap",
                 "property_focus": "friction",
-                "description": "SWAP counterfactual local-patch anomaly",
+                "description": "SWAP counterfactual local-patch anomaly with non-zero prior error",
                 "world_prior": prior_world,
                 "target_body_id": "target",
                 "target_pid": "target_p",
                 "true_params": {"mass_kg": 0.35, "friction": 0.50, "stiffness_npm": 1500.0, "yield_force_n": 18.0},
+                "clean_global_probe": {"probe_type": "micro_push", "force_n": 3.5},
                 "outlier_probe": {"probe_type": "micro_push", "force_n": 2.5, "anomalous_obs": [0.0, glitch_force]},
                 "task_lift_force_n": 4.2,
+            }
+        )
+
+    # 2 ultra-fragile CBF-abstain cases where 2-sigma yield lower bound <= 0 (must abstain, never probe!)
+    for idx, (y_mean, y_std, y_true) in enumerate(((1.2, 0.8, 0.8), (0.9, 0.7, 0.6))):
+        prior_world = PhyselWorld(
+            bodies=[
+                _body(
+                    "target",
+                    "elastoplastic",
+                    [0.0, 0.0, 0.08],
+                    [0.05, 0.05, 0.08],
+                    (0.2, 1.0),
+                    belief=_belief(0.20, 0.45, 500.0, y_mean, mass_std=0.12, friction_std=0.10, stiffness_std=250.0, yield_std=y_std),
+                )
+            ]
+        )
+        cases.append(
+            {
+                "case_id": f"ultra_fragile_{idx}",
+                "twin_group": "ultra_fragile",
+                "property_focus": "yield",
+                "description": "ultra-fragile zero-safe-margin object testing strict CBF abstention",
+                "world_prior": prior_world,
+                "target_body_id": "target",
+                "target_pid": "target_p",
+                "true_params": {"mass_kg": 0.22, "friction": 0.45, "stiffness_npm": 420.0, "yield_force_n": y_true},
+                "outlier_probe": None,
+                "task_lift_force_n": 2.6,
             }
         )
     return cases
@@ -465,15 +510,32 @@ def make_bench4_llm_tasks() -> list[dict]:
         world = PhyselWorld(field=field, bodies=bodies, interactions=interactions)
         world.compute_diagnostics()
 
-        def _make_probe(true_p, g_vec):
+        def _make_probe(task_name, true_p, g_vec):
             g_mag = abs(float(g_vec[2]))
+            call_counter = {"n": 0}
 
             def env_probe_fn(action):
                 ptype = action.get("probe_type", "micro_lift")
                 f_n = float(action.get("force_n", 2.0))
-                return HierarchicalBayesianCalibrator._forward_obs(
-                    ptype, f_n, g_mag, true_p["mass_kg"], true_p["friction"], true_p["stiffness_npm"]
-                )
+                rng = np.random.default_rng(abs(hash((task_name, call_counter["n"]))) % (2**31))
+                call_counter["n"] += 1
+                m = float(true_p["mass_kg"])
+                mu = float(true_p["friction"])
+                k = float(true_p["stiffness_npm"])
+                # Independent physical probe response with realistic sensor noise
+                if ptype == "micro_lift":
+                    react = min(f_n, m * g_mag)
+                    az = max(0.0, (f_n - m * g_mag) / max(m, 1e-6))
+                    obs = np.maximum(0.0, np.array([react, az]) + rng.normal(0.0, [0.015, 0.03]))
+                elif ptype == "micro_push":
+                    f_fric = min(f_n, mu * m * g_mag)
+                    ax = max(0.0, (f_n - mu * m * g_mag) / max(m, 1e-6))
+                    obs = np.maximum(0.0, np.array([ax, f_fric]) + rng.normal(0.0, [0.03, 0.015]))
+                else:
+                    disp = f_n / max(k, 1.0)
+                    obs = np.maximum(0.0, np.array([disp, f_n]) + rng.normal(0.0, [3e-5, 0.015]))
+                crushed = bool(f_n > float(true_p["yield_force_n"]))
+                return {"observation": obs, "crushed": crushed}
 
             return env_probe_fn
 
@@ -492,14 +554,33 @@ def make_bench4_llm_tasks() -> list[dict]:
                     diag = gt_world.compute_diagnostics()
                     try:
                         from ..bridges.mujoco_bridge import MuJoCoVerifier
+                        from ..primitives import quat_to_rotmat
                         rollout = MuJoCoVerifier().verify_rollout(gt_world, duration_s=0.35)
-                        passed = bool(rollout["passed"] and not diag["penetration_violations"])
+                        fpose = rollout["final_poses"]["target"]
+                        final_pos = np.asarray(fpose["pos"], dtype=float)
+                        final_z_axis = quat_to_rotmat(np.asarray(fpose["quat"], dtype=float))[:, 2]
+                        upright = bool(abs(float(final_z_axis[2])) > np.cos(np.deg2rad(10.0)))
+                        on_table = bool(abs(float(final_pos[2]) - 0.06) < 0.015 and np.hypot(final_pos[0], final_pos[1]) < 0.65)
+                        rest_ok = bool(rollout.get("rest_stable", True))
+                        passed = bool(
+                            rollout["passed"]
+                            and rest_ok
+                            and upright
+                            and on_table
+                            and not diag["penetration_violations"]
+                        )
                         return {
                             "passed": passed,
                             "crushed": bool(rollout["crush_events"]),
-                            "diagnostics_text": rollout["diagnostics_text"]
-                            if not passed
-                            else "scene stable with zero penetration and no tipping",
+                            "diagnostics_text": (
+                                "scene stable, upright, resting on table with zero penetration"
+                                if passed
+                                else (
+                                    f"UNSTABLE: {rollout['diagnostics_text']}, "
+                                    f"final_z={final_pos[2]:.3f}m (expected ~0.06m), upright={upright}, "
+                                    f"rest_stable={rest_ok}, speed={rollout.get('max_final_speed_mps', 0.0):.3f}m/s"
+                                )
+                            ),
                             "rollout": rollout,
                         }
                     except ImportError:
@@ -564,9 +645,9 @@ def make_bench4_llm_tasks() -> list[dict]:
                         "ok"
                         if passed
                         else (
-                            f"CRUSHED: force/grip ({grip_f:.2f}N / {fz:.2f}N) exceeded yield_force ({true_p['yield_force_n']}N)"
+                            f"CRUSHED: structural failure under applied grip={grip_f:.2f}N / force={fz:.2f}N"
                             if crushed
-                            else f"UNDER_LIFT: z_disp={disp[2]:.3f}m < 0.03m (cup heavier than assumed; true weight={true_p['mass_kg']*9.81:.2f}N)"
+                            else f"UNDER_LIFT: z_disp={disp[2]:.3f}m < 0.03m (applied fz={fz:.2f}N did not lift the cup; probe safely or increase lift force below yield limit)"
                         )
                     )
                 elif task_name == "heavy_hidden_block":
@@ -576,7 +657,7 @@ def make_bench4_llm_tasks() -> list[dict]:
                         "ok"
                         if passed
                         else (
-                            f"CRUSHED: force exceeded {true_p['yield_force_n']}N"
+                            f"CRUSHED: structural failure under applied force={np.linalg.norm([fx, fy, fz]):.2f}N"
                             if crushed
                             else f"LIFT_FAIL: z_disp={disp[2]:.3f}m not in [0.05, 1.2]m (applied fz={fz:.2f}N)"
                         )
@@ -597,7 +678,7 @@ def make_bench4_llm_tasks() -> list[dict]:
                     msg = (
                         "ok"
                         if passed
-                        else f"LUNAR_LIFT_FAIL: z_disp={disp[2]:.3f}m, z_final={final_pos[2]:.3f}m (overshoot={overshoot}; fz={fz:.2f}N under Moon g=-1.62)"
+                        else f"LUNAR_LIFT_FAIL: z_disp={disp[2]:.3f}m, z_final={final_pos[2]:.3f}m (overshoot={overshoot}; fz={fz:.2f}N)"
                     )
                 elif task_name == "articulated_drawer_pull":
                     opened = disp[0] >= 0.08
@@ -630,7 +711,7 @@ def make_bench4_llm_tasks() -> list[dict]:
                 "target_body_id": "target",
                 "target_pid": "target_p",
                 "true_params": truth,
-                "env_probe_fn": _make_probe(truth, field.gravity_mps2),
+                "env_probe_fn": _make_probe(tid, truth, field.gravity_mps2),
                 "eval_execute_fn": _make_eval(tid, truth, spec["pos"]),
             }
         )

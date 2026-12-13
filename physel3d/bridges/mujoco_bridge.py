@@ -7,9 +7,10 @@ import os
 import xml.etree.ElementTree as ET
 
 import numpy as np
+from scipy.special import beta as _beta
 
 from ..interactions import JointEdge
-from ..primitives import quat_to_rotmat
+from ..primitives import local_to_world, quat_normalize, quat_to_rotmat, rotmat_to_quat
 from ..world import PhyselWorld
 
 
@@ -64,52 +65,119 @@ def _body_joint(world, body):
     return None
 
 
+def _body_frame_quat(body) -> np.ndarray:
+    """Canonical body reference frame quaternion (first solid physel, fallback to first physel)."""
+    solids = [p for p in body.physels if p.sign >= 0]
+    ref = solids[0] if solids else body.physels[0]
+    return quat_normalize(np.asarray(ref.quat, dtype=float))
+
+
+def _carved_cavity_stats(solids, cav, grid_n: int = 10) -> tuple[float, np.ndarray, np.ndarray]:
+    """Return (volume, centroid, inertia_about_centroid) of cav strictly intersected with solids."""
+    ax, ay, az = np.asarray(cav.size, dtype=float)
+    lin = np.linspace(-1.0 + 1.0 / grid_n, 1.0 - 1.0 / grid_n, grid_n)
+    gx, gy, gz = np.meshgrid(lin * ax, lin * ay, lin * az, indexing="ij")
+    pts_loc = np.column_stack((gx.ravel(), gy.ravel(), gz.ravel()))
+    pts_world = local_to_world(pts_loc, cav.pos, cav.quat)
+    in_cav = cav.sdf(pts_world) <= 0.0
+    if not np.any(in_cav):
+        return 0.0, np.asarray(cav.pos, dtype=float), np.zeros((3, 3), dtype=float)
+    solid_d = np.min(np.stack([s.sdf(pts_world[in_cav]) for s in solids], axis=0), axis=0)
+    pts_in = pts_world[in_cav][solid_d <= 0.0]
+    if len(pts_in) == 0:
+        return 0.0, np.asarray(cav.pos, dtype=float), np.zeros((3, 3), dtype=float)
+    cell_vol = (2.0 * ax / grid_n) * (2.0 * ay / grid_n) * (2.0 * az / grid_n)
+    vol = float(len(pts_in) * cell_vol)
+    centroid = np.mean(pts_in, axis=0)
+    rel = pts_in - centroid
+    r2 = np.sum(rel * rel, axis=1)
+    # Unit-density inertia tensor about centroid
+    I_unit = cell_vol * (float(np.sum(r2)) * np.eye(3) - rel.T @ rel)
+    return vol, centroid, I_unit
+
+
 def _net_com_world(body):
-    """Signed-volume net center of mass accounting for eccentric CSG cavities."""
+    """Signed-volume net center of mass accounting for CSG cavities clipped to the solid hull."""
     solids = [p for p in body.physels if p.sign >= 0]
     cavs = [p for p in body.physels if p.sign < 0]
+    if not solids:
+        return np.asarray(body.com_world(), dtype=float)
     if not cavs:
         return np.asarray(body.com_world(), dtype=float)
     pos_v = sum(p.volume_estimate() for p in solids)
-    neg_v = sum(p.volume_estimate() for p in cavs)
+    weighted = sum(p.volume_estimate() * np.asarray(p.pos, dtype=float) for p in solids)
+    neg_v = 0.0
+    for cav in cavs:
+        cv, cc, _ = _carved_cavity_stats(solids, cav)
+        neg_v += cv
+        weighted = weighted - cv * cc
     net_v = pos_v - neg_v
-    if net_v <= 0.1 * max(pos_v, 1e-12):
+    if net_v <= 0.05 * max(pos_v, 1e-12):
         return np.asarray(body.com_world(), dtype=float)
-    weighted = sum((1.0 if p.sign >= 0 else -1.0) * p.volume_estimate() * np.asarray(p.pos, dtype=float) for p in body.physels)
     return weighted / net_v
 
 
-def _inertia(body, mass):
-    """Oriented composite inertia with signed-volume net COM, eps-aware factor, and parallel-axis theorem."""
+def _superquadric_second_moment_factors(e1: float, e2: float) -> tuple[float, float]:
+    """Exact Barr/Dirichlet dimensionless second-moment factors (k_xy, k_z) for superquadrics.
+
+    Limits:
+      - Box (e1->0, e2->0): k_xy = 1/3, k_z = 1/3
+      - Cylinder (e1->0, e2=1): k_xy = 1/4 (=> I_z = 0.5 m r^2), k_z = 1/3
+      - Ellipsoid (e1=1, e2=1): k_xy = 1/5, k_z = 1/5
+    """
+    a1 = max(float(e1), 1e-4)
+    a2 = max(float(e2), 1e-4)
+    k_xy = (
+        0.6
+        * float(_beta(1.5 * a2, 0.5 * a2) / _beta(0.5 * a2, 0.5 * a2))
+        * float(_beta(2.0 * a1, 0.5 * a1) / _beta(a1, 0.5 * a1))
+    )
+    k_z = 0.6 * float(_beta(a1, 1.5 * a1) / _beta(a1, 0.5 * a1))
+    return k_xy, k_z
+
+
+def _inertia(body, mass) -> tuple[list[float], np.ndarray]:
+    """Exact principal inertia (diaginertia, inertial_quat) in body frame with CSG cavity subtraction."""
     solids = [p for p in body.physels if p.sign >= 0]
     if not solids:
-        return [max(1e-6, mass * 1e-3)] * 3
+        return [max(1e-6, mass * 1e-3)] * 3, np.array([1.0, 0.0, 0.0, 0.0])
     com = _net_com_world(body)
     pos_vol = sum(p.volume_estimate() for p in solids)
-    neg_vol = sum(p.volume_estimate() for p in body.physels if p.sign < 0)
-    net_vol = max(pos_vol - neg_vol, 0.1 * pos_vol, 1e-12)
+    cavs = [p for p in body.physels if p.sign < 0]
+    cav_stats = [_carved_cavity_stats(solids, c) for c in cavs]
+    neg_vol = sum(item[0] for item in cav_stats)
+    net_vol = max(pos_vol - neg_vol, 0.05 * pos_vol, 1e-12)
     density = max(float(mass), 1e-9) / net_vol
     I_total = np.zeros((3, 3), dtype=float)
-    for p in body.physels:
-        m_i = density * p.volume_estimate() * (1.0 if p.sign >= 0 else -1.0)
+    for p in solids:
+        m_i = density * p.volume_estimate()
         ax, ay, az = np.asarray(p.size, dtype=float)
-        # Smooth analytical superquadric inertia factor: 1/3 at box (eps=0), 1/5 at ellipsoid (eps=1)
-        f_xy = float(np.clip(1.0 / 3.0 - (2.0 / 15.0) * p.eps[1], 0.15, 0.35))
-        f_z = float(np.clip(1.0 / 3.0 - (2.0 / 15.0) * p.eps[0], 0.15, 0.35))
+        k_xy, k_z = _superquadric_second_moment_factors(p.eps[0], p.eps[1])
         I_loc = np.diag([
-            m_i * (f_xy * ay * ay + f_z * az * az),
-            m_i * (f_xy * ax * ax + f_z * az * az),
-            m_i * (f_xy * (ax * ax + ay * ay)),
+            m_i * (k_xy * ay * ay + k_z * az * az),
+            m_i * (k_xy * ax * ax + k_z * az * az),
+            m_i * (k_xy * (ax * ax + ay * ay)),
         ])
         R = quat_to_rotmat(p.quat)
         r = np.asarray(p.pos, dtype=float) - com
         I_world = R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
         I_total += I_world
-    frame_rot = quat_to_rotmat(solids[0].quat)
+    for cv, cc, I_unit in cav_stats:
+        if cv <= 0.0:
+            continue
+        m_c = density * cv
+        r = cc - com
+        I_total -= density * I_unit + m_c * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+
+    frame_rot = quat_to_rotmat(_body_frame_quat(body))
     I_body = frame_rot.T @ I_total @ frame_rot
-    diag = np.diag(I_body)
+    I_body = 0.5 * (I_body + I_body.T)
+    eigvals, eigvecs = np.linalg.eigh(I_body)
+    if np.linalg.det(eigvecs) < 0.0:
+        eigvecs[:, 2] *= -1.0
+    inertial_quat = quat_normalize(rotmat_to_quat(eigvecs))
     floor = max(1e-6, float(mass) * 1e-5)
-    ix, iy, iz = [float(max(v, floor)) for v in diag]
+    ix, iy, iz = [float(max(v, floor)) for v in eigvals]
     # Enforce exact rigid-body triangle inequality (I_a + I_b >= I_c) required by MuJoCo
     total_i = ix + iy + iz
     max_i = max(ix, iy, iz)
@@ -124,7 +192,7 @@ def _inertia(body, mass):
         else:
             ix += bump
             iy += bump
-    return [ix, iy, iz]
+    return [ix, iy, iz], inertial_quat
 
 
 def compile_to_mujoco_xml(
@@ -134,7 +202,7 @@ def compile_to_mujoco_xml(
 ) -> str:
     """Compile a PhysIR world into a self-contained MuJoCo XML string."""
     root = ET.Element("mujoco", model="physel3d")
-    ET.SubElement(root, "compiler", balanceinertia="true")
+    ET.SubElement(root, "compiler", balanceinertia="true", angle="radian")
     ET.SubElement(root, "option", gravity=_fmt(world.field.gravity_mps2),
                   timestep=f"{float(timestep):.9g}", integrator="implicitfast")
     asset = ET.SubElement(root, "asset")
@@ -168,42 +236,46 @@ def compile_to_mujoco_xml(
         dynamic = body.regime != "fixed"
         joint = _body_joint(world, body) if body.regime == "articulated" else None
         if dynamic:
-            frame_quat = body.physels[0].quat
+            frame_quat = _body_frame_quat(body)
+            R_body = quat_to_rotmat(frame_quat)
             node = ET.SubElement(worldbody, "body", name=body.id, pos=_fmt(origin), quat=_fmt(frame_quat))
             mass = body.total_mass_belief().mean + fluid_mass.get(body.id, 0.0)
-            ET.SubElement(node, "inertial", pos="0 0 0", mass=f"{mass:.9g}",
-                          diaginertia=_fmt(_inertia(body, mass)))
+            diag_inertia, inertial_quat = _inertia(body, mass)
+            ET.SubElement(node, "inertial", pos="0 0 0", quat=_fmt(inertial_quat), mass=f"{mass:.9g}",
+                          diaginertia=_fmt(diag_inertia))
             if joint is not None:
                 jtype = "slide" if joint.joint_type == "prismatic" else "hinge"
-                ET.SubElement(node, "joint", name=joint.eid, type=jtype, axis=_fmt(joint.axis),
-                              limited="true", range=_fmt(joint.limits),
-                              damping=f"{joint.damping_belief.mean:.9g}",
-                              frictionloss=f"{joint.static_friction_belief.mean:.9g}")
+                axis_world = np.asarray(joint.axis, dtype=float)
+                axis_norm = float(np.linalg.norm(axis_world))
+                axis_world = axis_world / axis_norm if axis_norm > 1e-12 else np.array([1.0, 0.0, 0.0])
+                # MuJoCo joint axis is expressed in the BODY's local frame, not world frame
+                axis_local = R_body.T @ axis_world
+                j_attrs = {
+                    "name": joint.eid,
+                    "type": jtype,
+                    "axis": _fmt(axis_local),
+                    "limited": "true",
+                    "range": _fmt(joint.limits),
+                    "damping": f"{joint.damping_belief.mean:.9g}",
+                    "frictionloss": f"{joint.static_friction_belief.mean:.9g}",
+                }
+                if jtype == "hinge" and float(np.linalg.norm(joint.anchor)) > 1e-9:
+                    j_attrs["pos"] = _fmt(R_body.T @ (np.asarray(joint.anchor, dtype=float) - origin))
+                ET.SubElement(node, "joint", **j_attrs)
             else:
                 ET.SubElement(node, "freejoint", name=f"fj_{body.id}")
         else:
             node = worldbody
             frame_quat = np.array([1.0, 0.0, 0.0, 0.0])
+            R_body = np.eye(3, dtype=float)
         for physel in body.physels:
             if physel.sign < 0:
                 # Subtractive CSG cavities carve inertial void above; never emit solid collision geoms for cavities
                 continue
             kind, size = _geom_type(physel)
             if dynamic:
-                frame_rotation = np.array([
-                    [1 - 2 * (frame_quat[2] ** 2 + frame_quat[3] ** 2),
-                     2 * (frame_quat[1] * frame_quat[2] - frame_quat[3] * frame_quat[0]),
-                     2 * (frame_quat[1] * frame_quat[3] + frame_quat[2] * frame_quat[0])],
-                    [2 * (frame_quat[1] * frame_quat[2] + frame_quat[3] * frame_quat[0]),
-                     1 - 2 * (frame_quat[1] ** 2 + frame_quat[3] ** 2),
-                     2 * (frame_quat[2] * frame_quat[3] - frame_quat[1] * frame_quat[0])],
-                    [2 * (frame_quat[1] * frame_quat[3] - frame_quat[2] * frame_quat[0]),
-                     2 * (frame_quat[2] * frame_quat[3] + frame_quat[1] * frame_quat[0]),
-                     1 - 2 * (frame_quat[1] ** 2 + frame_quat[2] ** 2)],
-                ])
-                rel = (np.asarray(physel.pos) - origin) @ frame_rotation
-                geom_pos = rel
-                geom_quat = _quat_multiply(_quat_conjugate(frame_quat), physel.quat)
+                geom_pos = R_body.T @ (np.asarray(physel.pos, dtype=float) - origin)
+                geom_quat = quat_normalize(_quat_multiply(_quat_conjugate(frame_quat), physel.quat))
             else:
                 geom_pos = physel.pos
                 geom_quat = physel.quat
@@ -252,26 +324,61 @@ class MuJoCoVerifier:
         forces = applied_forces or {}
         names = {mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, i): i
                  for i in range(model.nbody)}
+        unknown_bodies = [bid for bid in forces if bid not in names]
+        if unknown_bodies:
+            raise KeyError(f"applied_forces references unknown MuJoCo body IDs: {unknown_bodies}")
+
+        # Initialize body linear/angular velocities from Physel states
+        for body in world.bodies:
+            if body.regime == "fixed" or body.id not in names or not body.physels:
+                continue
+            bid = names[body.id]
+            jnum = int(model.body_jntnum[bid])
+            if jnum <= 0:
+                continue
+            solids = [p for p in body.physels if p.sign >= 0]
+            ref_p = solids[0] if solids else body.physels[0]
+            jadr = int(model.body_jntadr[bid])
+            dofadr = int(model.jnt_dofadr[jadr])
+            jtype = int(model.jnt_type[jadr])
+            if jtype == mujoco.mjtJoint.mjJNT_FREE:
+                data.qvel[dofadr:dofadr + 3] = np.asarray(ref_p.lin_vel, dtype=float)
+                R_body = quat_to_rotmat(_body_frame_quat(body))
+                data.qvel[dofadr + 3:dofadr + 6] = R_body.T @ np.asarray(ref_p.ang_vel, dtype=float)
+            elif jtype == mujoco.mjtJoint.mjJNT_SLIDE:
+                R_body = quat_to_rotmat(_body_frame_quat(body))
+                ax_world = R_body @ np.asarray(model.jnt_axis[jadr], dtype=float)
+                data.qvel[dofadr] = float(np.dot(ref_p.lin_vel, ax_world))
+            elif jtype == mujoco.mjtJoint.mjJNT_HINGE:
+                R_body = quat_to_rotmat(_body_frame_quat(body))
+                ax_world = R_body @ np.asarray(model.jnt_axis[jadr], dtype=float)
+                data.qvel[dofadr] = float(np.dot(ref_p.ang_vel, ax_world))
+        mujoco.mj_forward(model, data)
+
         max_force = 0.0
         max_penetration = 0.0
         crush_events, tipping_events = [], []
+        all_finite = True
         initial_z = {
-            body.id: quat_to_rotmat(body.physels[0].quat)[:, 2]
+            body.id: quat_to_rotmat(_body_frame_quat(body))[:, 2]
             for body in world.bodies
             if body.regime != "fixed" and body.physels
         }
-        thresholds = {body.id: min((p.belief.yield_force_n.mean for p in body.physels), default=np.inf)
-                      for body in world.bodies}
+        thresholds = {
+            body.id: min((p.belief.yield_force_n.mean for p in body.physels if p.sign >= 0), default=np.inf)
+            for body in world.bodies
+        }
         for _ in range(max(1, int(round(duration_s / timestep)))):
             for body_id, force in forces.items():
-                if body_id not in names:
-                    continue
                 value = np.asarray(force, dtype=float).reshape(-1)
                 data.xfrc_applied[names[body_id], :min(6, value.size)] = value[:6]
                 if np.linalg.norm(value[:3]) > thresholds.get(body_id, np.inf):
                     if body_id not in crush_events:
                         crush_events.append(body_id)
             mujoco.mj_step(model, data)
+            if not (np.all(np.isfinite(data.qpos)) and np.all(np.isfinite(data.qvel))):
+                all_finite = False
+                break
             for index in range(data.ncon):
                 contact = data.contact[index]
                 buf = np.zeros(6, dtype=float)
@@ -292,6 +399,9 @@ class MuJoCoVerifier:
                 angle = np.arccos(np.clip(np.dot(axis, initial_z[body_id]), -1.0, 1.0))
                 if angle > np.deg2rad(45.0) and body_id not in tipping_events:
                     tipping_events.append(body_id)
+        # Recompute derived kinematics (xpos/xquat/cvel) at the final integrated qpos/qvel
+        if all_finite:
+            mujoco.mj_forward(model, data)
         rendered = None
         if render_path is not None:
             try:
@@ -304,36 +414,51 @@ class MuJoCoVerifier:
             except Exception as exc:
                 raise RuntimeError(f"MuJoCo rendering failed: {exc}") from exc
         final_poses = {}
+        max_final_speed = 0.0
+        min_body_z = np.inf
         for body in world.bodies:
             if body.id in names:
                 bid = names[body.id]
                 final_poses[body.id] = {"pos": data.xpos[bid].tolist(), "quat": data.xquat[bid].tolist()}
-        violations = ["penetration"] if max_penetration > 0.015 else []
+                if body.regime != "fixed":
+                    min_body_z = min(min_body_z, float(data.xpos[bid][2]))
+                    lin_v = np.asarray(data.cvel[bid, 3:6], dtype=float)
+                    max_final_speed = max(max_final_speed, float(np.linalg.norm(lin_v)))
+        violations = []
+        if not all_finite:
+            violations.append("non_finite_state")
+        if max_penetration > 0.015:
+            violations.append("penetration")
         passed = not crush_events and not tipping_events and not violations
+        rest_stable = bool(passed and max_final_speed < 0.15 and (min_body_z > -0.25 if np.isfinite(min_body_z) else True))
         diagnostics = ("rollout passed" if passed else
-                       f"crush={crush_events}, tipping={tipping_events}, penetration={max_penetration:.6g}")
-        return {"passed": passed, "max_contact_force_n": max_force,
-                "max_penetration_m": max_penetration, "final_poses": final_poses,
+                       f"crush={crush_events}, tipping={tipping_events}, penetration={max_penetration:.6g}, violations={violations}")
+        return {"passed": passed, "rest_stable": rest_stable, "all_finite": all_finite,
+                "max_contact_force_n": max_force,
+                "max_penetration_m": max_penetration, "max_final_speed_mps": max_final_speed,
+                "min_body_z_m": float(min_body_z) if np.isfinite(min_body_z) else 0.0,
+                "final_poses": final_poses,
                 "crush_events": crush_events, "tipping_events": tipping_events,
                 "penetration_violations": violations, "diagnostics_text": diagnostics,
                 "render_path": rendered, "xml": xml}
 
 
 def sync_back_to_world(world: PhyselWorld, final_poses: dict) -> PhyselWorld:
-    """Return a deep copy with MuJoCo body poses applied to each physel."""
+    """Return a deep copy with MuJoCo body poses rigidly applied to all physels (preserving relative rotations)."""
     updated = copy.deepcopy(world)
     for body in updated.bodies:
         pose = final_poses.get(body.id)
         if pose is None or not body.physels:
             continue
-        old_com = np.asarray(body.com_world(), dtype=float)
+        old_origin = _net_com_world(body)
         new_pos = np.asarray(pose["pos"], dtype=float)
-        old_frame = np.asarray(body.physels[0].quat, dtype=float)
-        new_frame = np.asarray(pose.get("quat", old_frame), dtype=float)
-        old_rotation = quat_to_rotmat(old_frame)
-        new_rotation = quat_to_rotmat(new_frame)
+        old_frame = _body_frame_quat(body)
+        new_frame = quat_normalize(np.asarray(pose.get("quat", old_frame), dtype=float))
+        R_old = quat_to_rotmat(old_frame)
+        R_new = quat_to_rotmat(new_frame)
+        q_delta = quat_normalize(_quat_multiply(new_frame, _quat_conjugate(old_frame)))
         for physel in body.physels:
-            local_offset = (physel.pos - old_com) @ old_rotation
-            physel.pos = local_offset @ new_rotation.T + new_pos
-            physel.quat = new_frame.copy()
+            local_offset = R_old.T @ (np.asarray(physel.pos, dtype=float) - old_origin)
+            physel.pos = R_new @ local_offset + new_pos
+            physel.quat = quat_normalize(_quat_multiply(q_delta, physel.quat))
     return updated

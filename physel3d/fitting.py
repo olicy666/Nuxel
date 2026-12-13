@@ -93,12 +93,18 @@ def _pack_initial(initial, n):
     return np.asarray(packed, dtype=float)
 
 
-def _loss(params, points, normals, free, cfg, body_id, regime):
+def _point_scale_sq(points: np.ndarray) -> float:
+    """Mean squared radius of point cloud (m^2) for dimensionally consistent normal/SDF loss weighting."""
+    pts = np.asarray(points, dtype=float)
+    return max(float(np.mean(np.sum((pts - pts.mean(axis=0)) ** 2, axis=1))), 1e-4)
+
+
+def _loss(params, points, normals, free, cfg, body_id, regime, scale_sq: float = 1.0):
     body = _make_body(params, cfg.n_physels, body_id, regime, cfg.smooth_min_k)
     d, n = body.sdf_and_normal(points)
     value = float(np.mean(d ** 2))
     if normals is not None:
-        value += cfg.lambda_normal * float(np.mean(1.0 - np.sum(n * normals, axis=1)))
+        value += cfg.lambda_normal * scale_sq * float(np.mean(1.0 - np.sum(n * normals, axis=1)))
     if free is not None and len(free):
         value += cfg.lambda_free_space * float(np.mean(np.maximum(-body.sdf(free), 0.0) ** 2))
     value += cfg.lambda_sparsity * float(np.mean(np.exp(np.asarray(params)[7::13])))
@@ -112,13 +118,14 @@ def fit_physels_numpy(surface_points, surface_normals=None, free_space_points=No
     points = np.asarray(surface_points, dtype=float)
     normals = None if surface_normals is None else np.asarray(surface_normals, dtype=float)
     free = None if free_space_points is None else np.asarray(free_space_points, dtype=float)
+    scale_sq = _point_scale_sq(points)
     x0 = _pack_initial(_initialise(points, cfg.n_physels, cfg.seed), cfg.n_physels)
     bounds = []
     for _ in range(cfg.n_physels):
         bounds.extend([(None, None)] * 7 + [(-5.0, 1.0)] * 3 + [(-8.0, 8.0), (-8.0, 8.0), (None, None)])
     history = []
     def objective(x):
-        value = _loss(x, points, normals, free, cfg, body_id, regime)
+        value = _loss(x, points, normals, free, cfg, body_id, regime, scale_sq=scale_sq)
         history.append(value)
         return value
     result = minimize(objective, x0, method="L-BFGS-B", bounds=bounds,
@@ -157,18 +164,22 @@ def fit_physels_torch(surface_points, surface_normals=None, free_space_points=No
                 torch.stack((2 * (qx * qz - qy * w), 2 * (qy * qz + qx * w), 1 - 2 * (qx * qx + qy * qy))),
             ))
             local = (x - pos) @ R
-            r = torch.linalg.vector_norm(local, dim=-1).clamp_min(1e-9)
-            pwr = 2.0 / eps[1]
-            qwr = 2.0 / eps[0]
-            ax_term = (torch.abs(local[:, 0]) / size[0]).clamp_min(1e-9).pow(pwr)
-            ay_term = (torch.abs(local[:, 1]) / size[1]).clamp_min(1e-9).pow(pwr)
-            u = (ax_term + ay_term).clamp_min(1e-12)
-            az_term = (torch.abs(local[:, 2]) / size[2]).clamp_min(1e-9).pow(qwr)
-            F = (u.pow(eps[1] / eps[0]) + az_term).clamp_min(1e-12)
-            vals.append(r * (1.0 - F.pow(-eps[0] / 2.0)))
+            r = torch.linalg.vector_norm(local, dim=-1)
+            r_safe = r.clamp_min(1e-12)
+            u = local / r_safe.unsqueeze(-1)
+            ux = (torch.abs(u[:, 0]) / size[0]).clamp_min(1e-12)
+            uy = (torch.abs(u[:, 1]) / size[1]).clamp_min(1e-12)
+            uz = (torch.abs(u[:, 2]) / size[2]).clamp_min(1e-12)
+            # Exact homogeneous log-domain superquadric radial SDF (matches NumPy Physel.sdf < 1e-12)
+            log_xy = torch.logaddexp((2.0 / eps[1]) * torch.log(ux), (2.0 / eps[1]) * torch.log(uy))
+            log_F = torch.logaddexp((eps[1] / eps[0]) * log_xy, (2.0 / eps[0]) * torch.log(uz))
+            rho = torch.exp(-0.5 * eps[0] * log_F)
+            d_sq = torch.where(r < 1e-12, -torch.min(size), r - rho)
+            vals.append(d_sq)
         D = torch.stack(vals)
         return -torch.logsumexp(-cfg.smooth_min_k * D, dim=0) / cfg.smooth_min_k
 
+    scale_sq = _point_scale_sq(np.asarray(surface_points, dtype=float))
     for _ in range(cfg.n_iters):
         opt.zero_grad()
         pts_in = points.detach().requires_grad_(normals is not None)
@@ -177,7 +188,7 @@ def fit_physels_torch(surface_points, surface_normals=None, free_space_points=No
         if normals is not None:
             g_pts = torch.autograd.grad(d.sum(), pts_in, create_graph=True)[0]
             n_pred = g_pts / torch.linalg.vector_norm(g_pts, dim=-1, keepdim=True).clamp_min(1e-9)
-            loss = loss + cfg.lambda_normal * torch.mean(1.0 - torch.sum(n_pred * normals, dim=-1))
+            loss = loss + (cfg.lambda_normal * scale_sq) * torch.mean(1.0 - torch.sum(n_pred * normals, dim=-1))
         if free is not None and len(free):
             loss = loss + cfg.lambda_free_space * torch.mean(torch.relu(-sdf_all(free)) ** 2)
         loss = loss + cfg.lambda_sparsity * torch.mean(torch.exp(raw[7::13].clamp(-5.0, 1.5)))
@@ -249,6 +260,210 @@ def sample_free_space_along_rays(camera_origins, surface_points, n_per_ray=3, ma
     return np.asarray(out, dtype=float).reshape(-1, 3)
 
 
+def _pack_physel(p: Physel) -> list[float]:
+    e = np.clip((np.asarray(p.eps, dtype=float) - 0.12) / 1.83, 1e-4, 1.0 - 1e-4)
+    logit_e = np.log(e / (1.0 - e))
+    return (
+        list(np.asarray(p.pos, dtype=float))
+        + list(np.asarray(p.quat, dtype=float))
+        + list(np.log(np.maximum(np.asarray(p.size, dtype=float), 1e-4)))
+        + [float(logit_e[0]), float(logit_e[1]), 0.0]
+    )
+
+
+def _unpack_csg_pair(params, body_id: str, regime: str, smooth_min_k: float,
+                     out_belief: MaterialBelief, cav_belief: MaterialBelief) -> PhyselBody:
+    def _one(arr, pid, sign, level, parent_pid, belief):
+        pos = arr[:3]
+        quat = arr[3:7]
+        size = np.exp(np.clip(arr[7:10], -5.0, 1.0))
+        eps = 0.12 + 1.83 / (1.0 + np.exp(-np.clip(arr[10:12], -8.0, 8.0)))
+        return Physel(pid, pos, quat, size, eps, belief=copy.deepcopy(belief), sign=sign, level=level, parent_pid=parent_pid)
+
+    p_out = _one(params[:13], "p0", 1, 0, None, out_belief)
+    p_cav = _one(params[13:26], "p1", -1, 1, "p0", cav_belief)
+    return PhyselBody(body_id, regime, [p_out, p_cav], smooth_min_k=smooth_min_k)
+
+
+def _init_open_cavity_from_outer(p_out: Physel, cav_pts: np.ndarray, free: np.ndarray | None,
+                                 cav_belief: MaterialBelief) -> Physel:
+    """Initialize an open-mouth subtractive cavity aligned with p_out's principal frame."""
+    from .primitives import local_to_world, world_to_local
+
+    cav_loc = world_to_local(cav_pts, p_out.pos, p_out.quat)
+    out_sz = np.asarray(p_out.size, dtype=float)
+    lo = np.min(cav_loc, axis=0)
+    hi = np.max(cav_loc, axis=0)
+
+    # Detect open mouth face among +/- 3 principal axes of p_out:
+    # Check where free-space points penetrate inside p_out OR where inner wall approaches outer rim with open center
+    mouth_axis = 2
+    mouth_sign = 1
+    best_score = -1e9
+    free_in_out = None
+    if free is not None and len(free) > 0:
+        f_loc = world_to_local(free, p_out.pos, p_out.quat)
+        in_box = np.all(np.abs(f_loc) <= out_sz * 1.15, axis=1)
+        if np.any(in_box):
+            free_in_out = f_loc[in_box]
+
+    for ax in range(3):
+        other = [k for k in range(3) if k != ax]
+        for sgn in (1, -1):
+            face_coord = sgn * out_sz[ax]
+            # Count cavity points near this face's central cap vs rim
+            near_face = (sgn * cav_loc[:, ax]) > (0.65 * out_sz[ax])
+            center_cap = near_face & (np.linalg.norm(cav_loc[:, other] / np.maximum(out_sz[other], 1e-4), axis=1) < 0.45)
+            rim_reach = float(hi[ax] / max(out_sz[ax], 1e-4)) if sgn > 0 else float(-lo[ax] / max(out_sz[ax], 1e-4))
+            score = 2.0 * rim_reach - 3.0 * (float(np.sum(center_cap)) / max(len(cav_loc), 1))
+            if free_in_out is not None and len(free_in_out) > 0:
+                # Free-space rays near this open face strongly confirm mouth orientation
+                near_free = np.mean((sgn * free_in_out[:, ax]) > (0.40 * out_sz[ax]))
+                score += 4.0 * float(near_free)
+            if score > best_score:
+                best_score = score
+                mouth_axis = ax
+                mouth_sign = sgn
+
+    cav_center_loc = 0.5 * (lo + hi)
+    cav_size = np.maximum(0.5 * (hi - lo), 0.008)
+    # Extend the open mouth strictly past p_out's face (+18 mm margin) so Boolean Difference cuts an open vessel
+    margin = max(0.015, 0.25 * float(out_sz[mouth_axis]))
+    if mouth_sign > 0:
+        closed_end = float(lo[mouth_axis])
+        open_end = float(out_sz[mouth_axis] + margin)
+    else:
+        closed_end = float(hi[mouth_axis])
+        open_end = float(-out_sz[mouth_axis] - margin)
+    cav_center_loc[mouth_axis] = 0.5 * (closed_end + open_end)
+    cav_size[mouth_axis] = max(0.010, 0.5 * abs(open_end - closed_end))
+
+    # Clamp lateral cavity radii inside outer shell (at least 2mm wall thickness)
+    for ax in range(3):
+        if ax != mouth_axis:
+            cav_size[ax] = min(float(cav_size[ax]), max(0.006, float(out_sz[ax]) - 0.002))
+
+    cav_pos_world = local_to_world(cav_center_loc[None, :], p_out.pos, p_out.quat)[0]
+    return Physel(
+        "p1",
+        cav_pos_world,
+        p_out.quat.copy(),
+        cav_size,
+        p_out.eps.copy(),
+        belief=copy.deepcopy(cav_belief),
+        sign=-1,
+        level=1,
+        parent_pid="p0",
+    )
+
+
+def _refine_csg_pair(
+    p_out_init: Physel,
+    p_cav_init: Physel,
+    pts: np.ndarray,
+    norms: np.ndarray | None,
+    free: np.ndarray | None,
+    body_id: str,
+    regime: str,
+    smooth_min_k: float,
+    n_iters: int,
+    backend: str,
+    device: str,
+) -> tuple[PhyselBody, list[float]]:
+    """Jointly optimize outer solid (sign=+1) and subtractive cavity (sign=-1) under combined CSG SDF."""
+    out_belief = copy.deepcopy(p_out_init.belief)
+    cav_belief = copy.deepcopy(p_cav_init.belief)
+    cav_belief.mass_kg = GaussianParam(0.0, 0.0)
+    scale_sq = _point_scale_sq(pts)
+    x0 = np.asarray(_pack_physel(p_out_init) + _pack_physel(p_cav_init), dtype=float)
+    use_torch = False
+    if backend == "torch":
+        use_torch = True
+    elif backend == "auto":
+        try:
+            import torch  # noqa: F401
+            use_torch = True
+        except ImportError:
+            use_torch = False
+
+    history: list[float] = []
+    if use_torch:
+        import torch
+
+        dev = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
+        pts_t = torch.as_tensor(pts, dtype=torch.float64, device=dev)
+        norms_t = None if norms is None else torch.as_tensor(norms, dtype=torch.float64, device=dev)
+        free_t = None if (free is None or len(free) == 0) else torch.as_tensor(free, dtype=torch.float64, device=dev)
+        raw = torch.nn.Parameter(torch.as_tensor(x0, dtype=torch.float64, device=dev))
+        opt = torch.optim.Adam([raw], lr=0.015)
+
+        def _sq_sdf(x, p):
+            pos = p[:3]
+            quat = p[3:7] / torch.linalg.vector_norm(p[3:7]).clamp_min(1e-12)
+            size = torch.exp(p[7:10].clamp(-5.0, 1.0))
+            eps = 0.12 + 1.83 * torch.sigmoid(p[10:12].clamp(-8.0, 8.0))
+            w, qx, qy, qz = quat
+            R = torch.stack((
+                torch.stack((1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * w), 2 * (qx * qz + qy * w))),
+                torch.stack((2 * (qx * qy + qz * w), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * w))),
+                torch.stack((2 * (qx * qz - qy * w), 2 * (qy * qz + qx * w), 1 - 2 * (qx * qx + qy * qy))),
+            ))
+            local = (x - pos) @ R
+            r = torch.linalg.vector_norm(local, dim=-1)
+            r_safe = r.clamp_min(1e-12)
+            u = local / r_safe.unsqueeze(-1)
+            ux = (torch.abs(u[:, 0]) / size[0]).clamp_min(1e-12)
+            uy = (torch.abs(u[:, 1]) / size[1]).clamp_min(1e-12)
+            uz = (torch.abs(u[:, 2]) / size[2]).clamp_min(1e-12)
+            log_xy = torch.logaddexp((2.0 / eps[1]) * torch.log(ux), (2.0 / eps[1]) * torch.log(uy))
+            log_F = torch.logaddexp((eps[1] / eps[0]) * log_xy, (2.0 / eps[0]) * torch.log(uz))
+            rho = torch.exp(-0.5 * eps[0] * log_F)
+            return torch.where(r < 1e-12, -torch.min(size), r - rho)
+
+        def _csg_sdf(x):
+            d_pos = _sq_sdf(x, raw[:13])
+            d_neg = _sq_sdf(x, raw[13:26])
+            # Exact smooth-max CSG difference: max(d_pos, -d_neg)
+            return torch.logaddexp(smooth_min_k * d_pos, smooth_min_k * (-d_neg)) / smooth_min_k
+
+        for _ in range(max(40, int(n_iters))):
+            opt.zero_grad()
+            pts_in = pts_t.detach().requires_grad_(norms_t is not None)
+            d = _csg_sdf(pts_in)
+            loss = torch.mean(d * d)
+            if norms_t is not None:
+                g_pts = torch.autograd.grad(d.sum(), pts_in, create_graph=True)[0]
+                n_pred = g_pts / torch.linalg.vector_norm(g_pts, dim=-1, keepdim=True).clamp_min(1e-9)
+                loss = loss + (0.15 * scale_sq) * torch.mean(1.0 - torch.sum(n_pred * norms_t, dim=-1))
+            if free_t is not None:
+                loss = loss + 4.0 * torch.mean(torch.relu(-_csg_sdf(free_t)) ** 2)
+            loss.backward()
+            opt.step()
+            history.append(float(loss.detach().cpu()))
+        x_opt = raw.detach().cpu().numpy()
+    else:
+        bounds = []
+        for _ in range(2):
+            bounds.extend([(None, None)] * 7 + [(-5.0, 1.0)] * 3 + [(-8.0, 8.0), (-8.0, 8.0), (None, None)])
+
+        def _obj(x):
+            cand = _unpack_csg_pair(x, body_id, regime, smooth_min_k, out_belief, cav_belief)
+            d, n = cand.sdf_and_normal(pts)
+            val = float(np.mean(d ** 2))
+            if norms is not None:
+                val += (0.15 * scale_sq) * float(np.mean(1.0 - np.sum(n * norms, axis=1)))
+            if free is not None and len(free) > 0:
+                val += 4.0 * float(np.mean(np.maximum(-cand.sdf(free), 0.0) ** 2))
+            history.append(val)
+            return val
+
+        res = minimize(_obj, x0, method="L-BFGS-B", bounds=bounds,
+                       options={"maxiter": max(40, int(n_iters)), "ftol": 1e-11, "maxls": 25})
+        x_opt = res.x
+
+    return _unpack_csg_pair(x_opt, body_id, regime, smooth_min_k, out_belief, cav_belief), history
+
+
 def fit_physel_body_adaptive(
     surface_points,
     body_id: str = "fitted_body",
@@ -286,17 +501,16 @@ def fit_physel_body_adaptive(
         initial_belief=initial_belief,
     )
 
-    # Check for subtractive CSG cavity: interior points strictly inside Level-0 hull with inward normals
-    if allow_cavities and best.surface_rmse > rmse_tol and max_physels >= 2:
+    # Check for subtractive CSG cavity: inward-facing inner-wall points strictly inside outer point envelope
+    if allow_cavities and best.surface_rmse > rmse_tol and int(max_physels) >= 2:
         centroid = np.mean(pts, axis=0)
-        d0 = best.body.sdf(pts)
         if norms is not None:
             radial = pts - centroid
             radial_norm = radial / np.maximum(np.linalg.norm(radial, axis=1, keepdims=True), 1e-9)
             inward_dot = np.sum(radial_norm * norms, axis=1)
-            # Cavity inner walls face inward toward the centroid and lie inside/near the coarse Level-0 envelope
-            cavity_mask = (inward_dot < -0.15) & (d0 < 0.005)
+            cavity_mask = inward_dot < -0.15
         else:
+            d0 = best.body.sdf(pts)
             cavity_mask = d0 < -0.006
 
         n_cav = int(np.sum(cavity_mask))
@@ -305,53 +519,50 @@ def fit_physel_body_adaptive(
             outer_pts = pts[~cavity_mask]
             outer_norms = None if norms is None else norms[~cavity_mask]
             cav_pts = pts[cavity_mask]
-            # Subtractive cavity's outward surface normal is opposite to the solid's inner wall normal
-            cav_norms = None if norms is None else -norms[cavity_mask]
+
+            # Fit outer hull first (do NOT apply cavity-interior free-space to outer-only hull!)
+            outer_free = None
+            if free is not None and len(free) > 0:
+                # Exclude free-space points lying inside the outer convex bounding region of outer_pts
+                o_lo, o_hi = outer_pts.min(axis=0), outer_pts.max(axis=0)
+                outside_bbox = np.any((free < o_lo - 0.005) | (free > o_hi + 0.005), axis=1)
+                outer_free = free[outside_bbox] if np.any(outside_bbox) else None
 
             fit_out = fit_physel_body(
                 outer_pts,
                 body_id=body_id,
                 regime=regime,
                 surface_normals=outer_norms,
-                free_space_points=free,
+                free_space_points=outer_free,
                 config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed),
                 backend=backend,
                 device=device,
                 initial_belief=initial_belief,
             )
+            p_out_init = copy.deepcopy(fit_out.body.physels[0])
+            p_out_init.pid = "p0"
+            p_out_init.sign = 1
+            p_out_init.level = 0
+            p_out_init.parent_pid = None
+
             cav_belief = copy.deepcopy(initial_belief) if initial_belief is not None else MaterialBelief()
             cav_belief.mass_kg = GaussianParam(0.0, 0.0)
-            fit_cav = fit_physel_body(
-                cav_pts,
-                body_id=f"{body_id}_cav",
+            p_cav_init = _init_open_cavity_from_outer(p_out_init, cav_pts, free, cav_belief)
+
+            # Joint CSG refinement of [p_out, p_cav] under exact combined CSG SDF + normals + free-space
+            csg_body, csg_hist = _refine_csg_pair(
+                p_out_init,
+                p_cav_init,
+                pts,
+                norms,
+                free,
+                body_id=body_id,
                 regime=regime,
-                surface_normals=cav_norms,
-                free_space_points=None,
-                config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed + 1),
+                smooth_min_k=best.body.smooth_min_k,
+                n_iters=n_iters,
                 backend=backend,
                 device=device,
-                initial_belief=cav_belief,
             )
-            p_out = copy.deepcopy(fit_out.body.physels[0])
-            p_out.pid = "p0"
-            p_out.sign = 1
-            p_out.level = 0
-            p_out.parent_pid = None
-
-            p_cav = copy.deepcopy(fit_cav.body.physels[0])
-            p_cav.pid = "p1"
-            p_cav.sign = -1
-            p_cav.level = 1
-            p_cav.parent_pid = "p0"
-            # Extend top of open cavity slightly above outer rim if cavity points reach upper half
-            cav_z_max = float(np.max(cav_pts[:, 2]))
-            out_z_max = float(p_out.pos[2] + p_out.size[2])
-            if cav_z_max >= out_z_max - 0.015:
-                extra = 0.012
-                p_cav.pos[2] += 0.5 * extra
-                p_cav.size[2] += 0.5 * extra
-
-            csg_body = PhyselBody(body_id, regime, [p_out, p_cav], smooth_min_k=best.body.smooth_min_k)
             d_csg, n_csg = csg_body.sdf_and_normal(pts)
             rmse_csg = float(np.sqrt(np.mean(d_csg ** 2)))
             n_err_csg = (
@@ -360,7 +571,7 @@ def fit_physel_body_adaptive(
                 else float(np.degrees(np.arccos(np.clip(np.sum(n_csg * norms, axis=1), -1.0, 1.0))).mean())
             )
             viol_csg = 0.0 if free is None or len(free) == 0 else float(np.mean(csg_body.sdf(free) < -1e-4))
-            if rmse_csg < 0.80 * best.surface_rmse and viol_csg <= best.free_space_violation_rate + 0.01:
+            if rmse_csg < 0.80 * best.surface_rmse and viol_csg <= best.free_space_violation_rate + 0.02:
                 best = FitResult(
                     csg_body,
                     rmse_csg,
@@ -368,13 +579,13 @@ def fit_physel_body_adaptive(
                     viol_csg,
                     0.0,
                     fit_out.backend,
-                    best.history + fit_out.history + fit_cav.history,
+                    best.history + fit_out.history + csg_hist,
                 )
 
     # Additive Auto-LOD splitting if solid multi-part error still exceeds rmse_tol
     has_cavity = any(p.sign < 0 for p in best.body.physels)
-    if not has_cavity and best.surface_rmse > rmse_tol:
-        for n_p in range(2, max(2, int(max_physels)) + 1):
+    if not has_cavity and best.surface_rmse > rmse_tol and int(max_physels) >= 2:
+        for n_p in range(2, int(max_physels) + 1):
             cand = fit_physel_body(
                 pts,
                 body_id=body_id,

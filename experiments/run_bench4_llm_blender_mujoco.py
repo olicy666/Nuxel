@@ -102,7 +102,7 @@ def _condition_reps(task: dict, render: dict) -> dict[str, tuple[str | None, lis
             False,
         ),
         "3DGS_Summary": (
-            Gaussian3DRep.from_observations(points, normals, free, n_gaussians=120).to_llm_text(),
+            Gaussian3DRep.from_observations(points, normals, n_gaussians=120, floater_ratio=0.0).to_llm_text(),
             [],
             False,
         ),
@@ -220,11 +220,13 @@ def run(
                 "successful_tasks": int(sum(bool(x["success"]) for x in executed)),
                 "total_tasks": int(len(executed)),
                 "success_rate_pct": float(100.0 * np.mean([bool(x["success"]) for x in executed])),
-                "crush_rate_pct": float(100.0 * np.mean([bool(x.get("crushed", False)) for x in executed])),
+                "crush_rate_pct": float(100.0 * np.mean([bool(x.get("ever_crushed", x.get("crushed", False))) for x in executed])),
+                "ever_crushed_rate_pct": float(100.0 * np.mean([bool(x.get("ever_crushed", x.get("crushed", False))) for x in executed])),
                 "first_try_crush_rate_pct": float(
                     100.0 * np.mean([bool(x.get("first_try_crushed", False)) for x in executed])
                 ),
-                "mean_rounds": float(np.mean([x.get("rounds_used", 0) for x in executed])),
+                "mean_rounds": float(np.mean([x.get("llm_calls", x.get("rounds_used", 0)) for x in executed])),
+                "mean_llm_calls": float(np.mean([x.get("llm_calls", x.get("rounds_used", 0)) for x in executed])),
                 "mean_probes": float(np.mean([x.get("probes_used", 0) for x in executed])),
                 "mean_compiler_repairs": float(np.mean([x.get("compiler_repairs", 0) for x in executed])),
                 "mean_parse_errors": float(np.mean([x.get("parse_errors", 0) for x in executed])),

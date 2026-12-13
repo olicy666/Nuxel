@@ -190,15 +190,23 @@ class MeshRep:
         pts = _as_points(np.asarray(pts, dtype=float))
         try:
             signed = -trimesh.proximity.signed_distance(self.mesh, pts)
-            closest, _, face = trimesh.proximity.closest_point(self.mesh, pts)
+            _, _, face = trimesh.proximity.closest_point(self.mesh, pts)
             normals = self.mesh.face_normals[np.asarray(face, dtype=int)]
             return signed, normals
-        except (ImportError, ModuleNotFoundError, ValueError, RuntimeError):
-            vertices = np.asarray(self.mesh.vertices)
-            index = np.argmin(np.sum((pts[:, None, :] - vertices[None, :, :]) ** 2, axis=2), axis=1)
-            closest = vertices[index]
-            signed = np.linalg.norm(pts - closest, axis=1)
-            normals = np.tile(np.array([0.0, 0.0, 1.0]), (len(pts), 1))
+        except (ImportError, ModuleNotFoundError):
+            # Exact pure-NumPy closest-triangle fallback when rtree is absent (never unsigned vertex distance!)
+            closest, dist, face = trimesh.proximity.closest_point_naive(self.mesh, pts)
+            normals = self.mesh.face_normals[np.asarray(face, dtype=int)]
+            if self.mesh.is_convex:
+                # Exact convex-hull inside/outside via face half-spaces: inside iff dot(p - c_f, n_f) <= 0 for all f
+                tri_c = np.asarray(self.mesh.triangles_center, dtype=float)
+                tri_n = np.asarray(self.mesh.face_normals, dtype=float)
+                signed_planes = np.einsum("ij,fj->if", pts, tri_n) - np.einsum("fj,fj->f", tri_c, tri_n)[None, :]
+                inside = np.all(signed_planes <= 1e-7, axis=1)
+                signed = np.where(inside, -dist, dist)
+            else:
+                dot = np.sum((pts - closest) * normals, axis=1)
+                signed = np.where(dot < 0.0, -dist, dist)
             return signed, normals
 
     def sdf(self, pts):
@@ -233,7 +241,12 @@ class Gaussian3DRep:
 
     @classmethod
     def from_observations(cls, surface_points, surface_normals=None, free_space_points=None,
-                          n_gaussians=1200, floater_ratio=0.03, seed=0):
+                          n_gaussians=1200, floater_ratio=0.0, seed=0, corruption_points=None):
+        """Construct 3DGS baseline from surface observations.
+
+        Note: Never injects floaters from evaluation free_space_points (prevents circularity).
+        Pass floater_ratio > 0 or explicit independent corruption_points for shared-corruption stress tests.
+        """
         points = _as_points(surface_points)
         rng = np.random.default_rng(seed)
         count = int(n_gaussians)
@@ -245,12 +258,29 @@ class Gaussian3DRep:
             normals = _as_points(surface_normals)[indices].copy()
         normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
         scales = np.column_stack((np.full(count, 0.006), np.full(count, 0.006), np.full(count, 0.001)))
-        floaters = int(count * float(floater_ratio))
-        if floaters:
-            source = _as_points(free_space_points) if free_space_points is not None else points
-            positions = np.vstack((positions, source[rng.choice(len(source), floaters, replace=True)]))
+        floaters = 0
+        if corruption_points is not None and len(corruption_points) > 0:
+            corr = _as_points(corruption_points)
+            floaters = len(corr)
+            positions = np.vstack((positions, corr))
             normals = np.vstack((normals, np.tile([0.0, 0.0, 1.0], (floaters, 1))))
             scales = np.vstack((scales, np.full((floaters, 3), 0.012)))
+        elif float(floater_ratio) > 0.0:
+            # Independent uniform off-surface floaters inside expanded AABB (strictly disjoint from eval queries)
+            floaters = int(count * float(floater_ratio))
+            if floaters > 0:
+                lo = points.min(axis=0)
+                hi = points.max(axis=0)
+                span = np.maximum(hi - lo, 0.05)
+                pad = 0.6 * span
+                cand = rng.uniform(lo - pad, hi + pad, size=(floaters * 4, 3))
+                d_surf = np.min(np.linalg.norm(cand[:, None, :] - points[None, :, :], axis=2), axis=1)
+                off = cand[d_surf > 0.025]
+                chosen = off[:floaters] if len(off) >= floaters else cand[:floaters]
+                floaters = len(chosen)
+                positions = np.vstack((positions, chosen))
+                normals = np.vstack((normals, np.tile([0.0, 0.0, 1.0], (floaters, 1))))
+                scales = np.vstack((scales, np.full((floaters, 3), 0.012)))
         total = len(positions)
         quaternions = np.tile([1.0, 0.0, 0.0, 0.0], (total, 1))
         opacity = np.ones(total, dtype=float)

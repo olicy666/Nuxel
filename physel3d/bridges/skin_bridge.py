@@ -24,17 +24,28 @@ def bind_skin_to_body(
     n_surfels_per_physel: int = 128,
     color_rgb: tuple[float, float, float] = (0.25, 0.55, 0.85),
     seed: int = 0,
+    surface_tol_m: float = 0.004,
 ) -> BoundVisualSkin:
-    """Sample surface anchors and store them in each Physel's local frame."""
+    """Sample visible CSG zero-level surface anchors and store them in each Physel's local frame."""
     count = max(1, int(n_surfels_per_physel))
+    has_composite = len(body.physels) > 1
     offsets, colors, scales, opacities, ids = [], [], [], [], []
     for index, physel in enumerate(body.physels):
-        points = physel.sample_surface_points(count, seed=seed + index)
+        oversample = count * 3 if has_composite else count
+        points = physel.sample_surface_points(oversample, seed=seed + index)
+        if has_composite:
+            # Keep only visible zero-level CSG boundary points (filters occluded interiors & protruding cavity caps)
+            body_d = np.abs(body.sdf(points))
+            visible = points[body_d <= surface_tol_m]
+            if len(visible) == 0:
+                continue
+            points = visible[:count]
+        n_kept = len(points)
         offsets.append(world_to_local(points, physel.pos, physel.quat))
-        colors.append(np.tile(np.asarray(color_rgb, dtype=float), (count, 1)))
-        scales.append(np.tile(np.maximum(physel.size, 1e-4) / 64.0, (count, 1)))
-        opacities.append(np.ones(count, dtype=float))
-        ids.extend([physel.pid] * count)
+        colors.append(np.tile(np.asarray(color_rgb, dtype=float), (n_kept, 1)))
+        scales.append(np.tile(np.maximum(physel.size, 1e-4) / 64.0, (n_kept, 1)))
+        opacities.append(np.ones(n_kept, dtype=float))
+        ids.extend([physel.pid] * n_kept)
     skin = BoundVisualSkin(
         np.concatenate(offsets, axis=0) if offsets else np.empty((0, 3)),
         np.concatenate(colors, axis=0) if colors else np.empty((0, 3)),

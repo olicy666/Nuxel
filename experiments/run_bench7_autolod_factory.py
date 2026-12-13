@@ -17,38 +17,54 @@ from physel3d.world import PhyselWorld
 
 
 def _sample_csg_body(body: PhyselBody, seed: int = 0) -> dict:
+    """Sample clean zero-level CSG surface points, overhead free-space rays, and held-out eval queries."""
     rng = np.random.default_rng(seed + 19)
-    raw = np.vstack([p.sample_surface(220, seed=seed + 13 * i)[0] for i, p in enumerate(body.physels)])
+    raw = np.vstack([p.sample_surface(260, seed=seed + 13 * i)[0] for i, p in enumerate(body.physels)])
     d_raw, n_raw = body.sdf_and_normal(raw)
-    surf_mask = np.abs(d_raw) < 0.008
+    # Strict zero-level surface filter (eliminates carved-away top lid & protruding cavity cap points)
+    surf_mask = np.abs(d_raw) < 0.001
     surf_pts = raw[surf_mask]
     surf_norms = n_raw[surf_mask]
 
     center, radius = body.bounding_sphere()
-    interior, exterior, free, cavity_pts = [], [], [], []
+    free_train = []
     cav = next((p for p in body.physels if p.sign < 0), None)
+    solid0 = next((p for p in body.physels if p.sign >= 0), body.physels[0])
     attempts = 0
-    while (len(interior) < 160 or len(exterior) < 160 or len(free) < 160) and attempts < 6000:
+    while len(free_train) < 220 and attempts < 6000:
         attempts += 1
         cand = center + rng.uniform(-2.0, 2.0, size=(64, 3)) * radius
+        d = body.sdf(cand)
+        if len(free_train) < 160:
+            free_train.extend(cand[d > 0.020])
+        # Simulate overhead RGB-D free-space rays penetrating into open cavities
+        if cav is not None and len(free_train) < 220:
+            in_cav_free = cand[(solid0.sdf(cand) < 0.005) & (d > 0.004)]
+            free_train.extend(in_cav_free)
+
+    # Disjoint held-out evaluation split (different RNG seed!)
+    rng_eval = np.random.default_rng(seed + 10019)
+    interior, exterior, eval_cav = [], [], []
+    attempts = 0
+    while (len(interior) < 160 or len(exterior) < 160 or (cav is not None and len(eval_cav) < 120)) and attempts < 8000:
+        attempts += 1
+        cand = center + rng_eval.uniform(-2.0, 2.0, size=(64, 3)) * radius
         d = body.sdf(cand)
         if len(interior) < 160:
             interior.extend(cand[d < -0.002])
         if len(exterior) < 160:
             exterior.extend(cand[d > 0.008])
-        if len(free) < 160:
-            free.extend(cand[d > 0.025])
-        if cav is not None and len(cavity_pts) < 120:
-            dc = cav.sdf(cand)
-            cavity_pts.extend(cand[(dc < -0.004) & (d > 0.003)])
+        if cav is not None and len(eval_cav) < 120:
+            in_outer = solid0.sdf(cand) < -0.002
+            eval_cav.extend(cand[in_outer & (d > 0.003)])
 
     return {
         "surface_points": np.asarray(surf_pts, dtype=float),
         "surface_normals": np.asarray(surf_norms, dtype=float),
         "interior_points": np.asarray(interior[:160], dtype=float),
         "exterior_points": np.asarray(exterior[:160], dtype=float),
-        "free_space_points": np.asarray(free[:160], dtype=float),
-        "cavity_points": np.asarray(cavity_pts[:120], dtype=float) if cavity_pts else np.zeros((0, 3)),
+        "free_space_points": np.asarray(free_train[:220], dtype=float),
+        "cavity_points": np.asarray(eval_cav[:120], dtype=float) if eval_cav else np.zeros((0, 3)),
     }
 
 
@@ -111,10 +127,14 @@ def run(
 
         cav_acc = None
         hull_cav_acc = None
+        rim_open_sdf_mm = None
         if len(obs["cavity_points"]) > 0:
             cav_acc = float(100.0 * np.mean(res.body.sdf(obs["cavity_points"]) > 0.0))
             hull = MeshRep.from_surface(obs["surface_points"])
             hull_cav_acc = float(100.0 * np.mean(hull.sdf(obs["cavity_points"]) > 0.0))
+            p_out = next((p for p in res.body.physels if p.sign >= 0), res.body.physels[0])
+            rim_probe = np.array([p_out.pos[0], p_out.pos[1], p_out.pos[2] + p_out.size[2]], dtype=float)
+            rim_open_sdf_mm = float(1000.0 * res.body.sdf(rim_probe))
 
         blender_info = None
         if name in ("hollow_cup", "hollow_bowl"):
@@ -139,6 +159,7 @@ def run(
             "discovered_cavity": any(p.sign < 0 for p in res.body.physels),
             "inside_outside_acc_pct": io_acc,
             "cavity_interior_acc_pct": cav_acc,
+            "rim_open_sdf_mm": rim_open_sdf_mm,
             "mesh_convex_hull_cavity_acc_pct": hull_cav_acc,
             "surface_rmse_mm": float(1000.0 * res.surface_rmse),
             "normal_error_deg": float(res.normal_error_deg),
@@ -158,6 +179,11 @@ def run(
     )
     test_hashes = {r["hash"] for r in test_records}
     overlap = len(train_hashes & test_hashes)
+    prop_overlaps = {}
+    for key in ("mass", "friction", "stiffness", "yield_f"):
+        tr_v = {obj[key] for r in train_records for obj in r["meta"]["objects"]}
+        te_v = {obj[key] for r in test_records for obj in r["meta"]["objects"]}
+        prop_overlaps[key] = len(tr_v & te_v)
 
     with open(out_path / "corpus_train.jsonl", "w", encoding="utf-8") as f:
         for r in train_records:
@@ -177,6 +203,7 @@ def run(
         "factory_train_stats": train_stats,
         "factory_test_stats": test_stats,
         "train_test_canonical_hash_overlap": overlap,
+        "train_test_property_overlap": prop_overlaps,
     }
     result = {"benchmark": "bench7_autolod_and_factory", "shapes": shape_rows, "aggregate": aggregate}
     (out_path / "bench7_autolod_factory.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

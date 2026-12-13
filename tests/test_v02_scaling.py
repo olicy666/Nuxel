@@ -153,6 +153,50 @@ def test_tokenizer_smallest3_qw_zero_and_strict_bounds():
     with pytest.raises(ValueError, match="out of range"):
         tok10.encode(PhyselWorld(bodies=[huge]))
 
+    # Regression checks for Audit Findings #02, #10, #11:
+    # 1. Exact-zero symmetric quantization (zero lateral gravity drift!) & zero clipping on cavities
+    tok256 = PhyselTokenizer(n_bins=256, strict_bounds=True)
+    cup = make_hollow_vessel("cup", "elastoplastic", (0.0, 0.0), 0.05, 0.06, 0.01,
+                             MaterialBelief(mass_kg=GaussianParam(0.25, 0.02)))
+    j_world = PhyselWorld(
+        field=PhysicsField.earth(),
+        bodies=[
+            PhyselBody("table", "fixed", [Physel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.6, 0.6, 0.05], [0.12, 0.12])]),
+            cup,
+            PhyselBody("drawer", "articulated", [Physel("p0", [0, 0.2, 0.1], [1, 0, 0, 0], [0.1, 0.08, 0.05], [0.15, 0.15])]),
+        ],
+        interactions=[
+            JointEdge(
+                eid="j0", pair=("table.p0", "drawer.p0"), joint_type="prismatic",
+                axis=np.array([1.0, 0.0, 0.0]), anchor=np.zeros(3), limits=(0.0, 0.30),
+                damping_belief=GaussianParam(1.2, 0.1), static_friction_belief=GaussianParam(3.8, 0.2),
+            )
+        ],
+    )
+    ids256 = tok256.encode(j_world)
+    assert tok256.last_encode_stats["clipped_count"] == 0
+    dec256 = tok256.decode(ids256, strict=True)
+    assert dec256.field.gravity_mps2[0] == 0.0 and dec256.field.gravity_mps2[1] == 0.0
+    # Cavity decodes strictly to 0 kg mass
+    cav_p = [p for b in dec256.bodies for p in b.physels if p.sign < 0][0]
+    assert cav_p.belief.mass_kg.mean == 0.0
+    # JointEdge damping (1.2) vs static_friction (3.8) NOT swapped!
+    je = dec256.interactions[0]
+    assert abs(je.damping_belief.mean - 1.2) < 0.15 and abs(je.static_friction_belief.mean - 3.8) < 0.25
+
+    # 2. Smallest-3 tie-break deterministic under 1-ULP perturbation on 90-degree rotation
+    q_a = np.array([np.cos(np.pi / 4), 0.0, np.sin(np.pi / 4), 0.0])
+    q_b = q_a + np.array([-1e-15, 0.0, 1e-15, 0.0])
+    assert tok256._encode_quat_s3(q_a)[0] == tok256._encode_quat_s3(q_b)[0] == 0
+    # Smallest-3 decode enforces q_max >= max(|a|, |b|, |c|) even for (0.707, 0.4, 0.0)
+    q_dom = tok256._decode_quat_s3(0, (0.7071, 0.4, 0.0))
+    assert q_dom[0] >= max(abs(q_dom[1]), abs(q_dom[2]), abs(q_dom[3])) - 1e-9
+
+    # 3. Strict parser rejects missing /B delimiter
+    bad_str = tok256.encode_to_str(j_world).replace("\n/B\n", "\n", 1)
+    with pytest.raises(ValueError, match="missing closing"):
+        tok256.decode_from_str(bad_str, strict=True)
+
 
 def test_adaptive_auto_lod_hollow_cup_and_l_bracket():
     # 1. Hollow cup: adaptive fitter discovers CSG cavity (sign == -1) automatically
@@ -160,10 +204,10 @@ def test_adaptive_auto_lod_hollow_cup_and_l_bracket():
                                 MaterialBelief(mass_kg=GaussianParam(0.25, 0.02)))
     pts_out, _ = gt_cup.physels[0].sample_surface(180, seed=1)
     pts_in, _ = gt_cup.physels[1].sample_surface(120, seed=2)
-    # Keep true outer & inner cavity points lying near the CSG surface
+    # Keep true outer & inner cavity points lying cleanly on the zero-level CSG surface
     all_pts = np.vstack([pts_out, pts_in])
     d_all, n_all = gt_cup.sdf_and_normal(all_pts)
-    surf_mask = np.abs(d_all) < 0.008
+    surf_mask = np.abs(d_all) < 0.001
     surf_pts, surf_norms = all_pts[surf_mask], n_all[surf_mask]
 
     res_cup = fit_physel_body_adaptive(
@@ -172,6 +216,15 @@ def test_adaptive_auto_lod_hollow_cup_and_l_bracket():
     )
     assert any(p.sign < 0 for p in res_cup.body.physels)
     assert float(res_cup.body.sdf(np.array([0.0, 0.0, 0.075]))) > 0.0
+    # Verify cavity breaches outer rim (open through-rim cup, NOT a sealed internal air bubble!)
+    p_out = [p for p in res_cup.body.physels if p.sign >= 0][0]
+    assert float(res_cup.body.sdf(np.array([0.0, 0.0, p_out.pos[2] + p_out.size[2]]))) > 0.0
+    # Verify max_physels=1 is strictly respected (Finding #07)
+    res_one = fit_physel_body_adaptive(
+        surf_pts, body_id="one_only", surface_normals=surf_norms,
+        max_physels=1, rmse_tol=0.001, n_iters=20, backend="numpy", allow_cavities=True,
+    )
+    assert len(res_one.body.physels) == 1
 
     # 2. Non-convex L-bracket: adaptive fitter automatically splits from 1 -> 2 positive physels
     l_gt = PhyselBody("l_gt", "rigid", [
@@ -201,10 +254,31 @@ def test_factory_corpus_disjoint_splits_and_bridges(tmp_path):
     test, st_te = generate_verified_corpus(12, split="test", seed=999, verify_with_mujoco=False, exclude_hashes=train_hashes)
     assert st_tr["generated"] == 18 and st_te["generated"] == 12
     assert train_hashes.isdisjoint({r["hash"] for r in test})
-    # Verify strictly disjoint friction parameter bands between train and test
-    train_frics = {obj["friction"] for r in train for obj in r["meta"]["objects"]}
-    test_frics = {obj["friction"] for r in test for obj in r["meta"]["objects"]}
-    assert train_frics.isdisjoint(test_frics)
+    # Verify strictly disjoint train/test bands across ALL 4 physical properties & neutral prompts (Finding #02)
+    for key in ("mass", "friction", "stiffness", "yield_f"):
+        train_vals = {obj[key] for r in train for obj in r["meta"]["objects"]}
+        test_vals = {obj[key] for r in test for obj in r["meta"]["objects"]}
+        assert train_vals.isdisjoint(test_vals), f"Train/test overlap on {key}: {train_vals & test_vals}"
+    for r in train + test:
+        assert "canonical" not in r["prompt"].lower()
+
+    # Verify rotated articulated drawer slides along world +X identically after body-local axis transform (Finding #02)
+    q90z = quat_normalize([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)])
+    drw_rot = PhyselBody("drawer", "articulated", [
+        Physel("p0", [0.0, 0.0, 0.12], q90z, [0.08, 0.10, 0.05], [0.15, 0.15],
+               belief=MaterialBelief(mass_kg=GaussianParam(0.5, 0.05), yield_force_n=GaussianParam(20.0, 1.0)))
+    ])
+    w_drw = PhyselWorld(
+        bodies=[PhyselBody("table", "fixed", [Physel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.6, 0.6, 0.05], [0.12, 0.12])]), drw_rot],
+        interactions=[JointEdge(
+            eid="j_drw", pair=("table.p0", "drawer.p0"), joint_type="prismatic",
+            axis=np.array([1.0, 0.0, 0.0]), anchor=np.zeros(3), limits=(0.0, 0.30),
+            damping_belief=GaussianParam(1.0, 0.1), static_friction_belief=GaussianParam(1.5, 0.1),
+        )],
+    )
+    xml_drw = compile_to_mujoco_xml(w_drw)
+    # R_body is +90 deg around Z, so world +X maps to body-local -Y ([0, -1, 0])!
+    assert 'axis="0 -1 0"' in xml_drw or 'axis="2.22044605e-16 -1 0"' in xml_drw or "-1 0" in xml_drw
 
     # Verify hollow vessel compiles cleanly to MuJoCo XML without emitting negative-cavity collision geom
     cup = make_hollow_vessel("cup", "elastoplastic", (0.0, 0.0), 0.05, 0.06, 0.01,

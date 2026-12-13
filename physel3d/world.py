@@ -92,13 +92,21 @@ class PhyselWorld:
                 if body_a.container_id == body_b.id or body_b.container_id == body_a.id:
                     continue
                 for physel_a in body_a.physels:
+                    if physel_a.sign < 0:
+                        continue
                     for physel_b in body_b.physels:
+                        if physel_b.sign < 0:
+                            continue
                         center_a, radius_a = physel_a.pos, physel_a.bounding_radius()
                         center_b, radius_b = physel_b.pos, physel_b.bounding_radius()
-                        center_distance = np.linalg.norm(center_b - center_a)
+                        center_distance = float(np.linalg.norm(center_b - center_a))
                         if center_distance > radius_a + radius_b + prox_thresh:
                             continue
-                        center_direction = (center_b - center_a) / max(center_distance, 1e-12)
+                        center_direction = (
+                            (center_b - center_a) / center_distance
+                            if center_distance >= 1e-12
+                            else np.array([0.0, 0.0, 1.0], dtype=float)
+                        )
                         midpoint = (center_a + center_b) / 2.0
                         starts = [
                             self._project_to_surface(physel_a, center_b),
@@ -117,10 +125,20 @@ class PhyselWorld:
                         gap = max(0.0, signed_gap)
                         if gap > prox_thresh:
                             continue
-                        raw_normal = np.asarray(normal_a) - np.asarray(normal_b)
-                        if np.linalg.norm(raw_normal) < 1e-12:
+                        # Reject candidate contact witnesses carved away by a subtractive CSG cavity
+                        if any(p.sign < 0 for p in body_a.physels) and float(body_a.sdf(witness)) > prox_thresh:
+                            continue
+                        if any(p.sign < 0 for p in body_b.physels) and float(body_b.sdf(witness)) > prox_thresh:
+                            continue
+                        raw_normal = np.asarray(normal_a, dtype=float) - np.asarray(normal_b, dtype=float)
+                        raw_norm = float(np.linalg.norm(raw_normal))
+                        if not np.isfinite(raw_norm) or raw_norm < 1e-12:
                             raw_normal = center_direction
-                        normal = raw_normal / np.linalg.norm(raw_normal)
+                            raw_norm = float(np.linalg.norm(raw_normal))
+                        if not np.isfinite(raw_norm) or raw_norm < 1e-12:
+                            raw_normal = np.array([0.0, 0.0, 1.0], dtype=float)
+                            raw_norm = 1.0
+                        normal = raw_normal / raw_norm
                         if np.dot(normal, normal_a) < 0:
                             normal = -normal
                         relative_velocity = physel_b.lin_vel - physel_a.lin_vel

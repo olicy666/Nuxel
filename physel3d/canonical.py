@@ -72,14 +72,17 @@ def _canonicalize_axisymmetric_rot(R: np.ndarray) -> tuple[np.ndarray, np.ndarra
     """Canonicalize an axisymmetric Z-aligned frame (removing arbitrary yaw spin around local Z)."""
     z_axis = R[:, 2].copy()
     z_axis /= max(np.linalg.norm(z_axis), 1e-12)
+    z_axis = np.where(np.abs(z_axis) < 1e-12, 0.0, z_axis)
+    z_axis /= max(np.linalg.norm(z_axis), 1e-12)
     # Superquadric is symmetric under z -> -z: map local Z into canonical world hemisphere
     for c in z_axis:
-        if abs(c) > 1e-4:
+        if abs(c) > 1e-6:
             if c < 0.0:
                 z_axis = -z_axis
             break
-    # Least-aligned world basis axis prevents discontinuous gimbal flip
-    basis_idx = int(np.argmin(np.abs(z_axis)))
+    # Deterministic least-aligned world basis axis (tolerance guards 1-ULP ties at 0)
+    abs_z = np.abs(z_axis)
+    basis_idx = int(np.flatnonzero(abs_z <= abs_z.min() + 1e-9)[0])
     ref = np.zeros(3, dtype=float)
     ref[basis_idx] = 1.0
     x_axis = ref - np.dot(ref, z_axis) * z_axis
@@ -98,34 +101,34 @@ def canonicalize_physel(physel: Physel) -> Physel:
     size = p.size.copy()
     e1, e2 = float(p.eps[0]), float(p.eps[1])
 
-    # Strict mathematical symmetry thresholds (preserve exact SDF < 1e-8 m on non-symmetric shapes)
-    is_isotropic_eps = abs(e1 - e2) < 1e-6 and (abs(e1 - 1.0) < 1e-5 or max(e1, e2) < 0.45)
-    is_circular_xy = abs(e2 - 1.0) < 1e-5 and abs(size[0] - size[1]) / max(size[0], size[1], 1e-9) < 1e-5
+    # Exact symmetry thresholds (preserve exact SDF < 1e-9 m; never average away true anisotropy)
+    is_isotropic_eps = abs(e1 - e2) < 1e-8
+    max_xy = max(float(size[0]), float(size[1]), 1e-9)
+    max_all = max(float(np.max(size)), 1e-9)
+    is_circular_xy = abs(e2 - 1.0) < 1e-8 and abs(size[0] - size[1]) / max_xy < 1e-9
     is_sphere_like = (
-        abs(e1 - 1.0) < 1e-5
-        and abs(e2 - 1.0) < 1e-5
-        and max(abs(size[0] - size[1]), abs(size[1] - size[2])) / max(float(np.max(size)), 1e-9) < 1e-5
+        abs(e1 - 1.0) < 1e-8
+        and abs(e2 - 1.0) < 1e-8
+        and max(abs(size[0] - size[1]), abs(size[1] - size[2])) / max_all < 1e-9
     )
 
     if is_sphere_like:
-        # Fully rotationally symmetric sphere -> canonical identity frame
-        mean_r = float(np.mean(size))
+        # Exact sphere -> canonical identity frame without distorting radii
         R_best = np.eye(3, dtype=float)
         P_best = R.T
-        size_best = np.array([mean_r, mean_r, mean_r], dtype=float)
+        size_best = size.copy()
     elif is_circular_xy and not is_isotropic_eps:
-        # Cylinder / capsule symmetric around local Z
+        # Exact cylinder / capsule symmetric around local Z
         R_best, P_best = _canonicalize_axisymmetric_rot(R)
-        r_xy = 0.5 * (size[0] + size[1])
-        size_best = np.array([r_xy, r_xy, size[2]], dtype=float)
+        size_best = size.copy()
     elif is_isotropic_eps:
-        # Exact-axis octahedral group O (e1 == e2: X, Y, Z share identical exponent)
+        # Exact-axis octahedral group O (e1 == e2 => X, Y, Z share identical exponent 2/e1)
         candidates = []
         for P, perm in OCTAHEDRAL_GROUP:
             s_new = size[list(perm)]
-            if s_new[0] + 1e-7 >= s_new[1] and s_new[1] + 1e-7 >= s_new[2]:
+            if s_new[0] + 1e-9 >= s_new[1] and s_new[1] + 1e-9 >= s_new[2]:
                 R_new = R @ P
-                candidates.append((_matrix_key(R_new), R_new, P, s_new))
+                candidates.append((_matrix_key(R_new, decimals=6), R_new, P, s_new))
         candidates.sort(key=lambda item: item[0], reverse=True)
         _, R_best, P_best, size_best = candidates[0]
     else:
@@ -133,9 +136,9 @@ def canonicalize_physel(physel: Physel) -> Physel:
         candidates = []
         for P, perm in D4_Z_GROUP:
             s_new = size[list(perm)]
-            if s_new[0] + 1e-7 >= s_new[1]:
+            if s_new[0] + 1e-9 >= s_new[1]:
                 R_new = R @ P
-                candidates.append((_matrix_key(R_new), R_new, P, s_new))
+                candidates.append((_matrix_key(R_new, decimals=6), R_new, P, s_new))
         candidates.sort(key=lambda item: item[0], reverse=True)
         _, R_best, P_best, size_best = candidates[0]
 
@@ -185,7 +188,15 @@ def canonicalize_body(
         vol = round(p.volume_estimate(), 7)
         qpos = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.pos)
         qsize = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.size)
-        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize)
+        qeps = tuple(int(round(float(v) * 1000.0)) for v in p.eps)
+        qquat = tuple(int(round(float(v) * 10000.0)) for v in p.quat)
+        qmat = (
+            round(float(p.belief.mass_kg.mean), 5),
+            round(float(p.belief.friction.mean), 4),
+            round(float(p.belief.stiffness_npm.mean), 2),
+            round(float(p.belief.yield_force_n.mean), 3),
+        )
+        return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, qmat)
 
     canon_physels.sort(key=_physel_key)
     pid_remap: dict[str, str] = {}
@@ -294,7 +305,17 @@ def canonicalize_world(
         mass = round(b.total_mass_belief().mean, 4)
         qcom = tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in com)
         p_sig = tuple(
-            (p.level, -p.sign, int(np.floor((p.volume_estimate() / (scale_ref**3)) * 100.0 + 0.5)))
+            (
+                p.level,
+                -p.sign,
+                int(np.floor((p.volume_estimate() / (scale_ref**3)) * 100.0 + 0.5)),
+                tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in p.pos),
+                tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in p.size),
+                tuple(int(round(float(v) * 1000.0)) for v in p.eps),
+                tuple(int(round(float(v) * 10000.0)) for v in p.quat),
+                round(float(p.belief.mass_kg.mean), 5),
+                round(float(p.belief.friction.mean), 4),
+            )
             for p in b.physels
         )
         return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, p_sig)

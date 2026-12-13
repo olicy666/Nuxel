@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import re
 from abc import ABC, abstractmethod
@@ -161,7 +162,7 @@ class PhysicsCompilerLoop:
             image_paths: list[str] | None = None) -> dict:
         current_world = world
         feedback_history, history = [], []
-        probes_used = compiler_repairs = parse_errors = 0
+        probes_used = compiler_repairs = parse_errors = llm_calls = 0
         crushed = False
         first_try_crushed = False
         allow_probe = self.max_rounds > 1
@@ -177,14 +178,24 @@ class PhysicsCompilerLoop:
                         if self.prober.needs_probing(current_world, b_obj.id, uncertainty_thresh=0.25):
                             try:
                                 sel = self.prober.select_safe_probe(current_world, b_obj.id)
-                                p0 = b_obj.physels[0]
-                                recs.append({
-                                    "body_id": b_obj.id,
-                                    "pid": p0.pid,
-                                    **sel["probe_action"],
-                                    "cbf_safe_limit_n": round(float(p0.belief.yield_force_n.lower_bound(2.0)), 3),
-                                    "expected_info_gain_nats": round(float(sel["expected_info_gain_nats"]), 3),
-                                })
+                                solids = [p for p in b_obj.physels if p.sign >= 0]
+                                p0 = solids[0] if solids else b_obj.physels[0]
+                                if sel.get("abstained") or sel.get("probe_action") is None:
+                                    recs.append({
+                                        "body_id": b_obj.id,
+                                        "pid": p0.pid,
+                                        "abstained": True,
+                                        "reason": sel.get("reason", "safe_limit_zero"),
+                                        "cbf_safe_limit_n": round(float(sel.get("safe_limit_n", 0.0)), 4),
+                                    })
+                                else:
+                                    recs.append({
+                                        "body_id": b_obj.id,
+                                        "pid": p0.pid,
+                                        **sel["probe_action"],
+                                        "cbf_safe_limit_n": round(float(sel.get("safe_limit_n", p0.belief.yield_force_n.lower_bound(2.0))), 3),
+                                        "expected_info_gain_nats": round(float(sel["expected_info_gain_nats"]), 3),
+                                    })
                             except RuntimeError:
                                 pass
                     if recs:
@@ -194,14 +205,15 @@ class PhysicsCompilerLoop:
                 representation = representation_fn(current_world)
             prompt = build_physir_user_prompt(task_instruction, representation, feedback_history)
             try:
+                llm_calls += 1
                 raw_text = self.backend.complete(sys_prompt, prompt, image_paths)
                 decision = parse_llm_json(raw_text)
             except ValueError as exc:
                 parse_errors += 1
+                history.append({"round": round_index + 1, "error": str(exc)})
                 if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
                     feedback_history.append(f"JSON parse error: {exc}")
                     continue
-                history.append({"round": round_index + 1, "error": str(exc)})
                 break
             kind = decision.get("decision")
             if kind == "probe":
@@ -234,6 +246,10 @@ class PhysicsCompilerLoop:
                 if env_probe_fn is None:
                     raise RuntimeError("probe decision requires env_probe_fn")
                 observation = env_probe_fn(action)
+                if isinstance(observation, dict) and observation.get("crushed"):
+                    crushed = True
+                    if round_index == 0:
+                        first_try_crushed = True
                 obs_vec = observation.get("observation", observation) if isinstance(observation, dict) else observation
                 calibration = self.calibrator.update(current_world, body.id, pid, action, obs_vec)
                 probes_used += 1
@@ -250,8 +266,9 @@ class PhysicsCompilerLoop:
                 continue
             if kind == "patch_scene":
                 patch_ops = decision.get("patch_ops") or []
+                candidate_world = copy.deepcopy(current_world)
                 try:
-                    current_world.apply_patch(patch_ops)
+                    candidate_world.apply_patch(patch_ops)
                 except (ValueError, KeyError, TypeError, AttributeError) as exc:
                     parse_errors += 1
                     msg = f"invalid patch_ops: {exc}"
@@ -261,14 +278,21 @@ class PhysicsCompilerLoop:
                         compiler_repairs += 1
                     continue
                 if eval_execute_fn:
-                    result = eval_execute_fn(current_world, {"patch_ops": patch_ops})
+                    result = eval_execute_fn(candidate_world, {"patch_ops": patch_ops})
                 elif self.verifier:
-                    result = self.verifier.verify_rollout(current_world)
+                    result = self.verifier.verify_rollout(candidate_world)
                 else:
                     result = {"passed": True}
+                step_crushed = bool(result.get("crushed", result.get("crush_events")))
+                if round_index == 0 and step_crushed:
+                    first_try_crushed = True
+                crushed = crushed or step_crushed
+                # Transactional commit: only commit accepted (or non-crushing) candidate worlds
+                if result.get("passed", False) or not step_crushed:
+                    current_world = candidate_world
                 history.append({"round": round_index + 1, "decision": kind, "patch_ops": patch_ops, "result": result})
                 if result.get("passed", False):
-                    return self._result(True, crushed, round_index + 1, probes_used,
+                    return self._result(True, crushed, llm_calls, probes_used,
                                         compiler_repairs, parse_errors, current_world, history, first_try_crushed)
                 if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
                     feedback_history.append(result.get("diagnostics_text", str(result)))
@@ -287,11 +311,11 @@ class PhysicsCompilerLoop:
                 step_crushed = bool(result.get("crushed", result.get("crush_events")))
                 if round_index == 0 and step_crushed:
                     first_try_crushed = True
-                crushed = step_crushed
+                crushed = crushed or step_crushed
                 history.append({"round": round_index + 1, "decision": kind, "execute_action": action,
                                 "result": result})
                 if result.get("passed", False):
-                    return self._result(True, crushed, round_index + 1, probes_used,
+                    return self._result(True, crushed, llm_calls, probes_used,
                                         compiler_repairs, parse_errors, current_world, history, first_try_crushed)
                 if self.use_compiler_feedback and round_index + 1 < self.max_rounds:
                     feedback_history.append(result.get("diagnostics_text", str(result)))
@@ -299,15 +323,18 @@ class PhysicsCompilerLoop:
                 continue
             error = f"invalid decision {kind!r}"
             parse_errors += 1
+            history.append({"round": round_index + 1, "error": error})
             feedback_history.append(error)
-        return self._result(False, crushed, min(self.max_rounds, len(history)), probes_used,
+        return self._result(False, crushed, llm_calls, probes_used,
                             compiler_repairs, parse_errors, current_world, history, first_try_crushed)
 
     @staticmethod
     def _result(success, crushed, rounds_used, probes_used, compiler_repairs,
                 parse_errors, final_world, history, first_try_crushed=False):
         return {"success": bool(success), "crushed": bool(crushed),
+                "ever_crushed": bool(crushed),
                 "first_try_crushed": bool(first_try_crushed),
                 "rounds_used": int(rounds_used),
+                "llm_calls": int(rounds_used),
                 "probes_used": int(probes_used), "compiler_repairs": int(compiler_repairs),
                 "parse_errors": int(parse_errors), "final_world": final_world, "history": history}

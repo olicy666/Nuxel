@@ -38,19 +38,31 @@ def _test_worlds() -> list[tuple[str, PhyselWorld]]:
     combo = PhyselWorld(
         field=PhysicsField.moon(),
         bodies=[table, hollow_cup, hollow_bowl, drw],
-        interactions=[JointEdge("j0", ("table.top", "drawer.d"), "prismatic", np.array([1.0, 0.0, 0.0]),
-                                np.zeros(3), (0.0, 0.30), GaussianParam(2.0, 0.2), GaussianParam(2.2, 0.2))],
+        interactions=[JointEdge(
+            eid="j0", pair=("table.top", "drawer.d"), joint_type="prismatic",
+            axis=np.array([1.0, 0.0, 0.0]), anchor=np.zeros(3), limits=(0.0, 0.30),
+            damping_belief=GaussianParam(2.2, 0.2), static_friction_belief=GaussianParam(2.0, 0.2),
+        )],
     )
-    # Deliberately overlapping cyclic support pair (tests Tarjan SCC condensation)
-    ov_a = PhyselBody("ov_a", "rigid", [Physel("p0", [0.0, 0.0, 0.05], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
-    ov_b = PhyselBody("ov_b", "rigid", [Physel("p0", [0.015, 0.0, 0.052], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
+    # True bidirectional cyclic dependency pair (exercising Tarjan SCC condensation)
+    cyc_a = PhyselBody("cyc_a", "rigid", [Physel("p0", [0.0, 0.0, 0.05], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
+    cyc_b = PhyselBody("cyc_b", "rigid", [Physel("p0", [0.14, 0.0, 0.052], [1, 0, 0, 0], [0.06, 0.05, 0.05], [0.2, 0.2])])
+    cyc_world = PhyselWorld(
+        bodies=[cyc_a, cyc_b],
+        interactions=[
+            JointEdge("j_ab", ("cyc_a.p0", "cyc_b.p0"), "prismatic", np.array([1.0, 0.0, 0.0]),
+                      np.zeros(3), (0.0, 0.1), GaussianParam(1.0, 0.1), GaussianParam(1.0, 0.1)),
+            JointEdge("j_ba", ("cyc_b.p0", "cyc_a.p0"), "prismatic", np.array([-1.0, 0.0, 0.0]),
+                      np.zeros(3), (0.0, 0.1), GaussianParam(1.0, 0.1), GaussianParam(1.0, 0.1)),
+        ],
+    )
     return [
         ("rounded_box", b1["rounded_box"]),
         ("l_bracket", b1["l_bracket"]),
         ("hollow_cup_bowl_moon", combo),
         ("stacked_blocks", PhyselWorld(bodies=[table, stacked_1, stacked_2])),
         ("multi_body_desk", b1["multi_body_desk"]),
-        ("cyclic_overlap_scc", PhyselWorld(bodies=[ov_a, ov_b])),
+        ("cyclic_overlap_scc", cyc_world),
     ]
 
 
@@ -65,11 +77,14 @@ def run(out_dir: str = "results_v02", n_trials: int = 40) -> dict:
     for name, world in _test_worlds():
         ref_canon = canonicalize_world(world, rename_bodies=True, rename_physels=True)
         ref_str = tok.encode_to_str(ref_canon, canonicalize=False)
+        # Verify canonicalized world matches ORIGINAL uncanonicalized world geometry (union SDF over all bodies)
+        orig_union_sdf = np.min(np.stack([b.sdf(probe_pts) for b in world.bodies], axis=0), axis=0)
+        ref_union_sdf = np.min(np.stack([b.sdf(probe_pts) for b in ref_canon.bodies], axis=0), axis=0)
+        max_sdf_err = float(np.max(np.abs(orig_union_sdf - ref_union_sdf)))
         raw_strs = set()
         canon_strs = set()
         raw_matches = 0
         canon_matches = 0
-        max_sdf_err = 0.0
         t_start = time.perf_counter()
 
         for _ in range(int(n_trials)):

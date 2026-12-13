@@ -196,47 +196,71 @@ class Physel:
             raise ValueError("size must be positive")
 
     def _sdf_local(self, points):
+        """Homogeneous log-domain radial superquadric SDF (zero sign-flip near center)."""
         points = np.asarray(points, dtype=float)
         scalar = points.ndim == 1
         x = points.reshape(-1, 3)
-        ax, ay, az = self.size
-        e1, e2 = self.eps
-        radius = np.linalg.norm(x, axis=1)
-        absolute = np.abs(x)
+        ax, ay, az = float(self.size[0]), float(self.size[1]), float(self.size[2])
+        e1, e2 = float(self.eps[0]), float(self.eps[1])
+        r = np.linalg.norm(x, axis=1)
+        origin = r < 1e-12
+        r_safe = np.where(origin, 1.0, r)
+        u = x / r_safe[:, None]
+        u[origin] = np.array([1.0, 0.0, 0.0])
+
+        abs_u = np.abs(u)
+        ux_s = abs_u[:, 0] / ax
+        uy_s = abs_u[:, 1] / ay
+        uz_s = abs_u[:, 2] / az
         p = 2.0 / e2
         q = 2.0 / e1
-        u = (absolute[:, 0] / ax) ** p + (absolute[:, 1] / ay) ** p
-        u_safe = np.where(u > 1e-30, u, 1.0)
-        A = np.where(u > 1e-30, u_safe ** (e2 / e1), 0.0)
-        z_ratio = absolute[:, 2] / az
-        z_safe = np.where(z_ratio > 1e-30, z_ratio, 1.0)
-        F = A + np.where(z_ratio > 1e-30, z_safe ** q, 0.0)
-        F_safe = np.where(F > 1e-30, F, 1.0)
-        C = np.where(F > 1e-30, F_safe ** (-e1 / 2.0), 0.0)
-        d_solid = radius * (1.0 - C)
-        origin = radius < 1e-12
-        du = np.zeros_like(x)
-        x0_safe = np.where(absolute[:, 0] > 1e-30, absolute[:, 0], 1.0)
-        x1_safe = np.where(absolute[:, 1] > 1e-30, absolute[:, 1], 1.0)
-        du[:, 0] = np.where(
-            absolute[:, 0] > 1e-30,
-            p * np.sign(x[:, 0]) * (x0_safe ** (p - 1.0)) / (ax ** p),
+
+        # Stabilized log-domain directional surface radius rho(u) = F(u)^(-e1 / 2)
+        m_xy = np.maximum(ux_s, uy_s)
+        has_xy = m_xy > 1e-30
+        m_xy_safe = np.where(has_xy, m_xy, 1.0)
+        rx = np.where(has_xy, ux_s / m_xy_safe, 0.0)
+        ry = np.where(has_xy, uy_s / m_xy_safe, 0.0)
+        rx_p = rx ** p
+        ry_p = ry ** p
+        d_xy = np.where(has_xy, rx_p + ry_p, 1.0)
+        log_A = np.where(has_xy, (e2 / e1) * (p * np.log(m_xy_safe) + np.log(d_xy)), -1e30)
+
+        has_z = uz_s > 1e-30
+        uz_safe = np.where(has_z, uz_s, 1.0)
+        log_B = np.where(has_z, q * np.log(uz_safe), -1e30)
+
+        log_F = np.logaddexp(log_A, log_B)
+        rho = np.exp(-0.5 * e1 * log_F)
+        d_solid = r - rho
+
+        # Exact analytical gradient of d_solid = r - rho(x / r) with zero cancellation
+        w_A = np.exp(np.clip(log_A - log_F, -745.0, 0.0))
+        drho_du = np.zeros_like(u)
+        # p >= 1 so rx**(p-1) is smooth and finite even at u_x == 0
+        rx_pm1 = np.where(rx > 0.0, rx ** (p - 1.0), 1.0 if abs(p - 1.0) < 1e-12 else 0.0)
+        ry_pm1 = np.where(ry > 0.0, ry ** (p - 1.0), 1.0 if abs(p - 1.0) < 1e-12 else 0.0)
+        drho_du[:, 0] = np.where(
+            has_xy,
+            -rho * w_A * np.sign(u[:, 0]) * rx_pm1 / (ax * m_xy_safe * d_xy),
             0.0,
         )
-        du[:, 1] = np.where(
-            absolute[:, 1] > 1e-30,
-            p * np.sign(x[:, 1]) * (x1_safe ** (p - 1.0)) / (ay ** p),
+        drho_du[:, 1] = np.where(
+            has_xy,
+            -rho * w_A * np.sign(u[:, 1]) * ry_pm1 / (ay * m_xy_safe * d_xy),
             0.0,
         )
-        dF = np.zeros_like(x)
-        u_factor = np.where(u > 1e-30, u_safe ** (e2 / e1 - 1.0), 0.0)
-        dF[:, :2] = (e2 / e1) * u_factor[:, None] * du[:, :2]
-        z_factor = np.where(z_ratio > 1e-30, z_safe ** (q - 1.0), 0.0)
-        dF[:, 2] = q * np.sign(x[:, 2]) * z_factor / az
-        f_factor = np.where(F > 1e-30, F_safe ** (-e1 / 2.0 - 1.0), 0.0)
-        r_safe = np.maximum(radius[:, None], 1e-12)
-        grad = (1.0 - C)[:, None] * x / r_safe + (radius * e1 / 2.0 * f_factor)[:, None] * dF
-        d_solid[origin] = -np.min(self.size)
+        # w_B / |u_z| = exp((q-1)*log(uz_s) - log(az) - log_F), finite even as u_z -> 0
+        log_z_coeff = np.where(has_z, (q - 1.0) * np.log(uz_safe) - np.log(az) - log_F, -1e30)
+        z_coeff = np.where(has_z, np.exp(np.clip(log_z_coeff, -745.0, 50.0)), 0.0)
+        drho_du[:, 2] = -rho * np.sign(u[:, 2]) * z_coeff
+
+        # Tangential projection g_perp = drho_du - (u . drho_du) u eliminates radial cancellation
+        radial_dot = np.sum(u * drho_du, axis=1, keepdims=True)
+        g_perp = drho_du - radial_dot * u
+        grad = u - g_perp / r_safe[:, None]
+
+        d_solid[origin] = -min(ax, ay, az)
         grad[origin] = np.array([1.0, 0.0, 0.0])
         if self.shell > 0.0:
             inside = d_solid < 0.0
@@ -246,7 +270,7 @@ class Physel:
             distance = d_solid
         normal = grad / np.maximum(np.linalg.norm(grad, axis=1, keepdims=True), 1e-12)
         if scalar:
-            return distance[0], grad[0], normal[0]
+            return float(distance[0]), grad[0], normal[0]
         return distance, grad, normal
 
     def euclidean_sdf_and_normal(self, points):

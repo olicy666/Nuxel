@@ -11,6 +11,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
+from scipy.optimize import linear_sum_assignment
 
 from physel3d.bridges.blender_bridge import render_with_bpy
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
@@ -26,85 +27,198 @@ def _load_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def _gt_dynamic_objects_unquantized(gt_record: dict) -> list[dict]:
+    """Reconstruct exact unquantized dynamic object targets directly from meta."""
+    meta = gt_record["meta"]
+    objs = []
+    base_top_z = 0.0
+    for item in meta["objects"]:
+        sz = float(item["sz"])
+        if item.get("stacked_on"):
+            cz = base_top_z + sz + 0.001
+        elif item.get("joint"):
+            cz = sz + 0.06
+        else:
+            cz = sz + 0.001
+            base_top_z = 2.0 * sz + 0.001
+        objs.append({
+            "pos": np.array([float(item["x"]), float(item["y"]), cz], dtype=float),
+            "size": np.array([float(item["sx"]), float(item["sy"]), sz], dtype=float),
+            "regime": item["regime"],
+            "mass": float(item["mass"]),
+            "friction": float(item["friction"]),
+            "stiffness": float(item["stiffness"]),
+            "yield_f": float(item["yield_f"]),
+            "hollow": bool(item.get("hollow", False)),
+            "joint": item.get("joint"),
+        })
+    return objs
+
+
+def _hungarian_3d_match(gt_objs: list[dict], pr_dyn: list) -> tuple[list[tuple[dict, object]], int]:
+    """Optimal 3D Hungarian matching with shape + regime costs (eliminates stacked-block XY swaps)."""
+    n_g, n_p = len(gt_objs), len(pr_dyn)
+    if n_g == 0 or n_p == 0:
+        return [], abs(n_g - n_p)
+    cost = np.zeros((n_g, n_p), dtype=float)
+    for i, g in enumerate(gt_objs):
+        for j, pb in enumerate(pr_dyn):
+            p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+            d3 = float(np.linalg.norm(pb.com_world() - g["pos"]))
+            dsz = float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"])))
+            reg_pen = 0.0 if pb.regime == g["regime"] else 0.35
+            cav_pen = 0.0 if any(p.sign < 0 for p in pb.physels) == g["hollow"] else 0.25
+            cost[i, j] = d3 + 0.5 * dsz + reg_pen + cav_pen
+    row_ind, col_ind = linear_sum_assignment(cost)
+    pairs = [(gt_objs[i], pr_dyn[j]) for i, j in zip(row_ind, col_ind)]
+    return pairs, abs(n_g - n_p)
+
+
 def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, verifier: MuJoCoVerifier | None) -> dict:
-    gt_world = tok.decode_from_str(gt_record["canonical_tokens"])
+    gt_world_q = tok.decode_from_str(gt_record["canonical_tokens"], strict=True)
     try:
-        pred_world = tok.decode_from_str(pred_text)
+        pred_world = tok.decode_from_str(pred_text, strict=True)
     except Exception as exc:
-        return {"grammar_valid": False, "mujoco_stable": False, "error": str(exc)}
+        return {
+            "grammar_valid": False,
+            "mujoco_stable": False,
+            "active_probe_ok": False,
+            "joint_success": False,
+            "error": str(exc),
+        }
 
-    if not pred_world.bodies or any(len(b.physels) == 0 for b in pred_world.bodies):
-        return {"grammar_valid": False, "mujoco_stable": False, "error": "empty body/physels"}
-
-    # Gravity accuracy
-    gz_gt = float(gt_world.field.gravity_mps2[2])
+    # Gravity accuracy vs unquantized GT gravity
+    gz_gt = float(gt_world_q.field.gravity_mps2[2])
     gz_pr = float(pred_world.field.gravity_mps2[2])
-    gravity_ok = abs(gz_pr - gz_gt) < 0.30
+    gxy_pr = float(np.hypot(pred_world.field.gravity_mps2[0], pred_world.field.gravity_mps2[1]))
+    gravity_ok = (abs(gz_pr - gz_gt) < 0.30) and (gxy_pr < 0.20)
 
     # Topology accuracy: exact body count, hollow CSG cavity presence, articulated joint presence
-    gt_has_cav = any(p.sign < 0 for b in gt_world.bodies for p in b.physels)
+    gt_has_cav = any(p.sign < 0 for b in gt_world_q.bodies for p in b.physels)
     pr_has_cav = any(p.sign < 0 for b in pred_world.bodies for p in b.physels)
-    gt_has_jnt = any(isinstance(e, JointEdge) for e in gt_world.interactions)
+    gt_has_jnt = any(isinstance(e, JointEdge) for e in gt_world_q.interactions)
     pr_has_jnt = any(isinstance(e, JointEdge) for e in pred_world.interactions)
-    topo_ok = (len(pred_world.bodies) == len(gt_world.bodies)) and (pr_has_cav == gt_has_cav) and (pr_has_jnt == gt_has_jnt)
+    topo_ok = (len(pred_world.bodies) == len(gt_world_q.bodies)) and (pr_has_cav == gt_has_cav) and (pr_has_jnt == gt_has_jnt)
 
-    # Match dynamic bodies to GT dynamic bodies by nearest XY
-    gt_dyn = [b for b in gt_world.bodies if b.regime != "fixed"]
+    # 3D Hungarian matching against BOTH unquantized GT meta AND quantized target
+    gt_objs_unq = _gt_dynamic_objects_unquantized(gt_record)
     pr_dyn = [b for b in pred_world.bodies if b.regime != "fixed"]
-    pos_errs, mass_errs, fric_errs, yield_errs = [], [], [], []
-    if gt_dyn and pr_dyn:
-        used = set()
-        for gb in gt_dyn:
-            gcom = gb.com_world()
-            best_j, best_d = None, 1e9
-            for j, pb in enumerate(pr_dyn):
-                if j in used:
-                    continue
-                d = float(np.linalg.norm(pb.com_world()[:2] - gcom[:2]))
-                if d < best_d:
-                    best_d, best_j = d, j
-            if best_j is None:
-                best_j = 0
-            used.add(best_j)
-            pb = pr_dyn[best_j]
-            pos_errs.append(float(np.linalg.norm(pb.com_world() - gcom)))
-            gm = max(gb.total_mass_belief().mean, 1e-4)
-            pm = pb.total_mass_belief().mean
-            mass_errs.append(abs(pm - gm) / gm)
-            gf = max(gb.physels[0].belief.friction.mean, 1e-4)
-            pf = pb.physels[0].belief.friction.mean
-            fric_errs.append(abs(pf - gf) / gf)
-            gy = max(gb.physels[0].belief.yield_force_n.mean, 1e-4)
-            py = pb.physels[0].belief.yield_force_n.mean
-            yield_errs.append(abs(py - gy) / gy)
+    pairs, unmatched = _hungarian_3d_match(gt_objs_unq, pr_dyn)
 
+    pos_errs, mass_errs, fric_errs, stiff_errs, yield_errs = [], [], [], [], []
+    for g, pb in pairs:
+        p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+        pos_errs.append(float(np.linalg.norm(pb.com_world() - g["pos"])))
+        mass_errs.append(abs(pb.total_mass_belief().mean - g["mass"]) / max(g["mass"], 1e-4))
+        fric_errs.append(abs(p_solid.belief.friction.mean - g["friction"]) / max(g["friction"], 1e-4))
+        stiff_errs.append(abs(p_solid.belief.stiffness_npm.mean - g["stiffness"]) / max(g["stiffness"], 1e-4))
+        yield_errs.append(abs(p_solid.belief.yield_force_n.mean - g["yield_f"]) / max(g["yield_f"], 1e-4))
+
+    # Also compute 3D Hungarian position error vs quantized target for codec-floor comparison
+    gt_q_objs = [
+        {
+            "pos": gb.com_world(),
+            "size": next((p for p in gb.physels if p.sign >= 0), gb.physels[0]).size,
+            "regime": gb.regime,
+            "hollow": any(p.sign < 0 for p in gb.physels),
+        }
+        for gb in gt_world_q.bodies if gb.regime != "fixed"
+    ]
+    q_pairs, _ = _hungarian_3d_match(gt_q_objs, pr_dyn)
+    pos_errs_q = [float(np.linalg.norm(pb.com_world() - g["pos"])) for g, pb in q_pairs]
+
+    # Real MuJoCo 4.1.0 rest stability + active functional excitation test
     mj_stable = False
+    active_ok = False
     mj_diag = "mujoco_unavailable"
     if verifier is not None:
         try:
             roll = verifier.verify_rollout(pred_world, duration_s=0.30)
-            mj_stable = bool(roll["passed"])
+            mj_stable = bool(roll["passed"] and roll.get("rest_stable", True))
             mj_diag = roll["diagnostics_text"]
+            if mj_stable and pr_dyn:
+                # Active functional check: drawer pulls along +X; rigid/cup lifts cleanly under 1.4*m*|g|
+                if gt_record["archetype"] == "articulated_drawer_scene":
+                    drw_b = next((b for b in pr_dyn if b.regime == "articulated"), pr_dyn[0])
+                    p0 = drw_b.com_world()
+                    act_roll = verifier.verify_rollout(
+                        pred_world,
+                        applied_forces={drw_b.id: np.array([8.0, 0.0, 0.0, 0.0, 0.0, 0.0])},
+                        duration_s=0.25,
+                    )
+                    p1 = np.asarray(act_roll["final_poses"][drw_b.id]["pos"], dtype=float)
+                    disp = p1 - p0
+                    active_ok = bool(act_roll["passed"] and disp[0] > 0.025 and abs(disp[1]) < 0.02 and abs(disp[2]) < 0.02)
+                else:
+                    tgt = pr_dyn[0]
+                    p0 = tgt.com_world()
+                    fz = 1.45 * max(tgt.total_mass_belief().mean, 0.05) * max(abs(gz_pr), 1.0)
+                    act_roll = verifier.verify_rollout(
+                        pred_world,
+                        applied_forces={tgt.id: np.array([0.0, 0.0, fz, 0.0, 0.0, 0.0])},
+                        duration_s=0.20,
+                    )
+                    p1 = np.asarray(act_roll["final_poses"][tgt.id]["pos"], dtype=float)
+                    active_ok = bool(act_roll["all_finite"] and (p1[2] - p0[2]) > 0.015)
         except Exception as exc:
             mj_stable = False
+            active_ok = False
             mj_diag = f"mujoco_error: {exc}"
+
+    pos_mm = float(1000.0 * np.mean(pos_errs)) if pos_errs else None
+    pos_q_mm = float(1000.0 * np.mean(pos_errs_q)) if pos_errs_q else None
+    mass_pct = float(100.0 * np.mean(mass_errs)) if mass_errs else None
+    fric_pct = float(100.0 * np.mean(fric_errs)) if fric_errs else None
+    stiff_pct = float(100.0 * np.mean(stiff_errs)) if stiff_errs else None
+    yield_pct = float(100.0 * np.mean(yield_errs)) if yield_errs else None
+
+    props_ok = (
+        unmatched == 0
+        and pos_mm is not None and pos_mm < 30.0
+        and mass_pct is not None and mass_pct < 20.0
+        and fric_pct is not None and fric_pct < 25.0
+    )
+    joint_success = bool(gravity_ok and topo_ok and props_ok and mj_stable and active_ok)
 
     return {
         "grammar_valid": True,
         "mujoco_stable": mj_stable,
+        "active_probe_ok": active_ok,
+        "joint_success": joint_success,
         "mujoco_diag": mj_diag,
         "gravity_ok": bool(gravity_ok),
         "topology_ok": bool(topo_ok),
+        "props_ok": bool(props_ok),
         "cavity_match": bool(pr_has_cav == gt_has_cav),
-        "pos_err_mm": float(1000.0 * np.mean(pos_errs)) if pos_errs else None,
-        "mass_rel_err_pct": float(100.0 * np.mean(mass_errs)) if mass_errs else None,
-        "friction_rel_err_pct": float(100.0 * np.mean(fric_errs)) if fric_errs else None,
-        "yield_rel_err_pct": float(100.0 * np.mean(yield_errs)) if yield_errs else None,
+        "pos_err_mm": pos_mm,
+        "pos_err_vs_quant_mm": pos_q_mm,
+        "mass_rel_err_pct": mass_pct,
+        "friction_rel_err_pct": fric_pct,
+        "stiffness_rel_err_pct": stiff_pct,
+        "yield_rel_err_pct": yield_pct,
     }
 
 
-def evaluate_bench8(out_dir: Path, preds_json: Path, test_jsonl: Path) -> dict:
-    raw = json.loads(preds_json.read_text(encoding="utf-8"))
+def evaluate_bench8(out_dir: Path, preds_jsons: list[Path], test_jsonl: Path) -> dict:
+    raw = {"model_path": "", "n_test": 0, "conditions": {}}
+    for pjson in preds_jsons:
+        part = json.loads(pjson.read_text(encoding="utf-8"))
+        raw["model_path"] = part.get("model_path", raw["model_path"])
+        raw["n_test"] = part.get("n_test", raw["n_test"])
+        raw["conditions"].update(part.get("conditions", {}))
+    # Preserve canonical presentation order
+    preferred = [
+        "ZeroShot_N0", "OneShot_N0",
+        "LoRA_NonCanonical_N400_S100", "LoRA_Canonical_N400_S100",
+        "LoRA_Canonical_N100_S150", "LoRA_Canonical_N400_S150", "LoRA_Canonical_N1200_S150",
+        "LoRA_Canonical_N1200_S300",
+    ]
+    ordered_conds = {k: raw["conditions"][k] for k in preferred if k in raw["conditions"]}
+    for k, v in raw["conditions"].items():
+        if k not in ordered_conds:
+            ordered_conds[k] = v
+    raw["conditions"] = ordered_conds
+
     test_records = {r["id"]: r for r in _load_jsonl(test_jsonl)}
     tok = PhyselTokenizer(n_bins=256)
     try:
@@ -132,15 +246,23 @@ def evaluate_bench8(out_dir: Path, preds_json: Path, test_jsonl: Path) -> dict:
             "final_loss": cdata["train_info"].get("final_loss"),
             "grammar_valid_pct": float(100.0 * np.mean([r["grammar_valid"] for r in rows])),
             "mujoco_stable_pct": float(100.0 * np.mean([r["mujoco_stable"] for r in rows])),
+            "active_probe_ok_pct": float(100.0 * np.mean([r.get("active_probe_ok", False) for r in rows])),
+            "joint_success_pct": float(100.0 * np.mean([r.get("joint_success", False) for r in rows])),
             "gravity_acc_pct": float(100.0 * np.mean([r.get("gravity_ok", False) for r in rows])),
             "topology_acc_pct": float(100.0 * np.mean([r.get("topology_ok", False) for r in rows])),
             "pos_err_mm_valid": float(np.mean([r["pos_err_mm"] for r in valid if r["pos_err_mm"] is not None])) if valid else None,
+            "pos_err_vs_quant_mm_valid": float(np.mean([r["pos_err_vs_quant_mm"] for r in valid if r["pos_err_vs_quant_mm"] is not None])) if valid else None,
             "mass_rel_err_pct_valid": float(np.mean([r["mass_rel_err_pct"] for r in valid if r["mass_rel_err_pct"] is not None])) if valid else None,
             "friction_rel_err_pct_valid": float(np.mean([r["friction_rel_err_pct"] for r in valid if r["friction_rel_err_pct"] is not None])) if valid else None,
+            "yield_rel_err_pct_valid": float(np.mean([r["yield_rel_err_pct"] for r in valid if r["yield_rel_err_pct"] is not None])) if valid else None,
         }
 
-    # Render 3 held-out direct-LLM-generated worlds (from best condition LoRA_Canonical_N1200) in Blender + MuJoCo
-    best_name = "LoRA_Canonical_N1200" if "LoRA_Canonical_N1200" in raw["conditions"] else list(raw["conditions"])[-1]
+    # Render 3 held-out direct-LLM-generated worlds (from best condition) in Blender + MuJoCo
+    best_name = (
+        "LoRA_Canonical_N1200_S300"
+        if "LoRA_Canonical_N1200_S300" in raw["conditions"]
+        else list(raw["conditions"])[-1]
+    )
     best_preds = {p["id"]: p["prediction"] for p in raw["conditions"][best_name]["predictions"]}
     render_dir = out_dir / "renders_v02"
     render_dir.mkdir(parents=True, exist_ok=True)
@@ -272,38 +394,54 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
     fig.savefig(out_dir / "fig6_autolod_csg_cavity.png", dpi=300)
     plt.close(fig)
 
-    # Fig 7: Bench 8 Single-4090 Direct LLM-to-Physel-3D Scaling Curve & Canonical Ablation
+    # Fig 7: Bench 8 Direct LLM-to-Physel-3D Fixed-Step Data Scaling & Matched Canonical Ablation
     if b8 is not None:
         agg = b8["aggregate"]
-        fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.0), constrained_layout=True)
-        # Left: Scaling curve N = 0 -> 100 -> 400 -> 1200 (Canonical)
-        scale_keys = ["ZeroShot_N0", "LoRA_Canonical_N100", "LoRA_Canonical_N400", "LoRA_Canonical_N1200"]
+        fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.1), constrained_layout=True)
+        # Left: Fixed-step data scaling N = 0 -> 100 -> 400 -> 1200 (steps=150) + full S300
+        scale_keys = [
+            "ZeroShot_N0", "OneShot_N0",
+            "LoRA_Canonical_N100_S150", "LoRA_Canonical_N400_S150",
+            "LoRA_Canonical_N1200_S150", "LoRA_Canonical_N1200_S300",
+        ]
         scale_keys = [k for k in scale_keys if k in agg]
         xs = np.arange(len(scale_keys))
-        axes[0].plot(xs, [agg[k]["grammar_valid_pct"] for k in scale_keys], "o-", label="Token Grammar Valid (%)", color="#0072B2", linewidth=2.2)
-        axes[0].plot(xs, [agg[k]["mujoco_stable_pct"] for k in scale_keys], "s-", label="Real MuJoCo 4.1 Pass (%)", color="#009E73", linewidth=2.2)
-        axes[0].plot(xs, [agg[k]["topology_acc_pct"] for k in scale_keys], "^--", label="Exact Topology+CSG (%)", color="#E69F00", linewidth=2.0)
+        axes[0].plot(xs, [agg[k]["grammar_valid_pct"] for k in scale_keys], "o-", label="Strict Grammar (%)", color="#0072B2", linewidth=2.0)
+        axes[0].plot(xs, [agg[k]["mujoco_stable_pct"] for k in scale_keys], "s-", label="MuJoCo Rest Stable (%)", color="#56B4E9", linewidth=2.0)
+        axes[0].plot(xs, [agg[k].get("joint_success_pct", 0.0) for k in scale_keys], "D-", label="Joint Success S_joint (%)", color="#009E73", linewidth=2.4)
         axes[0].set_ylim(-2, 108)
-        axes[0].set_xticks(xs, [f"N={agg[k]['n_samples']}" for k in scale_keys])
-        axes[0].set_xlabel("Training Corpus Size (MuJoCo-Verified Canonical Scenes)")
+        xlabels = [
+            "0-shot" if k == "ZeroShot_N0" else (
+                "1-shot" if k == "OneShot_N0" else f"N={agg[k]['n_samples']}\n({agg[k]['optimizer_steps']}st)"
+            )
+            for k in scale_keys
+        ]
+        axes[0].set_xticks(xs, xlabels, fontsize=8)
+        axes[0].set_xlabel("Corpus Size & Fixed-Step Compute Control")
         axes[0].set_ylabel("Held-Out Test Rate (%)")
-        axes[0].set_title("Bench 8: Zero-Blender LLM-to-Physel Scaling (RTX 4090)")
-        axes[0].legend(frameon=False, loc="lower right")
+        axes[0].set_title("Bench 8: De-Confounded Zero-Blender LLM Scaling")
+        axes[0].legend(frameon=False, loc="lower right", fontsize=8)
 
-        # Right: Matched N=400 Canonical vs Non-Canonical Ablation
-        if "LoRA_NonCanonical_N400" in agg and "LoRA_Canonical_N400" in agg:
-            metrics = [("Grammar\nValid", "grammar_valid_pct"), ("MuJoCo\nStable", "mujoco_stable_pct"),
-                       ("Gravity\nAcc", "gravity_acc_pct"), ("Topology\n+CSG", "topology_acc_pct")]
+        # Right: Exact Matched N=400, 100-Step Canonical vs Non-Canonical Ablation (Neutral Prompts)
+        nc_k = "LoRA_NonCanonical_N400_S100" if "LoRA_NonCanonical_N400_S100" in agg else "LoRA_NonCanonical_N400"
+        ca_k = "LoRA_Canonical_N400_S100" if "LoRA_Canonical_N400_S100" in agg else "LoRA_Canonical_N400"
+        if nc_k in agg and ca_k in agg:
+            metrics = [
+                ("Strict\nGrammar", "grammar_valid_pct"),
+                ("MuJoCo\nRest", "mujoco_stable_pct"),
+                ("Active\nProbe", "active_probe_ok_pct"),
+                ("Joint\nS_joint", "joint_success_pct"),
+            ]
             xm = np.arange(len(metrics))
-            nc = agg["LoRA_NonCanonical_N400"]
-            ca = agg["LoRA_Canonical_N400"]
-            axes[1].bar(xm - 0.18, [nc[k] for _, k in metrics], 0.36, label="Non-Canonical (N=400, matched)", color="#D55E00")
-            axes[1].bar(xm + 0.18, [ca[k] for _, k in metrics], 0.36, label="Canonical (N=400, matched)", color="#009E73")
+            nc = agg[nc_k]
+            ca = agg[ca_k]
+            axes[1].bar(xm - 0.18, [nc.get(k, 0.0) for _, k in metrics], 0.36, label="Non-Canonical (N=400, 100st)", color="#D55E00")
+            axes[1].bar(xm + 0.18, [ca.get(k, 0.0) for _, k in metrics], 0.36, label="Canonical (N=400, 100st)", color="#009E73")
             axes[1].set_ylim(0, 112)
             axes[1].set_xticks(xm, [lbl for lbl, _ in metrics])
             axes[1].set_ylabel("Held-Out Test Rate (%)")
-            axes[1].set_title("Matched-Compute Ablation: Canonicalization Impact")
-            axes[1].legend(frameon=False)
+            axes[1].set_title("Matched-Compute Ablation (Neutral Prompts, Fixed Axis)")
+            axes[1].legend(frameon=False, fontsize=8)
         fig.savefig(out_dir / "fig7_llm_scaling_law.png", dpi=300)
         plt.close(fig)
 
@@ -357,17 +495,19 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
     if b8 is not None:
         lines += [
             "",
-            "## Bench 8: Single-RTX-4090 Direct Zero-Blender LLM-to-Physel-3D Scaling (Held-Out N=48)",
+            "## Bench 8: De-Confounded Direct Zero-Blender LLM-to-Physel-3D Scaling (Held-Out N=48, 3D Hungarian)",
             "",
-            "| Condition | N | Steps | Grammar Valid (%) | Real MuJoCo Pass (%) | Gravity Acc (%) | Topology+CSG (%) | Pos Err (mm) | Mass Rel Err (%) |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Condition | N | Steps | Strict Grammar (%) | MuJoCo Rest (%) | Active Probe (%) | Joint S_joint (%) | Gravity (%) | Topo+CSG (%) | Pos 3D Err vs GT / Quant (mm) | Mass Err (%) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for cname, row in b8["aggregate"].items():
-            pe = "-" if row["pos_err_mm_valid"] is None else f"{row['pos_err_mm_valid']:.1f}"
-            me = "-" if row["mass_rel_err_pct_valid"] is None else f"{row['mass_rel_err_pct_valid']:.1f}"
+            pe = "-" if row["pos_err_mm_valid"] is None else f"{row['pos_err_mm_valid']:.2f} / {row.get('pos_err_vs_quant_mm_valid', 0.0):.2f}"
+            me = "-" if row["mass_rel_err_pct_valid"] is None else f"{row['mass_rel_err_pct_valid']:.2f}"
             lines.append(
                 f"| {cname} | {row['n_samples']} | {row['optimizer_steps']} | {row['grammar_valid_pct']:.1f} | "
-                f"{row['mujoco_stable_pct']:.1f} | {row['gravity_acc_pct']:.1f} | {row['topology_acc_pct']:.1f} | {pe} | {me} |"
+                f"{row['mujoco_stable_pct']:.1f} | {row.get('active_probe_ok_pct', 0.0):.1f} | "
+                f"{row.get('joint_success_pct', 0.0):.1f} | {row['gravity_acc_pct']:.1f} | "
+                f"{row['topology_acc_pct']:.1f} | {pe} | {me} |"
             )
 
     (out_dir / "summary_v02.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -376,12 +516,13 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", default="results_v02")
-    parser.add_argument("--preds-json", default=None)
+    parser.add_argument("--preds-json", default=None, help="Path or comma-separated shard paths")
     parser.add_argument("--test-jsonl", default=None)
     args = parser.parse_args()
     out_dir = Path(args.out_dir)
     if args.preds_json and args.test_jsonl:
-        evaluate_bench8(out_dir, Path(args.preds_json), Path(args.test_jsonl))
+        shard_paths = [Path(s.strip()) for s in args.preds_json.split(",") if s.strip()]
+        evaluate_bench8(out_dir, shard_paths, Path(args.test_jsonl))
     plot_v02_figures_and_tables(out_dir)
 
 

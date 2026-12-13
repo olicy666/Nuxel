@@ -20,22 +20,30 @@ from physel3d.baselines import (
 def test_representations_have_real_metrics():
     scene = make_bench1_geometry_scenes()[0]
     points = scene["surface_points"]
+    eval_kwargs = {
+        key: scene[f"eval_{key}"]
+        for key in ("surface_points", "surface_normals", "interior_points", "exterior_points", "free_space_points")
+    }
     reps = [
         PointCloudRep.from_surface(points, scene["surface_normals"]),
         VoxelRep.from_surface(points),
         MeshRep.from_surface(points),
-        Gaussian3DRep.from_observations(points, scene["surface_normals"], scene["free_space_points"], n_gaussians=120),
+        Gaussian3DRep.from_observations(points, scene["surface_normals"], n_gaussians=120, floater_ratio=0.0),
     ]
     for rep in reps:
-        metrics = evaluate_geometry_representation(rep, scene["gt_body"], **{
-            key: scene[key] for key in ("surface_points", "surface_normals", "interior_points", "exterior_points", "free_space_points")
-        })
+        metrics = evaluate_geometry_representation(rep, scene["gt_body"], **eval_kwargs)
         assert metrics["primitive_count"] > 0
         assert metrics["byte_size"] > 0
         assert np.isfinite(metrics["query_fps"])
-    point_metrics = evaluate_geometry_representation(reps[0], scene["gt_body"], **{key: scene[key] for key in ("surface_points", "surface_normals", "interior_points", "exterior_points", "free_space_points")})
+    point_metrics = evaluate_geometry_representation(reps[0], scene["gt_body"], **eval_kwargs)
+    mesh_metrics = evaluate_geometry_representation(reps[2], scene["gt_body"], **eval_kwargs)
+    gs_metrics = evaluate_geometry_representation(reps[3], scene["gt_body"], **eval_kwargs)
     assert point_metrics["inside_outside_acc"] < 0.9
-    assert evaluate_geometry_representation(reps[3], scene["gt_body"], **{key: scene[key] for key in ("surface_points", "surface_normals", "interior_points", "exterior_points", "free_space_points")})["floater_false_contact_rate"] > 0.0
+    # MeshRep must retain genuine signed inside/outside accuracy even without rtree
+    assert mesh_metrics["inside_outside_acc"] > 0.95
+    # Clean 3DGS has no circular floater injection from eval free_space_points, but remains unsigned (~50%)
+    assert gs_metrics["inside_outside_acc"] < 0.65
+    assert gs_metrics["floater_false_contact_rate"] < 0.05
 
 
 def test_serialized_baselines():
@@ -54,9 +62,9 @@ def test_benchmark_factories():
         assert scene["world"].bodies
         assert np.all(scene["gt_body"].sdf(scene["free_space_points"]) > 0)
     bench2 = make_bench2_counterfactual_twins()
-    assert len(bench2) == 16
+    assert len(bench2) == 18
     for left in bench2:
-        if left["twin_group"] == "swap":
+        if left["twin_group"] in ("swap", "ultra_fragile"):
             continue
         for right in bench2:
             if right["twin_group"] == left["twin_group"]:

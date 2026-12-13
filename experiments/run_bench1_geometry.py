@@ -59,8 +59,16 @@ class _FullWorldPhyselRep:
 
 
 def _metrics(rep, scene):
-    keys = ("surface_points", "surface_normals", "interior_points", "exterior_points", "free_space_points")
-    return evaluate_geometry_representation(rep, scene["gt_body"], **{key: scene[key] for key in keys})
+    """Evaluate strictly on held-out eval_* observation split (disjoint from fitting train split)."""
+    return evaluate_geometry_representation(
+        rep,
+        scene["gt_body"],
+        surface_points=scene["eval_surface_points"],
+        surface_normals=scene["eval_surface_normals"],
+        interior_points=scene["eval_interior_points"],
+        exterior_points=scene["eval_exterior_points"],
+        free_space_points=scene["eval_free_space_points"],
+    )
 
 
 def _full_scene_compactness(desk_world: PhyselWorld, backend: str, n_iters: int) -> dict:
@@ -102,7 +110,7 @@ def _full_scene_compactness(desk_world: PhyselWorld, backend: str, n_iters: int)
         "Voxel (1.5cm)": VoxelRep.from_surface(scene_pts, voxel_size=0.015),
         "Mesh (Per-Body Hulls)": MeshRep.from_surface(scene_pts, gt_mesh=combined_mesh),
         "3DGS (6000 splats)": Gaussian3DRep.from_observations(
-            scene_pts, scene_norms, scene_free, n_gaussians=1200 * len(desk_world.bodies), floater_ratio=0.03
+            scene_pts, scene_norms, n_gaussians=1200 * len(desk_world.bodies), floater_ratio=0.0
         ),
         "Static URDF": StaticURDFRep.from_world(desk_world),
         "Blender Code": BlenderCodeRep.from_world(desk_world),
@@ -123,16 +131,18 @@ def run(out_dir="results", backend="auto", n_iters=160):
     out_path.mkdir(parents=True, exist_ok=True)
     scenes = make_bench1_geometry_scenes()
     scene_results = []
-    for scene in scenes:
+    corrupted_results = []
+    for s_idx, scene in enumerate(scenes):
         points = scene["surface_points"]
         normals = scene["surface_normals"]
         free = scene["free_space_points"]
+        # Clean held-out comparison (zero circular floater injection)
         reps = {
             "PointCloud": PointCloudRep.from_surface(points, normals=None),
             "Voxel (1.5cm)": VoxelRep.from_surface(points, voxel_size=0.015),
             "Mesh (ConvexHull)": MeshRep.from_surface(points),
-            "3DGS (1200 splats)": Gaussian3DRep.from_observations(
-                points, normals, free, n_gaussians=1200, floater_ratio=0.03
+            "3DGS (Clean, 1200 splats)": Gaussian3DRep.from_observations(
+                points, normals, n_gaussians=1200, floater_ratio=0.0, seed=s_idx
             ),
         }
         fit = fit_physel_body(
@@ -155,6 +165,41 @@ def run(out_dir="results", backend="auto", n_iters=160):
             },
         })
 
+        # Shared input-corruption stress test: BOTH 3DGS and Physel-3D receive identical 3% off-surface outliers
+        rng = np.random.default_rng(7000 + s_idx)
+        lo, hi = points.min(axis=0), points.max(axis=0)
+        span = np.maximum(hi - lo, 0.05)
+        n_outliers = max(8, int(round(0.03 * len(points))))
+        cand = rng.uniform(lo - 0.6 * span, hi + 0.6 * span, size=(n_outliers * 8, 3))
+        d_gt = scene["gt_body"].sdf(cand)
+        outliers = cand[d_gt > 0.03][:n_outliers]
+        if len(outliers) < n_outliers:
+            outliers = cand[:n_outliers]
+        outlier_normals = rng.normal(size=(len(outliers), 3))
+        outlier_normals /= np.maximum(np.linalg.norm(outlier_normals, axis=1, keepdims=True), 1e-12)
+
+        corrupted_pts = np.vstack((points, outliers))
+        corrupted_norms = np.vstack((normals, outlier_normals))
+        gs_corr = Gaussian3DRep.from_observations(
+            points, normals, n_gaussians=1200, floater_ratio=0.0, seed=s_idx,
+            corruption_points=outliers,
+        )
+        fit_corr = fit_physel_body(
+            corrupted_pts,
+            surface_normals=corrupted_norms,
+            free_space_points=free,
+            config=FitConfig(n_physels=scene["n_fit_physels"], n_iters=int(n_iters)),
+            backend=backend,
+        )
+        corrupted_results.append({
+            "scene_id": scene["name"],
+            "n_outliers": int(len(outliers)),
+            "metrics": {
+                "3DGS (3% Shared Outliers)": _metrics(gs_corr, scene),
+                "Physel-3D (3% Shared Outliers)": _metrics(_FittedRepresentation(fit_corr.body), scene),
+            },
+        })
+
     desk = next(item for item in scenes if item["name"] == "multi_body_desk")
     compactness = _full_scene_compactness(desk["world"], backend=backend, n_iters=int(n_iters))
 
@@ -166,12 +211,25 @@ def run(out_dir="results", backend="auto", n_iters=160):
         }
         for name in names
     }
+    corr_names = list(corrupted_results[0]["metrics"].keys())
+    corrupted_aggregate = {
+        name: {
+            key: float(np.mean([item["metrics"][name][key] for item in corrupted_results]))
+            for key in corrupted_results[0]["metrics"][name]
+        }
+        for name in corr_names
+    }
     result = {
         "benchmark": "bench1_geometry",
+        "protocol": "held_out_eval_split_plus_shared_corruption_stress",
         "backend": backend,
         "n_iters": int(n_iters),
         "scenes": scene_results,
         "aggregate_mean": aggregate,
+        "shared_corruption_stress": {
+            "scenes": corrupted_results,
+            "aggregate_mean": corrupted_aggregate,
+        },
         "full_scene_compactness": compactness,
     }
     (out_path / "bench1_geometry.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

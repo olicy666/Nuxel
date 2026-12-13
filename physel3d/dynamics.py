@@ -7,7 +7,27 @@ import math
 import numpy as np
 
 from .interactions import BondEdge, ContactEdge, JointEdge
-from .primitives import ComplianceMode, GaussianParam
+from .primitives import ComplianceMode, GaussianParam, quat_normalize, quat_to_rotmat
+
+
+def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array([
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    ], dtype=float)
+
+
+def _quat_from_rotvec(rotvec: np.ndarray) -> np.ndarray:
+    ang = float(np.linalg.norm(rotvec))
+    if ang < 1e-12:
+        return np.array([1.0, 0.0, 0.0, 0.0], dtype=float)
+    axis = rotvec / ang
+    s = math.sin(0.5 * ang)
+    return quat_normalize(np.array([math.cos(0.5 * ang), axis[0] * s, axis[1] * s, axis[2] * s], dtype=float))
 
 
 def _physel_key(body, physel):
@@ -15,6 +35,7 @@ def _physel_key(body, physel):
 
 
 def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
+    """Body-level dimensionless rigid dynamics: negative cavities rigidly follow their parent body."""
     state = world if in_place else copy.deepcopy(world)
     actions = actions or {}
     field = state.field
@@ -24,23 +45,49 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
     gravity_hat = np.asarray(field.gravity_mps2, dtype=float) * t_ref**2 / l_ref
     crush_events, tipping_events = [], []
     max_force = 0.0
+    initial_z_axes = {
+        b.id: quat_to_rotmat(next((p for p in b.physels if p.sign >= 0), b.physels[0]).quat)[:, 2]
+        for b in state.bodies
+        if b.regime != "fixed" and b.physels
+    }
     for _ in range(max(1, int(n_substeps))):
         for body in state.bodies:
-            if body.regime == "fixed":
+            if body.regime == "fixed" or not body.physels:
                 continue
+            solids = [p for p in body.physels if p.sign >= 0]
+            if not solids:
+                continue
+            mass = max(body.total_mass_belief().mean, 1e-9)
+            mass_hat = mass / m_ref
+            raw_act = np.asarray(actions.get(body.id, np.zeros(3)), dtype=float).reshape(-1)
+            force = raw_act[:3] if raw_act.size >= 3 else np.zeros(3)
+            torque = raw_act[3:6] if raw_act.size >= 6 else np.zeros(3)
+            force_hat = force * t_ref**2 / (m_ref * l_ref)
+            damping = max(0.0, float(field.env_damping))
+
+            com = np.asarray(body.com_world(), dtype=float)
+            lin_vel = np.asarray(solids[0].lin_vel, dtype=float)
+            ang_vel = np.asarray(solids[0].ang_vel, dtype=float)
+            accel = gravity_hat + force_hat / mass_hat - damping * lin_vel * t_ref / l_ref
+            velocity_hat = lin_vel * t_ref / l_ref + dt_hat * accel
+            new_lin_vel = velocity_hat * l_ref / t_ref
+            delta_pos = (velocity_hat * dt_hat) * l_ref
+
+            # Approximate body rotational inertia scalar for angular wrench integration
+            _, bound_r = body.bounding_sphere()
+            i_eff = max(0.2 * mass * max(bound_r, 0.02) ** 2, 1e-6)
+            new_ang_vel = (ang_vel + (torque / i_eff) * dt) * max(0.0, 1.0 - damping * dt)
+            dq = _quat_from_rotvec(new_ang_vel * dt)
+            dR = quat_to_rotmat(dq)
+
+            # Rigidly transform ALL physels in the body (both positive solids and negative CSG cavities!)
             for physel in body.physels:
-                mass = max(physel.belief.mass_kg.mean, 1e-9)
-                mass_hat = mass / m_ref
-                force = np.asarray(actions.get(body.id, np.zeros(3)), dtype=float)
-                if force.size >= 6:
-                    force = force[:3]
-                force_hat = force * t_ref**2 / (m_ref * l_ref)
-                damping = max(0.0, float(field.env_damping))
-                accel = gravity_hat + force_hat / mass_hat - damping * physel.lin_vel * t_ref / l_ref
-                velocity_hat = physel.lin_vel * t_ref / l_ref + dt_hat * accel
-                physel.pos = physel.pos + (velocity_hat * dt_hat) * l_ref
-                physel.lin_vel = velocity_hat * l_ref / t_ref
-                physel.ang_vel *= max(0.0, 1.0 - damping * dt)
+                rel = physel.pos - com
+                physel.pos = com + delta_pos + dR @ rel
+                physel.quat = quat_normalize(_quat_mul(dq, physel.quat))
+                physel.lin_vel = new_lin_vel.copy()
+                physel.ang_vel = new_ang_vel.copy()
+
         _apply_bonds(state, dt, crush_events)
         _apply_joints(state, dt)
         contacts = state.detect_contacts(update_interactions=True)
@@ -48,8 +95,13 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
             a_id, b_id = contact.pair
             ba, pa = a_id.split(".", 1)
             bb, pb = b_id.split(".", 1)
+            body_a, body_b = state.get_body(ba), state.get_body(bb)
             p_a, p_b = state.get_physel(ba, pa), state.get_physel(bb, pb)
             penetration = max(contact.penetration_m, 0.0)
+            if penetration <= 0.0:
+                contact.normal_force_n = 0.0
+                contact.tangential_force_n = 0.0
+                continue
             ka = p_a.belief.stiffness_npm.mean
             kb = p_b.belief.stiffness_npm.mean
             fn = penetration * max(ka, kb)
@@ -57,16 +109,34 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
             vn = float(np.dot(relative, contact.normal))
             fn = max(0.0, fn - 0.1 * max(ka, kb) * vn)
             tangent = relative - vn * contact.normal
-            ft = min(contact.friction_cone_mu * fn, max(ka, kb) * dt * np.linalg.norm(tangent))
-            impulse = (fn * contact.normal - ft * tangent / max(np.linalg.norm(tangent), 1e-12)) * dt
-            if state.get_body(ba).regime != "fixed": p_a.lin_vel -= impulse / max(p_a.belief.mass_kg.mean, 1e-9)
-            if state.get_body(bb).regime != "fixed": p_b.lin_vel += impulse / max(p_b.belief.mass_kg.mean, 1e-9)
+            t_norm = float(np.linalg.norm(tangent))
+            ft = min(contact.friction_cone_mu * fn, max(ka, kb) * dt * t_norm)
+            impulse = (fn * contact.normal - ft * tangent / max(t_norm, 1e-12)) * dt
+            if body_a.regime != "fixed":
+                dv_a = impulse / max(body_a.total_mass_belief().mean, 1e-9)
+                for p in body_a.physels:
+                    p.lin_vel = p.lin_vel - dv_a
+            if body_b.regime != "fixed":
+                dv_b = impulse / max(body_b.total_mass_belief().mean, 1e-9)
+                for p in body_b.physels:
+                    p.lin_vel = p.lin_vel + dv_b
             contact.normal_force_n, contact.tangential_force_n = fn, ft
             max_force = max(max_force, fn)
             if fn > min(p_a.belief.yield_force_n.mean, p_b.belief.yield_force_n.mean):
                 crush_events.append(contact.eid)
-    kinetic = sum(0.5 * p.belief.mass_kg.mean * np.dot(p.lin_vel, p.lin_vel)
-                  for b in state.bodies for p in b.physels)
+
+        for bid, z0 in initial_z_axes.items():
+            b_obj = state.get_body(bid)
+            p_ref = next((p for p in b_obj.physels if p.sign >= 0), b_obj.physels[0])
+            z_cur = quat_to_rotmat(p_ref.quat)[:, 2]
+            ang = float(np.degrees(np.arccos(np.clip(np.dot(z_cur, z0), -1.0, 1.0))))
+            if ang > 45.0 and bid not in tipping_events:
+                tipping_events.append(bid)
+
+    kinetic = sum(
+        0.5 * b.total_mass_belief().mean * float(np.dot(b.physels[0].lin_vel, b.physels[0].lin_vel))
+        for b in state.bodies if b.regime != "fixed" and b.physels
+    )
     return state, {"max_contact_force_n": float(max_force), "crush_events": crush_events,
                    "tipping_events": tipping_events, "kinetic_energy_j": float(kinetic),
                    "contacts_count": len(state.detect_contacts()), "dimensionless_dt": dt_hat}
@@ -204,10 +274,9 @@ class HierarchicalBayesianCalibrator:
 
         prior_means = np.array([max(getattr(b, n).mean, 1e-8) for n in self.PARAM_NAMES], dtype=float)
         prior_stds = np.array([max(getattr(b, n).std, 1e-5) for n in self.PARAM_NAMES], dtype=float)
-        # Convert to log-normal parameters for scale-invariant positive inference
-        log_mu0 = np.log(prior_means)
-        log_var0 = np.log1p((prior_stds / prior_means) ** 2)
-        log_var0 = np.maximum(log_var0, 1e-8)
+        # Exact log-normal moment conversion: E[X]=exp(mu + v/2), Var[X]=E[X]^2*(exp(v)-1)
+        log_var0 = np.maximum(np.log1p((prior_stds / prior_means) ** 2), 1e-8)
+        log_mu0 = np.log(prior_means) - 0.5 * log_var0
         prior_prec = np.diag(1.0 / log_var0)
 
         chan_std = self._channel_noise_std(typ, sensor_std, local_contact_std)
@@ -219,6 +288,17 @@ class HierarchicalBayesianCalibrator:
         pred_cov0 = Q_base + J0 @ np.diag(log_var0) @ J0.T
         mahal = float(np.sqrt(max(0.0, res0 @ np.linalg.pinv(pred_cov0) @ res0)))
         damped = bool(enable_outlier_damping and mahal > 3.0)
+        if damped:
+            body_obj = world.get_body(body_id)
+            if not hasattr(body_obj, "local_anomalies") or body_obj.local_anomalies is None:
+                body_obj.local_anomalies = []
+            body_obj.local_anomalies.append({
+                "pid": pid,
+                "probe_type": typ,
+                "force_n": force,
+                "z_score": mahal,
+                "observation": obs.tolist(),
+            })
         # Heavy-tailed Student-t / Huber inflation protects global belief from single anomalous contact patches
         inflation = (mahal / 3.0) ** 4 if damped else 1.0
         Q_eff = Q_base * inflation
@@ -258,9 +338,24 @@ class HierarchicalBayesianCalibrator:
             if np.linalg.norm(step) < 1e-6:
                 break
 
-        post_cov = np.linalg.pinv(prior_prec + J.T @ Q_inv @ J)
-        post_means = np.exp(log_mu)
-        post_stds = post_means * np.sqrt(np.maximum(np.expm1(np.maximum(np.diag(post_cov), 0.0)), 1e-10))
+        # Recompute Jacobian at final converged MAP estimate before posterior covariance
+        theta_fin = np.exp(log_mu)
+        J_fin = np.zeros((len(obs), 4), dtype=float)
+        for j in range(4):
+            h = 1e-4
+            hi = theta_fin.copy()
+            lo = theta_fin.copy()
+            hi[j] *= math.exp(h)
+            lo[j] *= math.exp(-h)
+            yp = self._forward_obs(typ, force, g, hi[0], hi[1], hi[2])
+            ym = self._forward_obs(typ, force, g, lo[0], lo[1], lo[2])
+            J_fin[:, j] = (yp - ym) / (2.0 * h)
+        post_cov = np.linalg.pinv(prior_prec + J_fin.T @ Q_inv @ J_fin)
+        post_var = np.maximum(np.diag(post_cov), 0.0)
+        # Exact inverse log-normal moment mapping
+        post_means = np.exp(log_mu + 0.5 * post_var)
+        post_stds = post_means * np.sqrt(np.maximum(np.expm1(post_var), 1e-10))
+        mass_std_ratio = float(post_stds[0] / max(prior_stds[0], 1e-9))
         for i, n in enumerate(self.PARAM_NAMES):
             setattr(b, n, GaussianParam(max(1e-8, float(post_means[i])), max(1e-4, float(post_stds[i]))))
 
@@ -272,10 +367,11 @@ class HierarchicalBayesianCalibrator:
                     k_rel = b.stiffness_npm.relative_uncertainty()
                     mode.gain_mpn = GaussianParam(1.0 / k_mean, k_rel / k_mean)
 
-        # Propagate calibrated mass uncertainty reduction to coupled contained fluid bodies
-        for other in world.bodies:
-            if other.container_id == body_id and other.fill_ratio_belief is not None:
-                other.fill_ratio_belief.std = max(1e-4, other.fill_ratio_belief.std * 0.5)
+        # Propagate ONLY genuine mass uncertainty shrinkage to coupled contained fluid bodies
+        if mass_std_ratio < 0.99:
+            for other in world.bodies:
+                if other.container_id == body_id and other.fill_ratio_belief is not None:
+                    other.fill_ratio_belief.std = max(1e-4, other.fill_ratio_belief.std * mass_std_ratio)
 
         after = {n: getattr(b, n).to_list() for n in self.PARAM_NAMES}
         info = 0.5 * math.log(
@@ -287,6 +383,7 @@ class HierarchicalBayesianCalibrator:
             "after_belief": after,
             "residual": res0,
             "z_score": mahal,
+            "mahalanobis": mahal,
             "outlier_damped": damped,
             "info_gain_nats": float(max(0.0, info)),
         }
@@ -304,13 +401,25 @@ class SafeActiveProber:
         return False
 
     def select_safe_probe(self, world, body_id, pid=None, k_safe=2.0, candidate_forces=None):
+        """Chance-constrained D-optimal active probe selector (abstains when no safe positive force exists)."""
         p = world.get_physel(body_id, pid or world.get_body(body_id).physels[0].pid)
-        limit = max(0.5, p.belief.yield_force_n.lower_bound(k_safe))
+        limit = float(p.belief.yield_force_n.lower_bound(k_safe))
+        if limit <= 1e-6:
+            rejected = 3 * (len(candidate_forces) if candidate_forces is not None else 6)
+            return {
+                "abstained": True,
+                "reason": "zero_safe_yield_margin",
+                "probe_action": None,
+                "expected_info_gain_nats": 0.0,
+                "safe_limit_n": float(limit),
+                "safety_margin_n": float(limit),
+                "rejected_unsafe_count": rejected,
+                "all_candidates_scored": [],
+            }
         if candidate_forces is None:
-            forces = sorted({
-                0.5, 1.0, 2.0, 4.0, 8.0, 15.0,
-                round(0.50 * limit, 2), round(0.80 * limit, 2), round(0.96 * limit, 2),
-            })
+            scaled = [round(frac * limit, 4) for frac in (0.15, 0.35, 0.60, 0.80, 0.96) if frac * limit > 1e-5]
+            base = [f for f in (0.5, 1.0, 2.0, 4.0, 8.0, 15.0) if f <= limit]
+            forces = sorted(set(scaled + base))
         else:
             forces = candidate_forces
         calibrator = HierarchicalBayesianCalibrator()
@@ -323,7 +432,7 @@ class SafeActiveProber:
         for typ in ("micro_lift", "micro_squeeze", "micro_push"):
             Q_inv = np.diag(1.0 / (calibrator._channel_noise_std(typ, None, None) ** 2))
             for force in forces:
-                if force > limit:
+                if force > limit or force <= 0.0:
                     rejected += 1
                     continue
                 action = {"probe_type": typ, "force_n": float(force)}
@@ -335,12 +444,23 @@ class SafeActiveProber:
                 )
                 candidates.append((max(0.0, gain), action, limit - force))
         if not candidates:
-            raise RuntimeError("no safe probe candidate")
+            return {
+                "abstained": True,
+                "reason": "no_safe_candidate_force",
+                "probe_action": None,
+                "expected_info_gain_nats": 0.0,
+                "safe_limit_n": float(limit),
+                "safety_margin_n": float(limit),
+                "rejected_unsafe_count": rejected,
+                "all_candidates_scored": [],
+            }
         candidates.sort(key=lambda x: x[0], reverse=True)
         gain, action, margin = candidates[0]
         return {
+            "abstained": False,
             "probe_action": action,
             "expected_info_gain_nats": float(gain),
+            "safe_limit_n": float(limit),
             "safety_margin_n": float(margin),
             "rejected_unsafe_count": rejected,
             "all_candidates_scored": [{"probe_action": a, "info_gain_nats": float(g)} for g, a, _ in candidates],

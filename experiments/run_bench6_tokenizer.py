@@ -61,19 +61,23 @@ def run(out_dir: str = "results_v02") -> dict:
         n_bins = 2 ** bits
         tok = PhyselTokenizer(n_bins=n_bins)
         pos_errs, size_errs, sdf_errs, quat_errs = [], [], [], []
-        g_errs, m_errs, mu_errs, k_errs, y_errs = [], [], [], [], []
-        tok_counts, yaml_tok_counts = [], []
+        g_vec_errs, g_xy_errs, m_errs, mu_errs, k_errs, y_errs = [], [], [], [], [], []
+        tok_counts, str_char_counts, yaml_tok_counts = [], [], []
         mj_pass, mj_drifts = [], []
         clipped_total = 0
 
         for wid, w in worlds:
             yaml_toks = max(1, round(len(w.to_physir("yaml")) / 4))
             ids = tok.encode(w, canonicalize=False)
+            g_str = tok.encode_to_str(w, canonicalize=False)
             clipped_total += int(tok.last_encode_stats.get("clipped_count", 0))
-            dec = tok.decode(ids)
+            dec = tok.decode(ids, strict=True)
             tok_counts.append(len(ids))
+            str_char_counts.append(len(g_str))
             yaml_tok_counts.append(yaml_toks)
-            g_errs.append(abs(float(w.field.gravity_mps2[2] - dec.field.gravity_mps2[2])))
+            g_diff = np.asarray(w.field.gravity_mps2, dtype=float) - np.asarray(dec.field.gravity_mps2, dtype=float)
+            g_vec_errs.append(float(np.linalg.norm(g_diff)))
+            g_xy_errs.append(float(np.hypot(g_diff[0], g_diff[1])))
 
             for b0, b1 in zip(w.bodies, dec.bodies):
                 sdf_errs.append(float(np.sqrt(np.mean((b0.sdf(probe_pts) - b1.sdf(probe_pts)) ** 2))))
@@ -106,13 +110,16 @@ def run(out_dir: str = "results_v02") -> dict:
             "n_bins": n_bins,
             "vocab_size": tok.vocab_size,
             "mean_discrete_tokens": float(np.mean(tok_counts)),
+            "mean_grammar_chars": float(np.mean(str_char_counts)),
+            "mean_grammar_bpe_est": float(np.mean(str_char_counts) / 3.0),
             "mean_yaml_tokens": float(np.mean(yaml_tok_counts)),
             "compression_vs_yaml_x": float(np.mean(yaml_tok_counts) / max(np.mean(tok_counts), 1e-9)),
             "pos_rmse_mm": float(1000.0 * np.sqrt(np.mean(np.square(pos_errs)))),
             "size_rmse_mm": float(1000.0 * np.sqrt(np.mean(np.square(size_errs)))),
             "sdf_rmse_mm": float(1000.0 * np.mean(sdf_errs)),
             "quat_err_deg": float(np.mean(quat_errs)),
-            "gravity_err_mps2": float(np.mean(g_errs)),
+            "gravity_err_mps2": float(np.mean(g_vec_errs)),
+            "gravity_lateral_xy_err_mps2": float(np.mean(g_xy_errs)),
             "mass_rel_err_pct": float(100.0 * np.mean(m_errs)),
             "friction_rel_err_pct": float(100.0 * np.mean(mu_errs)),
             "stiffness_rel_err_pct": float(100.0 * np.mean(k_errs)),

@@ -99,15 +99,17 @@ def _save_figures(out: Path, b1: dict, b2: dict, b3: dict, b4: dict) -> None:
         for p in policies
     ]
     x = np.arange(len(buckets))
-    width = 0.25
+    n_pol = max(1, len(policies))
+    width = 0.80 / n_pol
     for i, (p, vals) in enumerate(zip(policies, values)):
-        ax.bar(x + (i - 1) * width, vals, width, label=p.split(" (")[0], color=PALETTE[i])
+        offset = (i - 0.5 * (n_pol - 1)) * width
+        ax.bar(x + offset, vals, width, label=p.split(" (")[0], color=PALETTE[i % len(PALETTE)])
     ax.axvline(2.5, color="#888888", linestyle="--", linewidth=1.0)
     ax.set_xticks(x, [title for title, _, _ in buckets])
-    ax.set_ylim(0, 112)
+    ax.set_ylim(0, 118)
     ax.set_ylabel("Task Success Rate (%)")
     ax.set_title(f"Cross-Gravity & Cross-Scale Zero-Shot Transfer (Engine: {b3['engine']})")
-    ax.legend(frameon=False, ncol=3, loc="upper center")
+    ax.legend(frameon=False, ncol=min(4, n_pol), loc="upper center", fontsize=8)
     fig.savefig(out / "fig3_cross_physics.png", dpi=300)
     plt.close(fig)
 
@@ -146,6 +148,19 @@ def _tables(out: Path, b1: dict, b2: dict, b3: dict, b4: dict) -> None:
             f"{row['normal_error_deg']:.2f} | {100.0 * row['floater_false_contact_rate']:.2f} | "
             f"{row['primitive_count']:.1f} | {row['query_fps']:.0f} |"
         )
+    if "shared_corruption_stress" in b1:
+        lines += [
+            "",
+            "### Bench 1b: Shared 3% Off-Surface Input-Corruption Stress Test",
+            "",
+            "| Representation | Inside/Out Acc (%) | Surface RMSE (m) | Normal Err (deg) | Floater False-Contact (%) |",
+            "|---|---:|---:|---:|---:|",
+        ]
+        for name, row in b1["shared_corruption_stress"]["aggregate_mean"].items():
+            lines.append(
+                f"| {name} | {100.0 * row['inside_outside_acc']:.2f} | {row['surface_rmse']:.5f} | "
+                f"{row['normal_error_deg']:.2f} | {100.0 * row['floater_false_contact_rate']:.2f} |"
+            )
     lines += [
         "",
         "### Full 5-Body Scene Compactness (`multi_body_desk`)",
@@ -160,14 +175,16 @@ def _tables(out: Path, b1: dict, b2: dict, b3: dict, b4: dict) -> None:
         "",
         "## Bench 2: Counterfactual Twins Online Calibration & SWAP Outlier Robustness",
         "",
-        "| Method | Rel. MAE Red. (%) | Mass MAE (kg) | Stiffness MAE (N/m) | Friction MAE | Crush Rate All / Fragile (%) | SWAP Drift | Std Red. (%) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Method | Rel. MAE Red. (%) | Mass MAE (kg) | Stiffness MAE (N/m) | Friction MAE | Crush All / Fragile (%) | Ultra-Fragile Abstain (%) | SWAP Drift / Patch Logged (%) | Std Red. (%) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, row in b2["aggregate_mean"].items():
         lines.append(
             f"| {name} | {row['mae_reduction_pct']:.2f} | {row['mass_mae']:.4f} | {row['stiffness_mae']:.2f} | "
             f"{row['friction_mae']:.4f} | {row['crush_rate_pct']:.1f} / {row['fragile_crush_rate_pct']:.1f} | "
-            f"{row['swap_friction_drift']:.4f} | {row['uncertainty_std_reduction_pct']:.2f} |"
+            f"{row.get('ultra_fragile_abstain_pct', 0.0):.1f} | "
+            f"{row['swap_friction_drift']:.4f} / {row.get('swap_patch_logged_pct', 0.0):.0f} | "
+            f"{row['uncertainty_std_reduction_pct']:.2f} |"
         )
 
     lines += [
@@ -187,18 +204,19 @@ def _tables(out: Path, b1: dict, b2: dict, b3: dict, b4: dict) -> None:
         "",
         f"## Bench 4: Frozen LLM/VLM Comparison ({b4.get('llm_model')}, status={b4.get('llm_status')})",
         "",
-        "| Representation | Success | Crush (%) | Mean Rounds | Mean Probes | Compiler Repairs | Est. Input Tokens |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| Representation | Success | Ever-Crushed (%) | First-Try Crush (%) | Mean LLM Calls | Mean Probes | Compiler Repairs | Est. Input Tokens |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for name, row in b4.get("aggregate_mean", {}).items():
         if "successful_tasks" in row:
             lines.append(
                 f"| {name} | {row['successful_tasks']}/{row['total_tasks']} ({row['success_rate_pct']:.1f}%) | "
-                f"{row['crush_rate_pct']:.1f} | {row['mean_rounds']:.2f} | {row['mean_probes']:.2f} | "
-                f"{row['mean_compiler_repairs']:.2f} | {row['mean_input_tokens_est']:.0f} |"
+                f"{row.get('ever_crushed_rate_pct', row['crush_rate_pct']):.1f} | "
+                f"{row.get('first_try_crush_rate_pct', 0.0):.1f} | {row.get('mean_llm_calls', row['mean_rounds']):.2f} | "
+                f"{row['mean_probes']:.2f} | {row['mean_compiler_repairs']:.2f} | {row['mean_input_tokens_est']:.0f} |"
             )
         else:
-            lines.append(f"| {name} | skipped_offline | - | - | - | - | {row['mean_input_tokens_est']:.0f} |")
+            lines.append(f"| {name} | skipped_offline | - | - | - | - | - | {row['mean_input_tokens_est']:.0f} |")
 
     (out / "summary_tables.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

@@ -99,14 +99,15 @@ def randomize_world_symmetries(world: PhyselWorld, rng: np.random.Generator) -> 
             # Random quaternion sign flip q -> -q
             if rng.random() < 0.5:
                 p.quat = -p.quat
-            # Strict mathematical symmetry rotations only (exact SDF invariance)
+            # Strict mathematical symmetry rotations only (exact SDF invariance, matches canonical.py)
             e1, e2 = float(p.eps[0]), float(p.eps[1])
             R = quat_to_rotmat(p.quat)
-            if abs(e1 - e2) < 1e-6 and (abs(e1 - 1.0) < 1e-5 or max(e1, e2) < 0.45):
+            max_xy = max(float(p.size[0]), float(p.size[1]), 1e-9)
+            if abs(e1 - e2) < 1e-8:
                 P, axis_perm = OCTAHEDRAL_GROUP[int(rng.integers(len(OCTAHEDRAL_GROUP)))]
                 p.size = p.size[list(axis_perm)]
                 p.quat = quat_normalize(rotmat_to_quat(R @ P))
-            elif abs(e2 - 1.0) < 1e-5 and abs(p.size[0] - p.size[1]) / max(p.size[0], p.size[1], 1e-9) < 1e-5:
+            elif abs(e2 - 1.0) < 1e-8 and abs(p.size[0] - p.size[1]) / max_xy < 1e-9:
                 ang = float(rng.uniform(-np.pi, np.pi))
                 ca, sa = np.cos(ang), np.sin(ang)
                 Rz = np.array([[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]])
@@ -142,7 +143,7 @@ def describe_world_prompt(world: PhyselWorld, meta: dict, style: int = 0) -> str
     table_sz = meta["table_half_size"]
     if style == 0:
         return (
-            f"Generate the Physel-3D canonical world token sequence directly (no Blender).\n"
+            f"Generate the Physel-3D world token sequence directly (no Blender).\n"
             f"Environment: {g_name} gravity (gz={g_val:.2f} m/s^2, L_ref={l_ref:.2f} m).\n"
             f"Fixed table half-size=({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m with top at z=0.\n"
             f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
@@ -175,17 +176,21 @@ def sample_procedural_world(
 ) -> tuple[PhyselWorld, dict]:
     """Sample a physically consistent scene with STRICTLY disjoint train/test parameter bands."""
     if split == "train":
-        # Striped disjoint training intervals (strictly zero overlap with test interpolation gaps)
-        mass_bands = ((0.12, 0.24), (0.38, 0.52), (0.68, 0.90))
-        cup_mass_bands = ((0.12, 0.19), (0.28, 0.36))
+        # Strictly disjoint training intervals across ALL archetypes (union(train) ∩ union(test) == ∅ for ALL 4 params)
+        cup_mass_bands = ((0.10, 0.16), (0.24, 0.30))
+        mass_bands = ((0.36, 0.48), (0.64, 0.88))
         fric_bands = ((0.14, 0.26), (0.40, 0.54), (0.66, 0.78))
         stiff_bands = ((600.0, 1200.0), (1800.0, 2400.0), (2800.0, 3400.0))
+        cup_yield_bands = ((4.2, 6.2), (8.2, 10.5))
+        rigid_yield_bands = ((13.0, 18.0), (24.0, 34.0))
     else:
-        # Strictly disjoint held-out interpolation gaps (never seen during training)
-        mass_bands = ((0.27, 0.35), (0.55, 0.65))
-        cup_mass_bands = ((0.21, 0.26),)
+        # Strictly disjoint held-out interpolation gaps (zero cross-archetype overlap with train!)
+        cup_mass_bands = ((0.18, 0.22),)
+        mass_bands = ((0.32, 0.34), (0.52, 0.60))
         fric_bands = ((0.29, 0.37), (0.57, 0.63))
         stiff_bands = ((1350.0, 1650.0), (2500.0, 2700.0))
+        cup_yield_bands = ((6.6, 7.8),)
+        rigid_yield_bands = ((11.0, 12.4), (19.0, 23.0))
 
     grav_choices = ("earth", "mars", "moon")
     g_key = grav_choices[int(rng.integers(len(grav_choices)))]
@@ -211,7 +216,7 @@ def sample_procedural_world(
         m = _sample_disjoint_bands(rng, cup_mass_bands, 2)
         mu = _sample_disjoint_bands(rng, fric_bands, 2)
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
-        yf = _u(4.5, 9.5, 1)
+        yf = _sample_disjoint_bands(rng, cup_yield_bands, 1)
         rel_m = _u(0.10, 0.45)
         wall = _u(0.008, 0.012, 3)
         cup = make_hollow_vessel("cup", "elastoplastic", (x, y), r, h, wall, _make_belief(m, mu, k, yf, rel_m=rel_m))
@@ -229,7 +234,7 @@ def sample_procedural_world(
         m = _sample_disjoint_bands(rng, mass_bands, 2)
         mu = _sample_disjoint_bands(rng, fric_bands, 2)
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
-        yf = _u(max(8.0, m * 15.0), 24.0, 1)
+        yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         rel_m = _u(0.05, 0.25)
         wall = _u(0.009, 0.014, 3)
         bowl = make_hollow_vessel("bowl", "rigid", (x, y), r, h, wall, _make_belief(m, mu, k, yf, rel_m=rel_m), is_bowl=True)
@@ -248,7 +253,7 @@ def sample_procedural_world(
         m = _sample_disjoint_bands(rng, mass_bands, 2)
         mu = _sample_disjoint_bands(rng, fric_bands, 2)
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
-        yf = _u(max(12.0, m * 18.0), 34.0, 1)
+        yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         rel_m = _u(0.05, 0.35)
         box = PhyselBody("block", "rigid", [
             Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
@@ -271,7 +276,8 @@ def sample_procedural_world(
         mu2 = _sample_disjoint_bands(rng, fric_bands, 2)
         k1 = _sample_disjoint_bands(rng, stiff_bands, 0)
         k2 = _sample_disjoint_bands(rng, stiff_bands, 0)
-        y1, y2 = _u(22.0, 35.0, 1), _u(14.0, 26.0, 1)
+        y1 = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
+        y2 = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         b1 = PhyselBody("base_box", "rigid", [
             Physel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
                    belief=_make_belief(m1, mu1, k1, y1, rel_m=0.10))
@@ -298,7 +304,7 @@ def sample_procedural_world(
         m = _sample_disjoint_bands(rng, mass_bands, 2)
         mu = _sample_disjoint_bands(rng, fric_bands, 2)
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
-        yf = _u(14.0, 26.0, 1)
+        yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         lim = _u(0.20, 0.40)
         j_fric = _u(1.2, 3.8, 1)
         j_damp = _u(1.0, 3.5, 1)
@@ -308,9 +314,16 @@ def sample_procedural_world(
         ])
         bodies.append(drw)
         interactions.append(
-            JointEdge("j_drawer", ("table.p0", "drawer.p0"), "prismatic",
-                      np.array([1.0, 0.0, 0.0]), np.zeros(3), (0.0, lim),
-                      GaussianParam(j_fric, 0.2), GaussianParam(j_damp, 0.2))
+            JointEdge(
+                eid="j_drawer",
+                pair=("table.p0", "drawer.p0"),
+                joint_type="prismatic",
+                axis=np.array([1.0, 0.0, 0.0]),
+                anchor=np.zeros(3),
+                limits=(0.0, lim),
+                damping_belief=GaussianParam(j_damp, 0.2),
+                static_friction_belief=GaussianParam(j_fric, 0.2),
+            )
         )
         obj_meta.append({
             "kind": "sliding_drawer", "regime": "articulated", "x": x, "y": y,
@@ -325,7 +338,7 @@ def sample_procedural_world(
         mc = _sample_disjoint_bands(rng, cup_mass_bands, 2)
         muc = _sample_disjoint_bands(rng, fric_bands, 2)
         kc = _sample_disjoint_bands(rng, stiff_bands, 0)
-        yfc = _u(5.5, 12.0, 1)
+        yfc = _sample_disjoint_bands(rng, cup_yield_bands, 1)
         wall = _u(0.008, 0.011, 3)
         cup = make_hollow_vessel("cup", "elastoplastic", (xc, yc), r, h, wall, _make_belief(mc, muc, kc, yfc, rel_m=0.25))
         sx, sy, sz = _u(0.055, 0.075, 3), _u(0.045, 0.060, 3), _u(0.045, 0.065, 3)
@@ -333,7 +346,7 @@ def sample_procedural_world(
         mb = _sample_disjoint_bands(rng, mass_bands, 2)
         mub = _sample_disjoint_bands(rng, fric_bands, 2)
         kb = _sample_disjoint_bands(rng, stiff_bands, 0)
-        yfb = _u(18.0, 32.0, 1)
+        yfb = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         box = PhyselBody("block", "rigid", [
             Physel("p0", [xb, yb, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                    belief=_make_belief(mb, mub, kb, yfb, rel_m=0.10))
@@ -438,15 +451,17 @@ def generate_verified_corpus(
         batch_sz = max(int(n_workers) * 8, 32)
         with ProcessPoolExecutor(max_workers=int(n_workers)) as pool:
             while len(records) < n_samples and attempts < n_samples * 5:
-                need = min(batch_sz, n_samples - len(records) + int(n_workers) * 2)
+                remaining = n_samples - len(records)
+                need = min(batch_sz, remaining)
                 cands = []
+                batch_hashes: set[str] = set()
                 for k in range(need):
-                    attempts += 1
                     item = _sample_candidate(len(records) + k)
-                    if item[5] in seen:
+                    if item[5] in seen or item[5] in batch_hashes:
+                        attempts += 1
                         dup_rejected += 1
                         continue
-                    seen.add(item[5])
+                    batch_hashes.add(item[5])
                     cands.append(item)
                 if not cands:
                     continue
@@ -454,9 +469,11 @@ def generate_verified_corpus(
                 for item, ok in zip(cands, passed_flags):
                     if len(records) >= n_samples:
                         break
+                    attempts += 1
                     if not ok:
                         mujoco_rejected += 1
                         continue
+                    seen.add(item[5])
                     records.append(_build_record(len(records), *item))
     else:
         while len(records) < n_samples and attempts < n_samples * 5:

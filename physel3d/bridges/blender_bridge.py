@@ -20,26 +20,51 @@ def superquadric_mesh_arrays(
     u_res: int = 24,
     v_res: int = 16,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return a closed, triangulated superquadric mesh in world coordinates."""
+    """Return a closed, pole-welded, outward-winding manifold superquadric mesh in world coordinates."""
     u_res = max(4, int(u_res))
     v_res = max(4, int(v_res))
     u = np.linspace(-np.pi, np.pi, u_res, endpoint=False)
-    v = np.linspace(-np.pi / 2.0, np.pi / 2.0, v_res + 1)
-    uu, vv = np.meshgrid(u, v, indexing="ij")
+    v_rings = np.linspace(-np.pi / 2.0, np.pi / 2.0, v_res + 1)[1:-1]
+    n_rings = len(v_rings)
     e1, e2 = np.asarray(physel.eps, dtype=float)
-    vertices_local = np.column_stack((
+
+    south_pole = np.array([[0.0, 0.0, -float(physel.size[2])]], dtype=float)
+    north_pole = np.array([[0.0, 0.0, float(physel.size[2])]], dtype=float)
+    vv, uu = np.meshgrid(v_rings, u, indexing="ij")  # shape: (n_rings, u_res)
+    ring_verts = np.column_stack((
         physel.size[0] * _signed_power(np.cos(vv).ravel(), e1) * _signed_power(np.cos(uu).ravel(), e2),
         physel.size[1] * _signed_power(np.cos(vv).ravel(), e1) * _signed_power(np.sin(uu).ravel(), e2),
         physel.size[2] * _signed_power(np.sin(vv).ravel(), e1),
     ))
+    vertices_local = np.vstack((south_pole, ring_verts, north_pole))
     vertices = local_to_world(vertices_local, physel.pos, physel.quat)
+
+    south_idx = 0
+    north_idx = 1 + n_rings * u_res
+
+    def _ring_vid(ring_idx: int, u_idx: int) -> int:
+        return 1 + ring_idx * u_res + (u_idx % u_res)
+
     faces = []
-    stride = v_res + 1
+    # South cap (outward CCW normal)
     for i in range(u_res):
         ni = (i + 1) % u_res
-        for j in range(v_res):
-            a, b, c, d = i * stride + j, ni * stride + j, ni * stride + j + 1, i * stride + j + 1
-            faces.extend(((a, b, d), (b, c, d)))
+        faces.append((south_idx, _ring_vid(0, ni), _ring_vid(0, i)))
+    # Interior quad strips
+    for r in range(n_rings - 1):
+        for i in range(u_res):
+            ni = (i + 1) % u_res
+            a = _ring_vid(r, i)
+            b = _ring_vid(r, ni)
+            c = _ring_vid(r + 1, ni)
+            d = _ring_vid(r + 1, i)
+            faces.append((a, b, d))
+            faces.append((b, c, d))
+    # North cap (outward CCW normal)
+    top_r = n_rings - 1
+    for i in range(u_res):
+        ni = (i + 1) % u_res
+        faces.append((_ring_vid(top_r, i), _ring_vid(top_r, ni), north_idx))
     return np.asarray(vertices, dtype=float), np.asarray(faces, dtype=np.int32)
 
 
@@ -180,7 +205,8 @@ def render_with_bpy(
             bsdf.inputs["Alpha"].default_value = 0.55
             material.surface_render_method = "DITHERED"
         materials[body.regime] = material
-    mesh_count = vertex_count = 0
+    mesh_count = 0
+    all_solid_objs = []
     centers = []
     for body in world.bodies:
         solid_objs = []
@@ -199,8 +225,8 @@ def render_with_bpy(
                 cavity_objs.append(obj)
             else:
                 solid_objs.append(obj)
+                all_solid_objs.append(obj)
                 mesh_count += 1
-                vertex_count += len(vertices)
                 centers.append(np.asarray(physel.pos, dtype=float))
         # Apply real Blender EXACT Boolean Difference for subtractive CSG cavities (sign == -1)
         for cut_obj in cavity_objs:
@@ -212,6 +238,8 @@ def render_with_bpy(
                 mod.object = cut_obj
                 bpy.ops.object.modifier_apply(modifier=mod.name)
             bpy.data.objects.remove(cut_obj, do_unlink=True)
+    # Count vertices AFTER CSG Boolean modifiers have been applied
+    vertex_count = sum(len(obj.data.vertices) for obj in all_solid_objs)
     centroid = np.mean(centers, axis=0) if centers else np.zeros(3)
     radius = (
         max(
