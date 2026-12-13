@@ -282,7 +282,7 @@ class PhyselTokenizer:
 
     def encode(self, world: PhyselWorld, canonicalize: bool = True) -> list[int]:
         """Encode a PhyselWorld into a fixed-slot discrete integer token sequence."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
         stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_physels": w.primitive_count(), "n_edges": 0}
         tokens: list[int] = [TOK_BOS]
 
@@ -579,7 +579,6 @@ class PhyselTokenizer:
                 continue
             valid_interactions.append(e)
         world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
-        world.compute_diagnostics()
         return world
 
     def encode_to_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
@@ -815,12 +814,11 @@ class PhyselTokenizer:
                 continue
             valid_interactions.append(e)
         world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
-        world.compute_diagnostics()
         return world
 
     def encode_decimal_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
         """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
         f = w.field
         parts: list[str] = [
             "<W>",
@@ -1100,7 +1098,7 @@ class PhyselTokenizer:
 
     def encode_material_decimal_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
         """Mode C (Material-Decimal Hybrid): discrete bins for Field/Geom/Pose/Joints, SI decimals ONLY for 4 materials."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
         stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_physels": w.primitive_count(), "n_edges": 0}
         f = w.field
         l_ref = max(float(f.scale_ref_m), 1e-4)
@@ -1384,7 +1382,7 @@ class PhyselTokenizer:
 
     def encode_compact_json(self, world: PhyselWorld, canonicalize: bool = True) -> str:
         """Mode D (Compact Canonical JSON): equal-info JSON baseline with identical fields & decimal precisions."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True) if canonicalize else world
+        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
         f = w.field
         body_idx = {b.id: i for i, b in enumerate(w.bodies)}
         bodies_payload = []
