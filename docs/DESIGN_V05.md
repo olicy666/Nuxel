@@ -32,9 +32,9 @@ All noisy observations enforce **post-serialization exact integer non-divisibili
 | `Clean4-Elastic` | 48 worlds | Elastic-repaired 4-decimal clean control baseline |
 | `Round2` | 48 worlds | 2-decimal rounded numerators (`%.2f`), destroying 3rd/4th digits |
 | `Round2-Pad4` | 48 worlds | Same 2-decimal rounded values formatted as `%.4f` (`1.5400`), isolating digit-length formatting shift vs. lost precision (P1-2) |
-| `Noisy1.5%` | 48 worlds | 3-decimal `±[0.5%, 1.5%]` non-divisible sensor noise on `W, F_break, F_comp` |
+| `Noisy1.5%` | 48 worlds | 3-decimal non-divisible sensor noise on `W, F_break, F_comp` (pre-serialization sampling range `±[0.5%, 1.5%]`; post-3dp realized range `[0.511%, 1.506%]`) |
 | `UnseenDx-Clean4` | 48 worlds | Brand-new unseen irregular `|g|, N_load` + unseen `dx ∈ {1.3, 1.7, 2.3} mm` (`< 0.90·F_yield`) with **0% noise** (4-dec), isolating unseen-denominator shift vs. sensor noise (P1-2) |
-| `UnseenIrregularDx` | 48 worlds | Same brand-new unseen irregular `|g|, N_load, dx ∈ {1.3, 1.7, 2.3} mm` WITH `±[0.4%, 1.2%]` strictly non-divisible 3-decimal sensor noise! |
+| `UnseenIrregularDx` | 48 worlds | Same brand-new unseen irregular `|g|, N_load, dx ∈ {1.3, 1.7, 2.3} mm` WITH strictly non-divisible 3-decimal sensor noise (pre-serialization sampling range `±[0.4%, 1.2%]`; post-3dp realized range `[0.390%, 1.221%]`)! |
 | **`Stress-CF40-WideNoisy`** | **40 pairs (80 arms)** | 8 `cf_grav_noisy_denom` + 8 `cf_fric_noisy_denom` + **16 `cf_stiff_wide_denom`** + 8 `cf_stiff_wide_num` — ALL 3-decimal strictly non-divisible noisy readings, randomized A/B presentation order, byte-identical non-intervened fields & noise! |
 
 **Provable `Best_Constant_Per_Dx <= 25%` Construction for `cf_stiff_wide_denom` (16 pairs, P0-2)**:
@@ -83,7 +83,7 @@ Reusing v0.4's fixed-archetype scenes leaked `88.9%` Hollow F1 from text alone (
    - `vis_cf_hollow_vs_solid` (8 pairs): Identical text prompt; Arm A is hollow (`wall ∈ [8, 12] mm`), Arm B is solid of identical outer dimensions.
    - `vis_cf_stacked_vs_side` (8 pairs): Identical text prompt; Arm A has Object 2 stacked atop Object 1, Arm B has Object 2 placed side-by-side on the table.
    - `vis_cf_thin_vs_thick_wall` (8 pairs): Identical text prompt; Arm A has thin wall (`7–8 mm`), Arm B has thick wall (`15–17 mm`, `Δw >= 7 mm`).
-   - **Text-only blind model is mathematically capped at `0.0%` on all 24 Visual CF pairs!**
+   - **Under deterministic decoding on byte-identical text inputs without side channels, a text-only blind model is mathematically capped at `0.0%` on all 24 Visual CF pairs** (empirically verified: all `72/72` blind arm-pairs produce identical outputs across all 3 seeds).
 6. **Three Inference-Only Visual Grounding Interventions (P1-5)**:
    - `RGB-Shuffle` (swap test images with a different world's images — predicted geometry must track the image!).
    - `Color-Permutation` (re-render with permuted colors & matching permuted text color tags — predicted `PhyselWorld` must remain invariant!).
