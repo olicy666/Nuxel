@@ -216,6 +216,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-steps", type=int, default=150)
     parser.add_argument("--max-new-tokens", type=int, default=768)
+    parser.add_argument("--eval-batch-size", type=int, default=16)
     args = parser.parse_args()
 
     from peft import PeftModel
@@ -250,7 +251,7 @@ def main():
             for sname, srecs in suites.items():
                 eval_out[sname] = _generate_predictions(
                     peft_m, tokenizer, srecs, codec=codec, prompt_key="prompt_derived_hard",
-                    use_calc=use_calc, device=device, batch_size=8, max_new_tokens=args.max_new_tokens,
+                    use_calc=use_calc, device=device, batch_size=args.eval_batch_size, max_new_tokens=args.max_new_tokens,
                 )
                 print(
                     f"  {sname:18s}: {eval_out[sname]['infer_time_s']:.1f}s "
@@ -298,7 +299,7 @@ def main():
             for sname, srecs in suites.items():
                 eval_out[sname] = _generate_predictions(
                     peft_m, tokenizer, srecs, codec=codec, prompt_key="prompt_derived_hard",
-                    use_calc=use_calc, device=device, batch_size=8, max_new_tokens=args.max_new_tokens,
+                    use_calc=use_calc, device=device, batch_size=args.eval_batch_size, max_new_tokens=args.max_new_tokens,
                 )
                 print(
                     f"  {sname:18s}: {eval_out[sname]['infer_time_s']:.1f}s "

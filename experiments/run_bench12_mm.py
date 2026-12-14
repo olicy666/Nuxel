@@ -87,7 +87,7 @@ def _build_mm_messages(sys_prompt: str, user_text: str, images: list[Image.Image
     return msgs
 
 
-def _encode_mm_training_example(processor, sys_prompt: str, user_text: str, images: list[Image.Image], target_text: str) -> dict:
+def _encode_mm_training_example(processor, sys_prompt: str, user_text: str, images: list[Image.Image], target_text: str, verify_p_len: bool = False) -> dict:
     """Build exact masked-prompt training tensors (`labels = -100` on system+image+user prompt tokens)."""
     prompt_msgs = _build_mm_messages(sys_prompt, user_text, images, assistant_text=None)
     full_msgs = _build_mm_messages(sys_prompt, user_text, images, assistant_text=target_text)
@@ -95,13 +95,19 @@ def _encode_mm_training_example(processor, sys_prompt: str, user_text: str, imag
     full_str = processor.apply_chat_template(full_msgs, tokenize=False, add_generation_prompt=False)
 
     if images:
-        p_enc = processor(text=[prompt_str], images=images, return_tensors="pt")
         f_enc = processor(text=[full_str], images=images, return_tensors="pt")
+        # Compute exact expanded prompt length without running CPU vision preprocessing twice!
+        raw_p_ids = processor.tokenizer(prompt_str, add_special_tokens=False)["input_ids"]
+        extra_vis = sum(int((t * h * w) // 4) - 1 for t, h, w in f_enc["image_grid_thw"].tolist())
+        p_len = len(raw_p_ids) + extra_vis
+        if verify_p_len:
+            ref_p_len = int(processor(text=[prompt_str], images=images, return_tensors="pt")["input_ids"].shape[1])
+            assert p_len == ref_p_len, f"Prompt length mismatch: fast={p_len} vs ref={ref_p_len}"
     else:
         p_enc = processor(text=[prompt_str], return_tensors="pt")
         f_enc = processor(text=[full_str], return_tensors="pt")
+        p_len = int(p_enc["input_ids"].shape[1])
 
-    p_len = int(p_enc["input_ids"].shape[1])
     labels = f_enc["input_ids"].clone()
     labels[:, :p_len] = -100
     f_enc["labels"] = labels
@@ -166,7 +172,7 @@ def _generate_mm_predictions(
     prompt_key: str,
     view_mode: str,
     device: str,
-    batch_size: int = 4,
+    batch_size: int = 8,
     max_new_tokens: int = 640,
 ) -> dict:
     model.eval()
@@ -194,7 +200,7 @@ def _generate_mm_predictions(
         else:
             enc = processor(text=texts, padding=True, return_tensors="pt").to(device)
         out = model.generate(
-            **enc, max_new_tokens=max_new_tokens, do_sample=False,
+            **enc, max_new_tokens=max_new_tokens, do_sample=False, use_cache=True,
             pad_token_id=tok.pad_token_id, eos_token_id=eos_id,
         )
         in_len = enc["input_ids"].shape[1]
@@ -277,7 +283,7 @@ def _train_mm_lora(
             rec_idx, pk = ep_sched[int(p_i)]
             r = train_records[rec_idx]
             ims = _load_record_images(r, view_mode)
-            batch = _encode_mm_training_example(processor, sys_prompt, r[pk], ims, r["targets"][codec])
+            batch = _encode_mm_training_example(processor, sys_prompt, r[pk], ims, r["targets"][codec], verify_p_len=(step_count == 0 and micro_idx == 0))
             batch = {k: v.to(device) for k, v in batch.items()}
             seq_l = int(batch["input_ids"].shape[1])
             max_seq = max(max_seq, seq_l)
@@ -417,6 +423,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-steps", type=int, default=150)
     parser.add_argument("--max-new-tokens", type=int, default=640)
+    parser.add_argument("--eval-batch-size", type=int, default=8)
     parser.add_argument("--phase0-gate12", action="store_true")
     args = parser.parse_args()
 
@@ -479,7 +486,7 @@ def main():
         ):
             eval_out[sp_name] = _generate_mm_predictions(
                 peft_m, processor, ds, codec=codec, prompt_key=pk, view_mode=vm,
-                device=device, batch_size=4, max_new_tokens=args.max_new_tokens,
+                device=device, batch_size=args.eval_batch_size, max_new_tokens=args.max_new_tokens,
             )
             print(f"  Eval {sp_name:16s}: {eval_out[sp_name]['infer_time_s']:.1f}s (trunc={eval_out[sp_name]['truncation_count']})", flush=True)
 
@@ -492,7 +499,7 @@ def main():
             ):
                 eval_out[sp_name] = _generate_mm_predictions(
                     peft_m, processor, ds, codec=codec, prompt_key=pk, view_mode=vm,
-                    device=device, batch_size=4, max_new_tokens=args.max_new_tokens,
+                    device=device, batch_size=args.eval_batch_size, max_new_tokens=args.max_new_tokens,
                 )
                 print(f"  Eval {sp_name:16s}: {eval_out[sp_name]['infer_time_s']:.1f}s (trunc={eval_out[sp_name]['truncation_count']})", flush=True)
 
