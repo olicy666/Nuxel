@@ -64,7 +64,7 @@ def _train_lora_v05_noisy(
     grad_accum: int,
     seed: int,
     device: str,
-    lr: float = 2e-4,
+    lr: float = 3e-4,
 ):
     """Same exact LoRA recipe as Bench 10, routing DerivedHard targets to observed-quotient supervision!"""
     import hashlib
@@ -135,8 +135,15 @@ def _train_lora_v05_noisy(
     model.enable_input_require_grads()
     model.train()
 
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(max_steps, 1), eta_min=lr * 0.1)
+    import math
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.01)
+    def _lr_lambda(step: int) -> float:
+        warmup = max(2, int(0.08 * max_steps))
+        if step < warmup:
+            return float(step + 1) / float(warmup)
+        prog = (step - warmup) / max(1, max_steps - warmup)
+        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else eos_id
 
     if torch.cuda.is_available():
