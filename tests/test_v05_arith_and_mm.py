@@ -189,17 +189,18 @@ def test_v05_astra_p0_p1_regressions():
         assert r["prompt_mm_si_sha256"] == hashlib.sha256(r["prompt_mm_si"].encode("utf-8")).hexdigest()
         assert r["prompt_mm_hard_sha256"] == hashlib.sha256(r["prompt_mm_hard"].encode("utf-8")).hexdigest()
 
-    # 3. Stacked raw GT MuJoCo pass (P0-1)
+    # 3. Stacked raw GT MuJoCo pass (P0-1, non-vacuous check, Astra P2-11)
     try:
         import mujoco  # noqa: F401
         from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
         from experiments.eval_bench10 import evaluate_world_against_gt
         from physel3d.world import PhyselWorld
     except ImportError:
-        return
+        pytest.skip("MuJoCo unavailable locally; stacked raw GT check runs on server .venv")
     stacked_recs = [r for r in te if r["archetype"] == "two_obj_stacked"]
     assert len(stacked_recs) > 0
     verifier = MuJoCoVerifier()
+    n_checked = 0
     for r in stacked_recs:
         w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
         if not verifier.verify_rollout(w, duration_s=0.30)["passed"]:
@@ -207,3 +208,5 @@ def test_v05_astra_p0_p1_regressions():
         ev = evaluate_world_against_gt(w, gt_record=r, verifier=verifier, gt_rollout_cache={})
         assert ev["gt_controlled_rollout_ok"] is True, f"Stacked raw GT rejected on {r['id']}: {ev}"
         assert ev["s_joint_full"] is True, f"Stacked raw GT failed s_joint_full on {r['id']}: {ev}"
+        n_checked += 1
+    assert n_checked > 0, "No stable two_obj_stacked world was verified!"

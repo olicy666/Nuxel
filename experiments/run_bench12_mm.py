@@ -360,13 +360,18 @@ def run_phase0_gate12(model_path: str, train_records: list[dict], test_records: 
     grid_thw = enc["image_grid_thw"].tolist() if "image_grid_thw" in enc else None
     merged_vis_toks_per_img = [int((t * h * w) // 4) for t, h, w in grid_thw] if grid_thw else []
 
+    # Capture base logits BEFORE 5-step training, then test save/reload AFTER optimizer updates (Astra P1-D)
+    enc_gpu = {k: v.to(device) for k, v in enc.items()}
+    base_model.eval()
+    with torch.no_grad():
+        base_logits = base_model(input_ids=enc_gpu["input_ids"], attention_mask=enc_gpu["attention_mask"], pixel_values=enc_gpu["pixel_values"], image_grid_thw=enc_gpu["image_grid_thw"]).logits[:, -16:, :].float().cpu()
+
     peft_m, lora_audit = _create_mm_lora_model(base_model)
     peft_m.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     peft_m.enable_input_require_grads()
     peft_m.train()
 
     # Check non-zero gradients on BOTH LLM and merger LoRA adapters!
-    enc_gpu = {k: v.to(device) for k, v in enc.items()}
     torch.cuda.reset_peak_memory_stats()
     out = peft_m(**enc_gpu)
     out.loss.backward()
@@ -374,13 +379,20 @@ def run_phase0_gate12(model_path: str, train_records: list[dict], test_records: 
     merger_grad_nz = sum(1 for n, p in peft_m.named_parameters() if p.requires_grad and "merger" in n and p.grad is not None and p.grad.abs().sum().item() > 0)
     assert llm_grad_nz > 0 and merger_grad_nz > 0, f"Zero grads! llm_nz={llm_grad_nz}, merger_nz={merger_grad_nz}"
     peft_m.zero_grad()
+    base_model = peft_m.unload()
+    del peft_m
+    gc.collect()
+    torch.cuda.empty_cache()
 
-    # Save & reload logit identity test
-    tmp_adapter = out_json.parent / "_gate12_tmp_adapter"
-    peft_m.eval()
+    # 5-step real training throughput + POST-TRAINING save/reload logit identity + 8-sample eval throughput!
+    peft_m, tinfo = _train_mm_lora(base_model, processor, train_records, codec="full_decimal", view_mode="dual", max_steps=5, grad_accum=16, seed=42, device=device)
     peft_m.gradient_checkpointing_disable()
+    peft_m.eval()
+    tmp_adapter = out_json.parent / "_gate12_tmp_adapter"
     with torch.no_grad():
-        logits_before = peft_m(input_ids=enc_gpu["input_ids"], attention_mask=enc_gpu["attention_mask"], pixel_values=enc_gpu["pixel_values"], image_grid_thw=enc_gpu["image_grid_thw"]).logits[:, -5:, :].float().cpu()
+        logits_before = peft_m(input_ids=enc_gpu["input_ids"], attention_mask=enc_gpu["attention_mask"], pixel_values=enc_gpu["pixel_values"], image_grid_thw=enc_gpu["image_grid_thw"]).logits[:, -16:, :].float().cpu()
+    trained_vs_base_diff = float((logits_before - base_logits).abs().max().item())
+    assert trained_vs_base_diff > 1e-3, f"Gate 12 trained adapter produced zero shift vs base: {trained_vs_base_diff}"
     peft_m.save_pretrained(str(tmp_adapter))
     base_model = peft_m.unload()
     del peft_m
@@ -390,19 +402,12 @@ def run_phase0_gate12(model_path: str, train_records: list[dict], test_records: 
     reloaded = PeftModel.from_pretrained(base_model, str(tmp_adapter))
     reloaded.eval()
     with torch.no_grad():
-        logits_after = reloaded(input_ids=enc_gpu["input_ids"], attention_mask=enc_gpu["attention_mask"], pixel_values=enc_gpu["pixel_values"], image_grid_thw=enc_gpu["image_grid_thw"]).logits[:, -5:, :].float().cpu()
+        logits_after = reloaded(input_ids=enc_gpu["input_ids"], attention_mask=enc_gpu["attention_mask"], pixel_values=enc_gpu["pixel_values"], image_grid_thw=enc_gpu["image_grid_thw"]).logits[:, -16:, :].float().cpu()
     reload_max_diff = float((logits_before - logits_after).abs().max().item())
-    assert reload_max_diff < 1e-2, f"Gate 12 reload logit mismatch: {reload_max_diff}"
-    base_model = reloaded.unload()
-    del reloaded, enc_gpu
-    gc.collect()
-    torch.cuda.empty_cache()
-
-    # 5-step real training throughput + 8-sample eval throughput
-    peft_m, tinfo = _train_mm_lora(base_model, processor, train_records, codec="full_decimal", view_mode="dual", max_steps=5, grad_accum=16, seed=42, device=device)
-    peft_m.gradient_checkpointing_disable()
-    peft_m.config.use_cache = True
-    ev8 = _generate_mm_predictions(peft_m, processor, test_records[:8], codec="full_decimal", prompt_key="prompt_mm_hard", view_mode="dual", device=device, batch_size=4, max_new_tokens=640)
+    assert reload_max_diff < 1e-2, f"Gate 12 post-train reload logit mismatch: {reload_max_diff}"
+    del enc_gpu
+    reloaded.config.use_cache = True
+    ev8 = _generate_mm_predictions(reloaded, processor, test_records[:8], codec="full_decimal", prompt_key="prompt_mm_hard", view_mode="dual", device=device, batch_size=8, max_new_tokens=640)
 
     est_150_train_min = (tinfo["train_time_s"] / 5.0) * 150.0 / 60.0
     est_48_eval_min = (ev8["infer_time_s"] / 8.0) * 48.0 / 60.0
@@ -410,8 +415,9 @@ def run_phase0_gate12(model_path: str, train_records: list[dict], test_records: 
         "gate12_lora_audit": lora_audit,
         "llm_nonzero_grad_tensors": llm_grad_nz,
         "merger_nonzero_grad_tensors": merger_grad_nz,
+        "trained_vs_base_logit_max_abs_diff": trained_vs_base_diff,
         "reload_logit_max_abs_diff": reload_max_diff,
-        "worst_case_2obj_seq_len": int(enc["input_ids"].shape[1]),
+        "gate12_sample_2obj_seq_len": int(enc["input_ids"].shape[1]),
         "image_grid_thw": grid_thw,
         "merged_visual_tokens_per_image": merged_vis_toks_per_img,
         "train_5step_time_s": tinfo["train_time_s"],

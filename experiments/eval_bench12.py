@@ -298,7 +298,7 @@ def evaluate_visual_cf24(preds: list[dict], vcf_records: list[dict], codec: str)
                 hb = any(p.sign < 0 for p in db[0].physels)
                 pa = next((p for p in da[0].physels if p.sign >= 0), da[0].physels[0])
                 pb = next((p for p in db[0].physels if p.sign >= 0), db[0].physels[0])
-                # Arm A MUST be hollow, Arm B MUST be solid, and outer position/extent consistent (< 25mm)!
+                # Arm A MUST be hollow, Arm B MUST be solid, and outer 3D position consistent (< 25mm)!
                 passed = bool(ha and (not hb) and float(np.linalg.norm(pa.pos - pb.pos)) < 0.025)
             else:
                 passed = False
@@ -320,7 +320,8 @@ def evaluate_visual_cf24(preds: list[dict], vcf_records: list[dict], codec: str)
                 gt_dw = float(rb["meta"]["objects"][0]["wall"] - ra["meta"]["objects"][0]["wall"])
                 if wa_m is not None and wb_m is not None:
                     dw_pr = wb_m - wa_m
-                    passed = bool(dw_pr > 0.002 and abs(dw_pr - gt_dw) < 0.003)
+                    # Positive direction (wb > wa) & wall-difference accuracy within 3 mm (aligned to DESIGN_V05.md)
+                    passed = bool(dw_pr > 0.0 and abs(dw_pr - gt_dw) < 0.003)
                 else:
                     passed = False
             else:
@@ -450,7 +451,7 @@ def evaluate_mm_grounding_interventions(
                     (float(pp0.belief.stiffness_npm.mean), float(gp0.belief.stiffness_npm.mean)),
                     (float(pp0.belief.yield_force_n.mean), float(gp0.belief.yield_force_n.mean)),
                 ):
-                    if abs(pv - gv) / max(gv, 1e-6) > 0.05:
+                    if abs(pv - gv) / max(gv, 1e-6) >= 0.05:
                         ok_strict = False
             swapped_ok += int(ok)
             swapped_strict_all4 += int(ok_strict)

@@ -133,23 +133,27 @@ def type_safe_clustered_paired_diff_ci(
             "ci95_excludes_zero": bool(lo > 0.0 or hi < 0.0),
         }
     elif metric_kind == "median":
-        # Recompute difference of medians inside each bootstrap resample!
+        # Paired valid-observation median difference bootstrap (Astra P2-10)
         va_list, vb_list = [], []
+        n_valid_pairs = 0
+        n_total_pairs = len(sorted_ids) * len(sa)
         for cid in sorted_ids:
-            a_vals = [ma[cid] for ma, _ in per_seed_maps if ma[cid] is not None]
-            b_vals = [mb[cid] for _, mb in per_seed_maps if mb[cid] is not None]
-            if a_vals and b_vals:
-                va_list.append(float(np.mean(a_vals)))
-                vb_list.append(float(np.mean(b_vals)))
+            paired = [(ma[cid], mb[cid]) for ma, mb in per_seed_maps if ma[cid] is not None and mb[cid] is not None]
+            n_valid_pairs += len(paired)
+            if paired:
+                va_list.append(float(np.mean([x[0] for x in paired])))
+                vb_list.append(float(np.mean([x[1] for x in paired])))
         va, vb = np.asarray(va_list, dtype=float), np.asarray(vb_list, dtype=float)
         if len(va) == 0:
-            return {"n_clusters": 0, "n_seeds": len(sa), "diff": None, "ci95_lo": None, "ci95_hi": None, "ci95_excludes_zero": False}
+            return {"n_clusters": 0, "n_seeds": len(sa), "n_valid_pairs": 0, "n_total_pairs": n_total_pairs, "diff": None, "ci95_lo": None, "ci95_hi": None, "ci95_excludes_zero": False}
         idx = rng.integers(0, len(va), size=(n_boot, len(va)))
         boots = np.median(va[idx], axis=1) - np.median(vb[idx], axis=1)
         lo, hi = float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
         return {
             "n_clusters": len(va),
             "n_seeds": len(sa),
+            "n_valid_pairs": int(n_valid_pairs),
+            "n_total_pairs": int(n_total_pairs),
             "diff": float(np.median(va) - np.median(vb)),
             "ci95_lo": lo,
             "ci95_hi": hi,
@@ -326,6 +330,26 @@ def evaluate_bench11_suite(
         ev["id"] = p["id"]
         ev["suite"] = suite_name
 
+        # Unconditional codec property E_quant across ALL worlds regardless of model grammar parse (Astra P1-B)
+        oqs_all = r.get("obs_quotients", [])
+        obs_meas_all = r.get("obs_measurements", [])
+        g_mag_all = abs(float(r["meta"]["gravity_z"]))
+        uncond_eq_vals, uncond_eq_2s_vals = [], []
+        for oq in oqs_all:
+            oidx = int(oq["obj_idx"])
+            obs_p = obs_meas_all[oidx] if oidx < len(obs_meas_all) else oq
+            qm_dec = Decimal(obs_p["w_str"]) / Decimal(f"{g_mag_all:.2f}")
+            qmu_dec = Decimal(obs_p["fb_str"]) / Decimal(f"{float(obs_p['probe_normal_n']):.2f}")
+            qk_dec = Decimal(obs_p["fc_str"]) / Decimal(f"{float(obs_p['probe_dx_mm'])/1000.0:.4f}")
+            opt_dir, opt_2s, _ = compute_true_codec_optimal_material(qm_dec, qmu_dec, qk_dec, codec)
+            for qstar, qopt, q2s in (
+                (float(qm_dec), opt_dir[0], opt_2s[0]),
+                (float(qmu_dec), opt_dir[1], opt_2s[1]),
+                (float(qk_dec), opt_dir[2], opt_2s[2]),
+            ):
+                uncond_eq_vals.append(100.0 * abs(qopt - qstar) / max(qstar, 1e-9))
+                uncond_eq_2s_vals.append(100.0 * abs(q2s - qstar) / max(qstar, 1e-9))
+
         # Three-error decomposition (Astra P0-2 / P1-1): exact Decimal q*, TRUE per-codec E_quant & Codec-Optimal Exact!
         e_arith_vals, e_phys_vals, e_quant_vals, e_quant_2s_vals = [], [], [], []
         codec_opt_all = True
@@ -390,6 +414,8 @@ def evaluate_bench11_suite(
 
         ev["e_arithmetic_pct"] = float(np.mean(e_arith_vals)) if e_arith_vals else None
         ev["e_physical_pct"] = float(np.mean(e_phys_vals)) if e_phys_vals else None
+        ev["e_quant_all_pct"] = float(np.mean(uncond_eq_vals)) if uncond_eq_vals else None
+        ev["e_quant_twostage_all_pct"] = float(np.mean(uncond_eq_2s_vals)) if uncond_eq_2s_vals else None
         ev["e_quant_pct"] = float(np.mean(e_quant_vals)) if e_quant_vals else None
         ev["e_quant_twostage_pct"] = float(np.mean(e_quant_2s_vals)) if e_quant_2s_vals else None
         ev["div_err_2pct"] = bool(e_arith_vals and max(e_arith_vals) < 2.0)
@@ -401,6 +427,8 @@ def evaluate_bench11_suite(
     valid_ep = [r["e_physical_pct"] for r in rows if r["e_physical_pct"] is not None]
     valid_eq = [r["e_quant_pct"] for r in rows if r["e_quant_pct"] is not None]
     valid_eq2 = [r["e_quant_twostage_pct"] for r in rows if r["e_quant_twostage_pct"] is not None]
+    all_eq = [r["e_quant_all_pct"] for r in rows if r["e_quant_all_pct"] is not None]
+    all_eq2 = [r["e_quant_twostage_all_pct"] for r in rows if r["e_quant_twostage_all_pct"] is not None]
     summ = {
         "n_eval": len(rows),
         "e_arith_valid_n": len(valid_ea),
@@ -414,6 +442,8 @@ def evaluate_bench11_suite(
         "s_joint_full_pct": float(100.0 * np.mean([r["s_joint_full"] for r in rows])),
         "e_arithmetic_mean_pct": float(np.mean(valid_ea)) if valid_ea else None,
         "e_physical_mean_pct": float(np.mean(valid_ep)) if valid_ep else None,
+        "e_quant_all_mean_pct": float(np.mean(all_eq)) if all_eq else None,
+        "e_quant_twostage_all_mean_pct": float(np.mean(all_eq2)) if all_eq2 else None,
         "e_quant_mean_pct": float(np.mean(valid_eq)) if valid_eq else None,
         "e_quant_twostage_mean_pct": float(np.mean(valid_eq2)) if valid_eq2 else None,
         "calc_audit": {
@@ -673,9 +703,9 @@ def plot_bench11_figure_and_summary(out_dir: Path, report: dict) -> None:
                 row.append("-")
         ea = sp_map.get("noisy15", {}).get("e_arithmetic_mean")
         vn = sp_map.get("noisy15", {}).get("e_arith_valid_total", 0)
-        eq = sp_map.get("noisy15", {}).get("e_quant_mean")
+        eq_all = sp_map.get("noisy15", {}).get("e_quant_all_mean")
         row.append("-" if ea is None else f"{ea:.2f}% ({vn}/144)")
-        row.append("-" if eq is None else f"{eq:.3f}%")
+        row.append("-" if eq_all is None else f"{eq_all:.3f}%")
         lines.append("| " + " | ".join(row) + " |")
 
     lines += [
@@ -804,6 +834,9 @@ def main():
                 "e_arithmetic_mean": _ms("e_arithmetic_mean_pct")[0],
                 "e_arith_valid_total": int(sum(int(s.get("e_arith_valid_n", 0)) for s in summs)),
                 "e_physical_mean": _ms("e_physical_mean_pct")[0],
+                "e_quant_all_mean": _ms("e_quant_all_mean_pct")[0],
+                "e_quant_twostage_all_mean": _ms("e_quant_twostage_all_mean_pct")[0],
+                "e_quant_valid_subset_mean": _ms("e_quant_mean_pct")[0],
                 "e_quant_mean": _ms("e_quant_mean_pct")[0],
                 "e_quant_twostage_mean": _ms("e_quant_twostage_mean_pct")[0],
                 "per_seed_s_joint_full": [s["s_joint_full_pct"] for s in summs],
@@ -880,32 +913,44 @@ def main():
     except Exception:
         pass
 
-    # Also audit Original_Raw_PhysIR_GT, FullDecimal_GT, and Noisy_Quotient_Oracle on all 6 suites (Astra P0-3)
+    # Audit Original_Raw_PhysIR_GT, FullDecimal_GT, Frozen Noisy Oracle (historical training rounding), AND Decimal-Corrected Quotient Oracle (Astra P0-3 / P1-A)
     suite_oracle_ceilings = {}
     if verifier is not None:
         from experiments.eval_bench10 import evaluate_world_against_gt
+        from physel3d.v05_stress import build_observed_quotient_world_and_calc
         for sk in BENCH11_SUITES:
             srecs = suites[sk]
             raw_pass = 0
+            dec_oq_preds = []
             for r in srecs:
                 probe_sig = tuple((o["probe_normal_n"], o["probe_dx_mm"]) for o in r["meta"]["objects"])
                 r_e = dict(r)
                 r_e["id"] = f"{sk}|{r['id']}|{r['world_hash']}|{r['meta']['gravity_z']}|{probe_sig}|{mj_ver}"
+                w_raw = PhyselWorld.from_physir(r["physir_json"], fmt="json")
                 ev_raw = evaluate_world_against_gt(
-                    PhyselWorld.from_physir(r["physir_json"], fmt="json"),
-                    gt_record=r_e, verifier=verifier, gt_rollout_cache=gt_cache,
+                    w_raw, gt_record=r_e, verifier=verifier, gt_rollout_cache=gt_cache,
                 )
                 raw_pass += int(bool(ev_raw["s_joint_full"]))
+                w_dec_q, _, _ = build_observed_quotient_world_and_calc(w_raw, r["meta"], r["obs_measurements"])
+                dec_oq_preds.append({
+                    "id": r["id"],
+                    "archetype": r["archetype"],
+                    "prediction": encode_world_codec(w_dec_q, "full_decimal", canonicalize=True),
+                })
             fd_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["targets"]["full_decimal"]} for r in srecs]
             ev_fd = evaluate_bench11_suite(fd_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
             oq_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
-            ev_oq = evaluate_bench11_suite(oq_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
+            ev_oq_frozen = evaluate_bench11_suite(oq_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
+            ev_oq_dec = evaluate_bench11_suite(dec_oq_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
             suite_oracle_ceilings[sk] = {
                 "raw_physir_gt_s_joint_full_pct": round(100.0 * raw_pass / max(len(srecs), 1), 2),
                 "raw_physir_gt_pass_n": int(raw_pass),
                 "full_decimal_gt_s_joint_full_pct": round(ev_fd["summary"]["s_joint_full_pct"], 2),
-                "noisy_quotient_oracle_s_joint_full_pct": round(ev_oq["summary"]["s_joint_full_pct"], 2),
-                "noisy_quotient_oracle_mat5_pct": round(ev_oq["summary"]["acc_material_5pct"], 2),
+                "frozen_noisy_quotient_oracle_s_joint_full_pct": round(ev_oq_frozen["summary"]["s_joint_full_pct"], 2),
+                "frozen_noisy_quotient_oracle_codec_opt_pct": round(ev_oq_frozen["summary"]["codec_optimal_exact_pct"], 2),
+                "decimal_corrected_quotient_oracle_s_joint_full_pct": round(ev_oq_dec["summary"]["s_joint_full_pct"], 2),
+                "decimal_corrected_quotient_oracle_codec_opt_pct": round(ev_oq_dec["summary"]["codec_optimal_exact_pct"], 2),
+                "decimal_corrected_quotient_oracle_mat5_pct": round(ev_oq_dec["summary"]["acc_material_5pct"], 2),
             }
 
     report = {

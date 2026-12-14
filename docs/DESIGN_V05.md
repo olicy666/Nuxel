@@ -17,7 +17,7 @@ Close v0.4 Finding C1 by testing **noisy, non-divisible, variable-precision held
 
 ### 1.2 Elastic Repair of Frozen v0.4 Base Worlds (P0-3)
 - Freeze all geometry, materials, world IDs, and physical GT of the v0.4 train (`N=1200`) and test (`N=48`) worlds.
-- Deterministically resample ONLY the non-elastic probes (`39` spring + `51` normal-load train objects; `1` test object `test_0023` where `N=6.21 >= 0.90 × 6.6 = 5.94`) using exact integer `< 0.90 · F_yield` bounds (`factory.py`).
+- Deterministically repair non-elastic probes (`39` spring + `51` normal-load train objects; `1` test object `test_0023` where `N=6.21 >= 0.90 × 6.6 = 5.94`) using exact integer `< 0.90 · F_yield` bounds (`factory.py`), and remap training `dx` values onto `V05_NOISY_TRAIN_DX_MM` (`588` total train probe updates, including `512` originally elastic probes remapped to exclude `{0.5, 1.0} mm`).
 - Save `probe_repair_diff.json` and evaluate ALL adapters on the repaired clean control (`Clean4-Elastic`) so probe fixes are never confounded with noise!
 
 ### 1.3 Six Adversarial Evaluation Suites (Including Format & Denominator Isolation Controls)
@@ -38,14 +38,14 @@ All noisy observations enforce **post-serialization exact integer non-divisibili
 | **`Stress-CF40-WideNoisy`** | **40 pairs (80 arms)** | 8 `cf_grav_noisy_denom` + 8 `cf_fric_noisy_denom` + **16 `cf_stiff_wide_denom`** + 8 `cf_stiff_wide_num` — ALL 3-decimal strictly non-divisible noisy readings, randomized A/B presentation order, byte-identical non-intervened fields & noise! |
 
 **Provable `Best_Constant_Per_Dx <= 25%` Construction for `cf_stiff_wide_denom` (16 pairs, P0-2)**:
-- Explicitly defines v0.5 upper extrapolation stiffness band **`[3550, 4050] N/m`** (disjoint from v0.4 train `[600, 3400]` and v0.4 test `[1350, 1650] ∪ [2500, 2700]`; `band_hit` updated cleanly to track v0.4 test bands + v0.5 extrap band!).
+- Explicitly defines v0.5 upper extrapolation stiffness band **`[3550, 4050] N/m`** (disjoint from v0.4 train `[600, 3400]` and v0.4 test `[1350, 1650] ∪ [2500, 2700]`; CF-40 additionally spans held-out sub-bands `[1265, 1730]` and `[2462, 2728]` strictly disjoint from train).
 - **8 Forward Shared-`dx_A` Pairs** (`dx_A = 2.3 mm` shared across ALL 8 pairs; 2 independent rigid scenes per tier):
   - Tier 1: `(dx_A=2.3, k_A=1265)` vs `(dx_B=1.1, k_B=2645)` (`F_clean = 2.9095 N`)
   - Tier 2: `(dx_A=2.3, k_A=1404)` vs `(dx_B=1.3, k_B=2484)` (`F_clean = 3.2292 N`)
   - Tier 3: `(dx_A=2.3, k_A=1557)` vs `(dx_B=0.9, k_B=3979)` (`F_clean = 3.5811 N`)
   - Tier 4: `(dx_A=2.3, k_A=1727)` vs `(dx_B=1.1, k_B=3611)` (`F_clean = 3.9721 N`)
   - Adjacent `k_A` ratios all exceed `1.05 / 0.95 = 1.105263`, so 5% intervals are strictly disjoint -> **any constant `k(2.3)` hits at most 2/8 = 25%!**
-- **8 Reverse Shared-`dx_B` Pairs** (`dx_B = 1.1 mm` shared across ALL 8 pairs; 2 independent rigid scenes per tier; Tier 1/2 refined to `2462 / 2728 N/m` to keep strict `opaque_10bit` bin separation from noisy train `2436` bin 407 and `2758` bin 416):
+- **8 Reverse Shared-`dx_B` Pairs** (`dx_B = 1.1 mm` shared across ALL 8 pairs; 2 independent rigid scenes per tier; Tier 1/2 refined to `2462 / 2728 N/m` to keep clean physical GT `2462 N/m` in `opaque_10bit` bin 408 strictly separate from noisy train `2424 N/m` in bin 407, while transparently disclosing that 2 noisy CF observed-quotient arms `2434 / 2438 N/m` fall in bin 407):
   - Tier 1: `(dx_A=1.9, k_A=1425)` vs `(dx_B=1.1, k_B=2462)` (`F_clean = 2.7075 / 2.7082 N`, bin 408)
   - Tier 2: `(dx_A=2.1, k_A=1429)` vs `(dx_B=1.1, k_B=2728)` (`F_clean = 3.0009 / 3.0008 N`, bin 415; `2728/2462 = 1.1080 > 1.1053`)
   - Tier 3: `(dx_A=2.3, k_A=1699)` vs `(dx_B=1.1, k_B=3553)` (`F_clean = 3.9083 N`)
@@ -58,7 +58,7 @@ All noisy observations enforce **post-serialization exact integer non-divisibili
   - `Opaque10_Direct`, `FullDecimal_Direct`, `CompactJSON_Direct`, `FullDecimal_Calc` evaluated on all 7 suites above.
 - **Wave 11B (Noisy-Trained v0.5 Models, `N=1200, S=150`, 3 seeds `42/123/2026`, observed-quotient supervision)**:
   - Training `DerivedHard` mix: **20% clean 4-dec + 40% `Round2` + 40% strictly non-divisible `Noisy1.5%` 3-dec** (using training `dx ∈ {0.7, 0.8, 1.4, 1.5, 1.6, 2.2, 2.5} mm` strictly disjoint from ALL test `dx ∈ {0.9, 1.1, 1.2, 1.3, 1.7, 1.9, 2.0, 2.1, 2.3, 2.7} mm`, and avoiding `dx ∈ {0.5, 1.0}` on noisy 3-dec where integer stiffness quotients are forced!).
-  - Deterministic supervision target: **`q_target = Q_codec(y_obs / d)`** (`<calc>` parses `y_obs` verbatim from the prompt string so `<calc>` and `<W>` match 100%!).
+  - Deterministic supervision target: observed-quotient world (`FullDecimal` uses rounded `q_target`, `Opaque10_Direct_v05Noisy` uses two-stage `encode_world_codec(w_q, "opaque_10bit")`; `eval_bench11.py` reports BOTH direct per-codec `E_quant(Q_codec(q*))` and two-stage `E_quant`!). Historical Wave 11B frozen training corpus used float-division pre-rounding (17 stiffness half-integer exceptions across 16 worlds vs exact `Decimal` ties-to-even; evaluator explicitly audits both frozen and Decimal-corrected oracles).
   - Conditions (× 3 seeds): `Opaque10_Direct_v05Noisy`, `FullDecimal_Direct_v05Noisy`, `FullDecimal_Calc_v05Noisy`.
 - **Mandatory Metrics & Phase 0 Attacks**:
   - **Three Errors (P1-1)**: `E_arithmetic = |q_hat - q*| / q*`, `E_physical = |q_hat - q_GT| / q_GT`, `E_quant = |Q_codec(q*) - q*| / q*`, plus `Codec-Optimal Exact`, `Noisy_Quotient_Oracle` MuJoCo ceiling, and `<calc>` operand-copy / equation / write-consistency accuracy + supervised token count!
@@ -69,15 +69,15 @@ All noisy observations enforce **post-serialization exact integer non-divisibili
 
 ## Part II — Bench 12: Decorrelated End-to-End Multimodal RGB → Physel-3D Compilation
 
-### 2.1 Redesigning for True Zero Text-to-Geometry Leakage (P0-4)
-Reusing v0.4's fixed-archetype scenes leaks `88.9%` Hollow F1 from text alone (because `elastoplastic` was always a hollow cup and `2 rigid` was always stacked). Bench 12 therefore builds a **fully decorrelated multimodal dataset (`N=1200` train + `N=48` OOD test + `24` Identical-Text Visual Counterfactual pairs)** using the exact same strictly disjoint v0.4 material & gravity bands:
+### 2.1 Redesigning for Zero Explicit Text-Geometry Fields & Byte-Identical Visual CF (P0-4)
+Reusing v0.4's fixed-archetype scenes leaked `88.9%` Hollow F1 from text alone (because `elastoplastic` was always a hollow cup and `2 rigid` was always stacked). Bench 12 therefore builds a **geometry-free-prompt multimodal dataset (`N=1200` train + `N=48` OOD test + `24` Byte-Identical-Text Visual Counterfactual pairs)** using the exact same strictly disjoint v0.4 material & gravity bands:
 
-1. **Per-World Random Color Permutation**: Sample from 6 distinct matte colors (`crimson`, `cobalt`, `emerald`, `amber`, `violet`, `slate`) WITHOUT replacement per world, completely independent of regime, shape, hollowness, object role, or prompt line order.
-2. **Independent Regime × Shape × Hollowness**:
-   - Single-object and two-object dynamic entities sample `regime ∈ {rigid, elastoplastic}` **independently** of `shape ∈ {rounded_box, solid_cylinder, hollow_cup, hollow_bowl}`!
-   - Both `rigid` and `elastoplastic` have balanced 50% solid / 50% hollow rates, identical `rel_m` ranges, and randomized XY positions (no cup-always-right / block-always-left!).
+1. **Per-World Random Color Permutation**: Sample from 6 distinct matte colors (`crimson`, `cobalt`, `emerald`, `amber`, `violet`, `teal`) WITHOUT replacement per world, independent of regime, shape, hollowness, object role, or prompt line order.
+2. **Independent Regime × Shape × Hollowness (Single-Object) & Object-Count Prior Disclosure**:
+   - Single-object entities sample `regime ∈ {rigid, elastoplastic}` independently of `shape ∈ {rounded_box, solid_cylinder, hollow_cup, hollow_bowl}` (`50.0%` hollow on single-object train scenes).
+   - Two-object scenes pair solid stacked boxes (`two_obj_stacked`) with mixed solid/hollow side-by-side scenes (`two_obj_side_by_side`), yielding a `24.9%` (`199/800`) train / `37.5%` (`12/32`) test per-object hollow rate on 2-object scenes (disclosed explicitly; zero explicit geometry terms appear in any prompt).
 3. **Balanced 2-Object Topology (50% Stacked / 50% Side-by-Side)**:
-   - 2-object scenes (both `rigid+rigid` and `rigid+elastoplastic`) are 50% stacked and 50% side-by-side, with randomized color assignment, randomized prompt line order, and shared mass bands across upper/lower roles so text reveals **zero bits** about stacking vs. side-by-side!
+   - 2-object scenes are balanced 50/50 between stacked and side-by-side with randomized color assignment, randomized prompt line order, and shared mass bands across upper/lower roles.
 4. **6 Non-Articulated Tabletop Families (Implemented Scope)**: Bench 12 implements 6 balanced tabletop families (`single_solid_box`, `single_solid_cyl`, `single_hollow_cup`, `single_hollow_bowl`, `two_obj_stacked`, `two_obj_side_by_side`) with 6 colors (`crimson`, `cobalt`, `emerald`, `amber`, `violet`, `teal`). Articulated drawers are deferred to future work; normal scenes carry an object-count prior (50% hollow single-object vs ~25% hollow 2-object, since stacked pairs are solid boxes), while the 24 byte-identical-text Visual CF pairs enforce exact zero text difference (`SHA256(text_A) == SHA256(text_B)`).
 5. **24 Byte-Identical-Text Visual Counterfactual Pairs (`SHA256(text_A) == SHA256(text_B)`, P0-4)**:
    - `vis_cf_hollow_vs_solid` (8 pairs): Identical text prompt; Arm A is hollow (`wall ∈ [8, 12] mm`), Arm B is solid of identical outer dimensions.
@@ -117,7 +117,7 @@ Explicit fixed Blender camera invariants: `sensor_fit='HORIZONTAL'`, `sensor_wid
 - **Type-Safe Clustered Bootstrap (`B=10,000`, P1-6)**:
   - Exact seed set validation `seeds == {42, 123, 2026}`.
   - Binary metrics -> paired cluster mean diffs; continuous MAE -> real float diffs; medians & Hollow F1 -> recomputed inside each resample; CF pairs -> pair-level clusters.
-- **Qualitative Gallery (`fig13_v05_multimodal_gallery.png`)**: Pre-registered fixed scene IDs (covering both successes and failures!) showing `Input View 1 | Input View 2 | Re-Rendered Predicted Physel-3D (Fixed View 1 + Novel 3rd View) | MuJoCo Metrics`.
+- **Qualitative Gallery (`fig14_v05_multimodal_gallery.png`)**: Pre-registered fixed scene IDs (`mm_test_0002..0005`, covering both successes and failures!) showing `Input View 1 | Input View 2 | Re-Rendered Predicted Physel-3D (Fixed View 1 + Novel 3rd View; object visualization colors assigned from GT metadata) | MuJoCo Metrics`.
 
 ---
 

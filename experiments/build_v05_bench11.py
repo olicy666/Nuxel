@@ -148,20 +148,30 @@ def main():
     for k, v in overlap_audit.items():
         assert v == 0, f"Gate 06 FAILED: non-zero overlap on {k} = {v}"
 
-    # Gate 05: Real MuJoCo oracle ceiling check (Original_GT_Oracle == 100% + exact Noisy_Quotient_Oracle ceilings!)
+    # Gate 05: Real MuJoCo oracle ceiling check (True Raw PhysIR GT == 100% + FullDecimal GT + Decimal Noisy Quotient Oracle!)
     oracle_ceilings = {}
     if verify_mj:
+        from experiments.eval_bench10 import evaluate_world_against_gt
         from experiments.eval_bench11 import evaluate_bench11_suite, evaluate_bench11_cf40
         verifier = MuJoCoVerifier()
         for sname, srecs in suites.items():
+            raw_pass = 0
+            for r in srecs:
+                r_e = dict(r)
+                r_e["id"] = f"{sname}|{r['id']}|{r['world_hash']}|{r['meta']['gravity_z']}|raw"
+                ev_raw = evaluate_world_against_gt(PhyselWorld.from_physir(r["physir_json"], fmt="json"), gt_record=r_e, verifier=verifier, gt_rollout_cache={})
+                raw_pass += int(bool(ev_raw["s_joint_full"]))
+            raw_pct = 100.0 * raw_pass / max(len(srecs), 1)
+            assert raw_pct == 100.0, f"Gate 05 FAILED True Raw PhysIR Original_GT on {sname}: {raw_pass}/{len(srecs)}"
+
             gt_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["targets"]["full_decimal"]} for r in srecs]
             ev_gt = evaluate_bench11_suite(gt_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
-            assert ev_gt["summary"]["s_joint_full_pct"] == 100.0, f"Gate 05 FAILED Original_GT_Oracle on {sname}: {ev_gt['summary']}"
 
             o_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
             ev = evaluate_bench11_suite(o_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
             oracle_ceilings[sname] = {
-                "original_gt_s_joint_full_pct": ev_gt["summary"]["s_joint_full_pct"],
+                "raw_physir_gt_s_joint_full_pct": raw_pct,
+                "full_decimal_gt_s_joint_full_pct": ev_gt["summary"]["s_joint_full_pct"],
                 "noisy_quotient_s_joint_full_pct": ev["summary"]["s_joint_full_pct"],
                 "noisy_quotient_mat_5pct": ev["summary"]["acc_material_5pct"],
                 "noisy_quotient_div_err_2pct": ev["summary"]["div_err_2pct"],
