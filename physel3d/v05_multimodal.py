@@ -300,6 +300,7 @@ def sample_decorrelated_mm_world(
         "gravity_z": -g_mag,
         "scale_ref_m": 0.10,
         "table_size": [tx, ty, tz],
+        "table_half_size": [tx, ty, tz],
         "objects": obj_meta,
         "prompt_order": prompt_order,
     }
@@ -422,8 +423,8 @@ def generate_v05_mm_corpus(
                 rejected += 1
                 continue
             if verifier is not None:
-                res = verifier.verify_world(cw)
-                if not res["stable"]:
+                res = verifier.verify_rollout(cw, duration_s=0.30)
+                if not (res["passed"] and res.get("rest_stable", True)):
                     rejected += 1
                     continue
             seen_hashes.add(wh)
@@ -481,9 +482,11 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
         w_hol = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_hol])
         w_sol = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_sol])
         if verifier is not None:
-            assert verifier.verify_world(w_hol)["stable"] and verifier.verify_world(w_sol)["stable"]
+            r_a = verifier.verify_rollout(w_hol, duration_s=0.30)
+            r_b = verifier.verify_rollout(w_sol, duration_s=0.30)
+            assert bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))
 
-        base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "prompt_order": [0]}
+        base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "table_half_size": [tx, ty, tz], "prompt_order": [0]}
         pid = f"vcf_hol_{i:02d}"
         rec_a = _pack_mm_record(f"{pid}_A", "visual_cf", w_hol, {**base_meta, "archetype": shape_h, "objects": [m_hol]},
                                 extra={"cf_pair_id": pid, "cf_type": "vis_cf_hollow_vs_solid", "cf_arm": "A"})
@@ -521,9 +524,11 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
         w_st = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b1_s, b2_s])
         w_sd = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b1_p, b2_p])
         if verifier is not None:
-            assert verifier.verify_world(w_st)["stable"] and verifier.verify_world(w_sd)["stable"]
+            r_a = verifier.verify_rollout(w_st, duration_s=0.30)
+            r_b = verifier.verify_rollout(w_sd, duration_s=0.30)
+            assert bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))
 
-        base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "prompt_order": p_ord}
+        base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "table_half_size": [tx, ty, tz], "prompt_order": p_ord}
         pid = f"vcf_stk_{i:02d}"
         rec_a = _pack_mm_record(f"{pid}_A", "visual_cf", w_st, {**base_meta, "archetype": "two_obj_stacked", "objects": [m1_s, m2_s]},
                                 extra={"cf_pair_id": pid, "cf_type": "vis_cf_stacked_vs_side", "cf_arm": "A"})
@@ -555,9 +560,11 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
         w_a = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_th])
         w_b = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_tk])
         if verifier is not None:
-            assert verifier.verify_world(w_a)["stable"] and verifier.verify_world(w_b)["stable"]
+            r_a = verifier.verify_rollout(w_a, duration_s=0.30)
+            r_b = verifier.verify_rollout(w_b, duration_s=0.30)
+            assert bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))
 
-        base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "prompt_order": [0]}
+        base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "table_half_size": [tx, ty, tz], "prompt_order": [0]}
         pid = f"vcf_wal_{i:02d}"
         rec_a = _pack_mm_record(f"{pid}_A", "visual_cf", w_a, {**base_meta, "archetype": shape, "objects": [m_th]},
                                 extra={"cf_pair_id": pid, "cf_type": "vis_cf_thin_vs_thick_wall", "cf_arm": "A"})

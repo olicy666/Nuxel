@@ -162,8 +162,8 @@ def _sample_elastic_probe(
 def describe_derived_hard_from_obs(meta: dict, obs_list: list[dict], style: int = 0) -> str:
     """Format a DerivedHard prompt from explicit serialized observation strings (w_str, fb_str, fc_str)."""
     g_mag = abs(float(meta["gravity_z"]))
-    l_ref = float(meta["scale_ref_m"])
-    table_sz = meta["table_size"]
+    l_ref = float(meta.get("scale_ref_m", 0.10))
+    table_sz = meta.get("table_half_size") or meta["table_size"]
     obj_lines = []
     for item, obs in zip(meta["objects"], obs_list):
         n_ld = float(obs["probe_normal_n"])
@@ -331,8 +331,8 @@ def repair_v04_elastic_probes(
                 })
         if changed:
             style = int(r["meta"].get("prompt_style", 0))
-            r["prompt_derived_hard"] = describe_world_prompt_v04(r["meta"], mode="derived_hard", style=style)
             w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            r["prompt_derived_hard"] = describe_world_prompt_v04(w, r["meta"], mode="derived_hard", style=style)
             c_hard = format_calc_prefix(w, r["meta"], mode="derived_hard")
             r["targets"]["full_decimal_calc_hard"] = c_hard + "\n" + r["targets"]["full_decimal"]
         repaired.append(r)
@@ -646,7 +646,9 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
         w_low, m_low = _build_rigid_world(g_hi, tx, ty, x, y, sx, sy, sz, m_lo, mu, k, yf, rel_m, n_ld, dx_mm)
         w_high, m_high = _build_rigid_world(g_lo, tx, ty, x, y, sx, sy, sz, m_hi, mu, k, yf, rel_m, n_ld, dx_mm)
         if verifier is not None:
-            assert verifier.verify_world(w_low)["stable"] and verifier.verify_world(w_high)["stable"]
+            r_lo = verifier.verify_rollout(w_low, duration_s=0.30)
+            r_hi = verifier.verify_rollout(w_high, duration_s=0.30)
+            assert bool(r_lo["passed"] and r_lo.get("rest_stable", True)) and bool(r_hi["passed"] and r_hi.get("rest_stable", True))
         swap = bool(rng.random() < 0.5)
         pid = f"cf5_gden_{i:02d}"
         pair_items = [
@@ -682,7 +684,9 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
         w_low, m_low = _build_rigid_world(g_mag, tx, ty, x, y, sx, sy, sz, m, mu_lo, k, yf, rel_m, n_hi, dx_mm)
         w_high, m_high = _build_rigid_world(g_mag, tx, ty, x, y, sx, sy, sz, m, mu_hi, k, yf, rel_m, n_lo, dx_mm)
         if verifier is not None:
-            assert verifier.verify_world(w_low)["stable"] and verifier.verify_world(w_high)["stable"]
+            r_lo = verifier.verify_rollout(w_low, duration_s=0.30)
+            r_hi = verifier.verify_rollout(w_high, duration_s=0.30)
+            assert bool(r_lo["passed"] and r_lo.get("rest_stable", True)) and bool(r_hi["passed"] and r_hi.get("rest_stable", True))
         swap = bool(rng.random() < 0.5)
         pid = f"cf5_fden_{i:02d}"
         pair_items = [
@@ -723,7 +727,9 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
         w_low, m_low = _build_rigid_world(g_mag, tx, ty, x, y, sx, sy, sz, m, mu, float(k_lo), yf, rel_m, n_ld, dx_lo)
         w_high, m_high = _build_rigid_world(g_mag, tx, ty, x, y, sx, sy, sz, m, mu, float(k_hi), yf, rel_m, n_ld, dx_hi)
         if verifier is not None:
-            assert verifier.verify_world(w_low)["stable"] and verifier.verify_world(w_high)["stable"]
+            r_lo = verifier.verify_rollout(w_low, duration_s=0.30)
+            r_hi = verifier.verify_rollout(w_high, duration_s=0.30)
+            assert bool(r_lo["passed"] and r_lo.get("rest_stable", True)) and bool(r_hi["passed"] and r_hi.get("rest_stable", True))
         swap = bool(rng.random() < 0.5)
         pid = f"cf5_sden_{i:02d}"
         pair_items = [
@@ -759,7 +765,9 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
         w_low, m_low = _build_rigid_world(g_mag, tx, ty, x, y, sx, sy, sz, m, mu, float(k_lo), yf, rel_m, n_ld, dx_mm)
         w_high, m_high = _build_rigid_world(g_mag, tx, ty, x, y, sx, sy, sz, m, mu, float(k_hi), yf, rel_m, n_ld, dx_mm)
         if verifier is not None:
-            assert verifier.verify_world(w_low)["stable"] and verifier.verify_world(w_high)["stable"]
+            r_lo = verifier.verify_rollout(w_low, duration_s=0.30)
+            r_hi = verifier.verify_rollout(w_high, duration_s=0.30)
+            assert bool(r_lo["passed"] and r_lo.get("rest_stable", True)) and bool(r_hi["passed"] and r_hi.get("rest_stable", True))
         swap = bool(rng.random() < 0.5)
         pid = f"cf5_snum_{i:02d}"
         pair_items = [
