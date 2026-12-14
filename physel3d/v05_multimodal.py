@@ -456,35 +456,38 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
     # 1. 8 vis_cf_hollow_vs_solid (identical text, identical outer dims & position, only hollow cavity differs!)
     for i in range(8):
         g_band, g_lo, g_hi = V04_GRAVITY_BANDS["test"][i % 2]
-        g_mag = round(int(rng.integers(g_lo, g_hi + 1)) * 0.01, 2)
-        tx, ty, tz = _u(0.58, 0.78, 2), _u(0.52, 0.70, 2), 0.05
         reg = "rigid" if i % 2 == 0 else "elastoplastic"
         color = str(MM_COLOR_NAMES[i % len(MM_COLOR_NAMES)])
-        mat = _sample_mm_material(rng, "test", g_mag)
-        x, y = _u(-0.18, 0.18), _u(-0.16, 0.16)
         is_bowl = (i >= 4)
-        r = _u(0.060, 0.076, 3) if is_bowl else _u(0.048, 0.060, 3)
-        h = _u(0.042, 0.054, 3) if is_bowl else _u(0.054, 0.070, 3)
-        wall = _u(0.009, 0.012, 3)
         shape_h = "hollow_bowl" if is_bowl else "hollow_cup"
+        while True:
+            g_mag = round(int(rng.integers(g_lo, g_hi + 1)) * 0.01, 2)
+            tx, ty, tz = _u(0.58, 0.78, 2), _u(0.52, 0.70, 2), 0.05
+            mat = _sample_mm_material(rng, "test", g_mag)
+            x, y = _u(-0.18, 0.18), _u(-0.16, 0.16)
+            r = _u(0.060, 0.076, 3) if is_bowl else _u(0.048, 0.060, 3)
+            h = _u(0.042, 0.054, 3) if is_bowl else _u(0.054, 0.070, 3)
+            wall = _u(0.009, 0.012, 3)
 
-        field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
-        b_hol, m_hol = _make_hollow_obj("obj0", reg, shape_h, (x, y), r, h, wall, mat, color)
-        # Solid twin with IDENTICAL outer superquadric (same eps, same r, h, same pos!)
-        eps_s = [0.85, 1.00] if is_bowl else [0.20, 1.00]
-        b_sol = PhyselBody("obj0", reg, [
-            Physel("p0", [x, y, round(h + 0.001, 4)], [1, 0, 0, 0], [r, r, h], eps_s,
-                   belief=_make_belief(mat["mass"], mat["friction"], mat["stiffness"], mat["yield_f"], rel_m=mat["rel_m"]))
-        ])
-        m_sol = {**m_hol, "kind": "solid_cyl", "hollow": False}
-        m_sol.pop("wall", None)
+            field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
+            b_hol, m_hol = _make_hollow_obj("obj0", reg, shape_h, (x, y), r, h, wall, mat, color)
+            # Solid twin with IDENTICAL outer superquadric (same eps, same r, h, same pos!)
+            eps_s = [0.85, 1.00] if is_bowl else [0.20, 1.00]
+            b_sol = PhyselBody("obj0", reg, [
+                Physel("p0", [x, y, round(h + 0.001, 4)], [1, 0, 0, 0], [r, r, h], eps_s,
+                       belief=_make_belief(mat["mass"], mat["friction"], mat["stiffness"], mat["yield_f"], rel_m=mat["rel_m"]))
+            ])
+            m_sol = {**m_hol, "kind": "solid_cyl", "hollow": False}
+            m_sol.pop("wall", None)
 
-        w_hol = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_hol])
-        w_sol = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_sol])
-        if verifier is not None:
-            r_a = verifier.verify_rollout(w_hol, duration_s=0.30)
-            r_b = verifier.verify_rollout(w_sol, duration_s=0.30)
-            assert bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))
+            w_hol = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_hol])
+            w_sol = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_sol])
+            if verifier is not None:
+                r_a = verifier.verify_rollout(w_hol, duration_s=0.30)
+                r_b = verifier.verify_rollout(w_sol, duration_s=0.30)
+                if not (bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))):
+                    continue
+            break
 
         base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "table_half_size": [tx, ty, tz], "prompt_order": [0]}
         pid = f"vcf_hol_{i:02d}"
@@ -499,34 +502,37 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
     # 2. 8 vis_cf_stacked_vs_side (identical text, 2 objects either stacked or side-by-side!)
     for i in range(8):
         g_band, g_lo, g_hi = V04_GRAVITY_BANDS["test"][i % 2]
-        g_mag = round(int(rng.integers(g_lo, g_hi + 1)) * 0.01, 2)
-        tx, ty, tz = _u(0.60, 0.78, 2), _u(0.54, 0.70, 2), 0.05
-        cols = list(rng.choice(MM_COLOR_NAMES, size=2, replace=False))
         reg1 = "rigid" if i % 2 == 0 else "elastoplastic"
         reg2 = "rigid" if (i // 2) % 2 == 0 else "elastoplastic"
-        mat1 = _sample_mm_material(rng, "test", g_mag)
-        mat2 = _sample_mm_material(rng, "test", g_mag)
-        sx1, sy1, sz1 = _u(0.074, 0.088, 3), _u(0.064, 0.074, 3), _u(0.040, 0.050, 3)
-        sx2, sy2, sz2 = _u(0.044, 0.054, 3), _u(0.038, 0.046, 3), _u(0.036, 0.046, 3)
-        x1, y1 = _u(-0.16, -0.06, 2), _u(-0.10, 0.10, 2)
-        x2_side, y2_side = round(x1 + 0.24, 2), round(-y1 * 0.5, 2)
-        if i % 2 == 1:
-            x1, x2_side = -x1, -x2_side
         p_ord = [0, 1] if i % 2 == 0 else [1, 0]
+        while True:
+            g_mag = round(int(rng.integers(g_lo, g_hi + 1)) * 0.01, 2)
+            tx, ty, tz = _u(0.60, 0.78, 2), _u(0.54, 0.70, 2), 0.05
+            cols = list(rng.choice(MM_COLOR_NAMES, size=2, replace=False))
+            mat1 = _sample_mm_material(rng, "test", g_mag)
+            mat2 = _sample_mm_material(rng, "test", g_mag)
+            sx1, sy1, sz1 = _u(0.074, 0.088, 3), _u(0.064, 0.074, 3), _u(0.040, 0.050, 3)
+            sx2, sy2, sz2 = _u(0.044, 0.054, 3), _u(0.038, 0.046, 3), _u(0.036, 0.046, 3)
+            x1, y1 = _u(-0.16, -0.06, 2), _u(-0.10, 0.10, 2)
+            x2_side, y2_side = round(x1 + 0.24, 2), round(-y1 * 0.5, 2)
+            if i % 2 == 1:
+                x1, x2_side = -x1, -x2_side
 
-        field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
-        b1_s, m1_s = _make_solid_obj("obj0", reg1, "solid_box", (x1, y1), 0.0, (sx1, sy1, sz1), mat1, str(cols[0]))
-        b2_s, m2_s = _make_solid_obj("obj1", reg2, "solid_box", (x1, y1), 2.0 * sz1 + 0.001, (sx2, sy2, sz2), mat2, str(cols[1]))
-        m2_s["stacked_on"] = "obj0"
-        b1_p, m1_p = _make_solid_obj("obj0", reg1, "solid_box", (x1, y1), 0.0, (sx1, sy1, sz1), mat1, str(cols[0]))
-        b2_p, m2_p = _make_solid_obj("obj1", reg2, "solid_box", (x2_side, y2_side), 0.0, (sx2, sy2, sz2), mat2, str(cols[1]))
+            field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
+            b1_s, m1_s = _make_solid_obj("obj0", reg1, "solid_box", (x1, y1), 0.0, (sx1, sy1, sz1), mat1, str(cols[0]))
+            b2_s, m2_s = _make_solid_obj("obj1", reg2, "solid_box", (x1, y1), 2.0 * sz1 + 0.001, (sx2, sy2, sz2), mat2, str(cols[1]))
+            m2_s["stacked_on"] = "obj0"
+            b1_p, m1_p = _make_solid_obj("obj0", reg1, "solid_box", (x1, y1), 0.0, (sx1, sy1, sz1), mat1, str(cols[0]))
+            b2_p, m2_p = _make_solid_obj("obj1", reg2, "solid_box", (x2_side, y2_side), 0.0, (sx2, sy2, sz2), mat2, str(cols[1]))
 
-        w_st = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b1_s, b2_s])
-        w_sd = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b1_p, b2_p])
-        if verifier is not None:
-            r_a = verifier.verify_rollout(w_st, duration_s=0.30)
-            r_b = verifier.verify_rollout(w_sd, duration_s=0.30)
-            assert bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))
+            w_st = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b1_s, b2_s])
+            w_sd = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b1_p, b2_p])
+            if verifier is not None:
+                r_a = verifier.verify_rollout(w_st, duration_s=0.30)
+                r_b = verifier.verify_rollout(w_sd, duration_s=0.30)
+                if not (bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))):
+                    continue
+            break
 
         base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "table_half_size": [tx, ty, tz], "prompt_order": p_ord}
         pid = f"vcf_stk_{i:02d}"
@@ -542,27 +548,30 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
     wall_pairs = ((0.007, 0.015), (0.008, 0.016), (0.007, 0.016), (0.008, 0.017))
     for i in range(8):
         g_band, g_lo, g_hi = V04_GRAVITY_BANDS["test"][i % 2]
-        g_mag = round(int(rng.integers(g_lo, g_hi + 1)) * 0.01, 2)
-        tx, ty, tz = _u(0.58, 0.78, 2), _u(0.52, 0.70, 2), 0.05
         reg = "rigid" if i % 2 == 0 else "elastoplastic"
         color = str(MM_COLOR_NAMES[(i + 2) % len(MM_COLOR_NAMES)])
-        mat = _sample_mm_material(rng, "test", g_mag)
-        x, y = _u(-0.16, 0.16), _u(-0.14, 0.14)
         is_bowl = (i >= 4)
         shape = "hollow_bowl" if is_bowl else "hollow_cup"
-        r = _u(0.064, 0.078, 3) if is_bowl else _u(0.052, 0.062, 3)
-        h = _u(0.044, 0.054, 3) if is_bowl else _u(0.056, 0.070, 3)
         w_thin, w_thick = wall_pairs[i % len(wall_pairs)]
+        while True:
+            g_mag = round(int(rng.integers(g_lo, g_hi + 1)) * 0.01, 2)
+            tx, ty, tz = _u(0.58, 0.78, 2), _u(0.52, 0.70, 2), 0.05
+            mat = _sample_mm_material(rng, "test", g_mag)
+            x, y = _u(-0.16, 0.16), _u(-0.14, 0.14)
+            r = _u(0.064, 0.078, 3) if is_bowl else _u(0.052, 0.062, 3)
+            h = _u(0.044, 0.054, 3) if is_bowl else _u(0.056, 0.070, 3)
 
-        field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
-        b_th, m_th = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thin, mat, color)
-        b_tk, m_tk = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thick, mat, color)
-        w_a = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_th])
-        w_b = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_tk])
-        if verifier is not None:
-            r_a = verifier.verify_rollout(w_a, duration_s=0.30)
-            r_b = verifier.verify_rollout(w_b, duration_s=0.30)
-            assert bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))
+            field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
+            b_th, m_th = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thin, mat, color)
+            b_tk, m_tk = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thick, mat, color)
+            w_a = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_th])
+            w_b = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_tk])
+            if verifier is not None:
+                r_a = verifier.verify_rollout(w_a, duration_s=0.30)
+                r_b = verifier.verify_rollout(w_b, duration_s=0.30)
+                if not (bool(r_a["passed"] and r_a.get("rest_stable", True)) and bool(r_b["passed"] and r_b.get("rest_stable", True))):
+                    continue
+            break
 
         base_meta = {"gravity_key": g_band, "gravity_band": g_band, "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10, "table_size": [tx, ty, tz], "table_half_size": [tx, ty, tz], "prompt_order": [0]}
         pid = f"vcf_wal_{i:02d}"
