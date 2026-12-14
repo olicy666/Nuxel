@@ -255,8 +255,15 @@ def _train_mm_lora(
     sys_prompt = get_mm_system_prompt(codec, view_mode)
     schedule = _build_mm_schedule(train_records, seed=202662)
     n = len(train_records)
+    import math
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr, weight_decay=0.01)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(max_steps, 1), eta_min=lr * 0.1)
+    def _lr_lambda(step: int) -> float:
+        warmup = max(2, int(0.08 * max_steps))
+        if step < warmup:
+            return float(step + 1) / float(warmup)
+        prog = (step - warmup) / max(1, max_steps - warmup)
+        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, prog)))
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, _lr_lambda)
 
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
