@@ -13,8 +13,12 @@ Implements:
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal, ROUND_HALF_EVEN
 import json
+import math
+import platform
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +38,7 @@ from experiments.eval_bench10 import (
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
 from physel3d.factory import strip_calc_prefix
 from physel3d.primitives import GaussianParam
-from physel3d.tokenizer import decode_world_codec, encode_world_codec
+from physel3d.tokenizer import PhyselTokenizer, decode_world_codec, encode_world_codec
 from physel3d.world import PhyselWorld
 
 
@@ -76,6 +80,8 @@ def type_safe_clustered_paired_diff_ci(
                 raise ValueError(f"Duplicate cluster ID {cid!r} in A seed {sd}")
             val = r.get(metric_key)
             if metric_kind == "binary":
+                if not isinstance(val, (bool, np.bool_)):
+                    raise TypeError(f"Binary metric {metric_key!r} for {cid!r} must be bool, got {type(val).__name__}: {val!r}")
                 ma[cid] = 100.0 * float(bool(val))
             else:
                 ma[cid] = None if val is None else float(val)
@@ -85,6 +91,8 @@ def type_safe_clustered_paired_diff_ci(
                 raise ValueError(f"Duplicate cluster ID {cid!r} in B seed {sd}")
             val = r.get(metric_key)
             if metric_kind == "binary":
+                if not isinstance(val, (bool, np.bool_)):
+                    raise TypeError(f"Binary metric {metric_key!r} for {cid!r} must be bool, got {type(val).__name__}: {val!r}")
                 mb[cid] = 100.0 * float(bool(val))
             else:
                 mb[cid] = None if val is None else float(val)
@@ -101,19 +109,24 @@ def type_safe_clustered_paired_diff_ci(
 
     if metric_kind in ("binary", "float"):
         valid_diffs = []
+        n_valid_pairs = 0
+        n_total_pairs = len(sorted_ids) * len(sa)
         for cid in sorted_ids:
             ds = [ma[cid] - mb[cid] for ma, mb in per_seed_maps if ma[cid] is not None and mb[cid] is not None]
+            n_valid_pairs += len(ds)
             if ds:
                 valid_diffs.append(float(np.mean(ds)))
         arr = np.asarray(valid_diffs, dtype=float)
         if len(arr) == 0:
-            return {"n_clusters": 0, "n_seeds": len(sa), "diff": None, "ci95_lo": None, "ci95_hi": None, "ci95_excludes_zero": False}
+            return {"n_clusters": 0, "n_seeds": len(sa), "n_valid_pairs": 0, "n_total_pairs": n_total_pairs, "diff": None, "ci95_lo": None, "ci95_hi": None, "ci95_excludes_zero": False}
         idx = rng.integers(0, len(arr), size=(n_boot, len(arr)))
         boots = np.mean(arr[idx], axis=1)
         lo, hi = float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
         return {
             "n_clusters": len(arr),
             "n_seeds": len(sa),
+            "n_valid_pairs": int(n_valid_pairs),
+            "n_total_pairs": int(n_total_pairs),
             "diff": float(np.mean(arr)),
             "ci95_lo": lo,
             "ci95_hi": hi,
@@ -146,15 +159,58 @@ def type_safe_clustered_paired_diff_ci(
         raise ValueError(f"Unsupported metric_kind: {metric_kind!r}")
 
 
+_OPAQUE_TOKS: dict[str, PhyselTokenizer] = {}
+
+
+def _get_opaque_tok(codec: str) -> PhyselTokenizer:
+    if codec not in _OPAQUE_TOKS:
+        _OPAQUE_TOKS[codec] = PhyselTokenizer(n_bins=256 if codec == "opaque_8bit" else 1024)
+    return _OPAQUE_TOKS[codec]
+
+
+def compute_true_codec_optimal_material(
+    q_m: Decimal, q_mu: Decimal, q_k: Decimal, codec: str,
+) -> tuple[tuple[float, float, float], tuple[float, float, float], tuple[int | None, int | None, int | None]]:
+    """Compute TRUE direct Q_codec(q*) optimal values for E_quant & Codec-Optimal Exact (Astra P0-2).
+
+    Returns:
+      - direct_opt: (m_opt, mu_opt, k_opt) quantized directly from exact Decimal q* into `codec`
+      - twostage_opt: (m_2s, mu_2s, k_2s) decimal-rounded then encoded into `codec` (for Wave 11B Opaque10 supervision audit)
+      - opt_bins: (m_bin, mu_bin, k_bin) for opaque codecs, or (None, None, None) for decimal codecs
+    """
+    dm_q = q_m.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+    dmu_q = q_mu.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+    dk_q = q_k.quantize(Decimal("1"), rounding=ROUND_HALF_EVEN)
+    dec_vals = (float(dm_q), float(dmu_q), float(dk_q))
+
+    if codec in ("opaque_10bit", "opaque_8bit"):
+        tok = _get_opaque_tok(codec)
+        def _qdq(val: float, field: str) -> tuple[float, int]:
+            b = tok._quant(math.log10(max(val, 1e-12)), field, {})
+            return float(10.0 ** tok._dequant(b, field)), int(b)
+        m1, bm = _qdq(float(q_m), "log_mass")
+        mu1, bmu = _qdq(float(q_mu), "log_friction")
+        k1, bk = _qdq(float(q_k), "log_stiffness")
+        m2, _ = _qdq(dec_vals[0], "log_mass")
+        mu2, _ = _qdq(dec_vals[1], "log_friction")
+        k2, _ = _qdq(dec_vals[2], "log_stiffness")
+        return (m1, mu1, k1), (m2, mu2, k2), (bm, bmu, bk)
+    return dec_vals, dec_vals, (None, None, None)
+
+
 def _audit_calc_block_v05(calc_block: str | None, pred_world: PhyselWorld, gt_record: dict) -> dict[str, Any]:
-    """Audit <calc> operand copy accuracy, internal arithmetic accuracy, and write consistency (P1-3)."""
+    """Audit <calc> operand copy accuracy (from actual prompt obs_measurements!), BOTH exact Decimal ties-to-even
+    AND 1-ULP equation accuracy (including Fy!), and <calc>-to-<W> write consistency (Astra P1-2)."""
     if not calc_block:
         return {"calc_present": False}
     oqs = gt_record.get("obs_quotients", [])
+    obs_meas = gt_record.get("obs_measurements", [])
+    g_mag_true = abs(float(gt_record["meta"]["gravity_z"]))
     by_bid = {o["body_id"]: o for o in oqs}
     pred_dyn = {b.id: b for b in pred_world.bodies if b.regime != "fixed"}
 
-    eq_total = eq_correct = 0
+    eq_total = eq_exact_3 = eq_tol1ulp_3 = 0
+    eq4_total = eq4_exact = 0
     op_total = op_exact = 0
     write_total = write_consistent = 0
 
@@ -166,29 +222,45 @@ def _audit_calc_block_v05(calc_block: str | None, pred_world: PhyselWorld, gt_re
         if not m:
             continue
         bid = m.group(1)
-        w_n, g_d, m_r = m.group(2), m.group(3), float(m.group(4))
-        fb_n, n_d, mu_r = m.group(5), m.group(6), float(m.group(7))
-        fc_n, dx_d, k_r = m.group(8), m.group(9), float(m.group(10))
-        ymn_n, y_r = m.group(11), float(m.group(12))
+        w_n, g_d, m_rs = m.group(2), m.group(3), m.group(4)
+        fb_n, n_d, mu_rs = m.group(5), m.group(6), m.group(7)
+        fc_n, dx_d, k_rs = m.group(8), m.group(9), m.group(10)
+        ymn_n, y_rs = m.group(11), m.group(12)
+        m_r, mu_r, k_r, y_r = float(m_rs), float(mu_rs), float(k_rs), float(y_rs)
 
-        # 1. Internal equation correctness (does RHS equal rounded LHS/denom?)
+        # 1. Exact Decimal ties-to-even AND 1-ULP internal equation correctness (m, mu, k, plus Fy!)
         eq_total += 3
-        if abs(m_r - round(float(w_n) / max(float(g_d), 1e-9), 2)) <= 0.0101:
-            eq_correct += 1
-        if abs(mu_r - round(float(fb_n) / max(float(n_d), 1e-9), 2)) <= 0.0101:
-            eq_correct += 1
-        if abs(k_r - round(float(fc_n) / max(float(dx_d), 1e-9))) <= 1.01:
-            eq_correct += 1
+        eq4_total += 4
+        dm_exp = (Decimal(w_n) / Decimal(g_d)).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+        dmu_exp = (Decimal(fb_n) / Decimal(n_d)).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+        dk_exp = (Decimal(fc_n) / Decimal(dx_d)).quantize(Decimal("1"), rounding=ROUND_HALF_EVEN)
+        dy_exp = (Decimal(ymn_n) / Decimal("1000")).quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN)
 
-        # 2. Operand copy accuracy vs prompt observed strings
+        m_ex = (Decimal(m_rs) == dm_exp)
+        mu_ex = (Decimal(mu_rs) == dmu_exp)
+        k_ex = (Decimal(k_rs) == dk_exp)
+        y_ex = (Decimal(y_rs) == dy_exp)
+        eq_exact_3 += int(m_ex) + int(mu_ex) + int(k_ex)
+        eq4_exact += int(m_ex) + int(mu_ex) + int(k_ex) + int(y_ex)
+
+        if abs(Decimal(m_rs) - dm_exp) <= Decimal("0.01"):
+            eq_tol1ulp_3 += 1
+        if abs(Decimal(mu_rs) - dmu_exp) <= Decimal("0.01"):
+            eq_tol1ulp_3 += 1
+        if abs(Decimal(k_rs) - dk_exp) <= Decimal("1"):
+            eq_tol1ulp_3 += 1
+
+        # 2. Operand copy accuracy vs ACTUAL prompt obs_measurements strings (fixes round2_pad4!)
         if bid in by_bid:
             oq = by_bid[bid]
+            oidx = int(oq["obj_idx"])
+            obs_p = obs_meas[oidx] if oidx < len(obs_meas) else oq
             op_total += 3
-            if w_n == oq["w_str"] and abs(float(g_d) - oq["g_mag"]) < 1e-6:
+            if w_n == obs_p["w_str"] and abs(float(g_d) - g_mag_true) < 1e-6:
                 op_exact += 1
-            if fb_n == oq["fb_str"] and abs(float(n_d) - oq["probe_normal_n"]) < 1e-6:
+            if fb_n == obs_p["fb_str"] and abs(float(n_d) - float(obs_p["probe_normal_n"])) < 1e-6:
                 op_exact += 1
-            if fc_n == oq["fc_str"] and abs(float(dx_d) - oq["probe_dx_mm"] / 1000.0) < 1e-6:
+            if fc_n == obs_p["fc_str"] and abs(float(dx_d) - float(obs_p["probe_dx_mm"]) / 1000.0) < 1e-6:
                 op_exact += 1
 
         # 3. Write consistency (<calc> RHS vs <W> decoded body!)
@@ -208,7 +280,10 @@ def _audit_calc_block_v05(calc_block: str | None, pred_world: PhyselWorld, gt_re
     return {
         "calc_present": True,
         "eq_total": eq_total,
-        "eq_correct": eq_correct,
+        "eq_exact_3": eq_exact_3,
+        "eq_tol1ulp_3": eq_tol1ulp_3,
+        "eq4_total": eq4_total,
+        "eq4_exact": eq4_exact,
         "op_total": op_total,
         "op_exact": op_exact,
         "write_total": write_total,
@@ -231,7 +306,10 @@ def evaluate_bench11_suite(
     if gt_rollout_cache is None:
         gt_rollout_cache = {}
     rows = []
-    calc_totals = {"eq_total": 0, "eq_correct": 0, "op_total": 0, "op_exact": 0, "write_total": 0, "write_consistent": 0}
+    calc_totals = {
+        "eq_total": 0, "eq_exact_3": 0, "eq_tol1ulp_3": 0, "eq4_total": 0, "eq4_exact": 0,
+        "op_total": 0, "op_exact": 0, "write_total": 0, "write_consistent": 0,
+    }
 
     for p in preds:
         r = rec_map[p["id"]]
@@ -248,8 +326,8 @@ def evaluate_bench11_suite(
         ev["id"] = p["id"]
         ev["suite"] = suite_name
 
-        # Three-error decomposition (P1-1): E_arithmetic vs exact q*, E_physical vs clean GT, E_quant, Codec-Optimal Exact
-        e_arith_vals, e_phys_vals, e_quant_vals = [], [], []
+        # Three-error decomposition (Astra P0-2 / P1-1): exact Decimal q*, TRUE per-codec E_quant & Codec-Optimal Exact!
+        e_arith_vals, e_phys_vals, e_quant_vals, e_quant_2s_vals = [], [], [], []
         codec_opt_all = True
         if ev["grammar_valid"]:
             raw_s = p["prediction"]
@@ -263,7 +341,9 @@ def evaluate_bench11_suite(
                     calc_totals[ck] += ca.get(ck, 0)
             dyn = [b for b in pw.bodies if b.regime != "fixed"]
             oqs = r.get("obs_quotients", [])
+            obs_meas = r.get("obs_measurements", [])
             gt_objs = gt_dynamic_objects_unquantized(r)
+            g_mag_true = abs(float(r["meta"]["gravity_z"]))
             if len(dyn) == len(oqs) and len(oqs) > 0:
                 cost = np.zeros((len(oqs), len(dyn)))
                 for i, oq in enumerate(oqs):
@@ -273,20 +353,36 @@ def evaluate_bench11_suite(
                 ri, ci = linear_sum_assignment(cost)
                 for i, j in zip(ri, ci):
                     oq = oqs[i]
-                    go = gt_objs[oq["obj_idx"]]
+                    oidx = int(oq["obj_idx"])
+                    obs_p = obs_meas[oidx] if oidx < len(obs_meas) else oq
+                    go = gt_objs[oidx]
                     b = dyn[j]
                     p0 = next(x for x in b.physels if x.sign >= 0)
                     pm, pmu, pk = float(b.total_mass_belief().mean), float(p0.belief.friction.mean), float(p0.belief.stiffness_npm.mean)
-                    for pval, qstar, qgt, qq, tol_opt in (
-                        (pm, oq["m_star"], go["mass"], oq["m_q"], 0.0051),
-                        (pmu, oq["mu_star"], go["friction"], oq["mu_q"], 0.0051),
-                        (pk, oq["k_star"], go["stiffness"], oq["k_q"], 0.51),
+
+                    # Exact Decimal observed quotients directly from prompt strings
+                    qm_dec = Decimal(obs_p["w_str"]) / Decimal(f"{g_mag_true:.2f}")
+                    qmu_dec = Decimal(obs_p["fb_str"]) / Decimal(f"{float(obs_p['probe_normal_n']):.2f}")
+                    qk_dec = Decimal(obs_p["fc_str"]) / Decimal(f"{float(obs_p['probe_dx_mm'])/1000.0:.4f}")
+                    opt_dir, opt_2s, opt_bins = compute_true_codec_optimal_material(qm_dec, qmu_dec, qk_dec, codec)
+                    tok = _get_opaque_tok(codec) if codec in ("opaque_10bit", "opaque_8bit") else None
+
+                    for pval, qstar, qgt, qopt, q2s, obin, field_n, dec_tol in (
+                        (pm, float(qm_dec), go["mass"], opt_dir[0], opt_2s[0], opt_bins[0], "log_mass", 1e-4),
+                        (pmu, float(qmu_dec), go["friction"], opt_dir[1], opt_2s[1], opt_bins[1], "log_friction", 1e-4),
+                        (pk, float(qk_dec), go["stiffness"], opt_dir[2], opt_2s[2], opt_bins[2], "log_stiffness", 1e-3),
                     ):
                         e_arith_vals.append(100.0 * abs(pval - qstar) / max(qstar, 1e-9))
                         e_phys_vals.append(100.0 * abs(pval - qgt) / max(qgt, 1e-9))
-                        e_quant_vals.append(100.0 * abs(qq - qstar) / max(qstar, 1e-9))
-                        if abs(pval - qq) > tol_opt:
-                            codec_opt_all = False
+                        e_quant_vals.append(100.0 * abs(qopt - qstar) / max(qstar, 1e-9))
+                        e_quant_2s_vals.append(100.0 * abs(q2s - qstar) / max(qstar, 1e-9))
+                        if tok is not None:
+                            pbin = int(tok._quant(math.log10(max(pval, 1e-12)), field_n, {}))
+                            if pbin != obin:
+                                codec_opt_all = False
+                        else:
+                            if abs(pval - qopt) > dec_tol:
+                                codec_opt_all = False
             else:
                 codec_opt_all = False
         else:
@@ -295,6 +391,7 @@ def evaluate_bench11_suite(
         ev["e_arithmetic_pct"] = float(np.mean(e_arith_vals)) if e_arith_vals else None
         ev["e_physical_pct"] = float(np.mean(e_phys_vals)) if e_phys_vals else None
         ev["e_quant_pct"] = float(np.mean(e_quant_vals)) if e_quant_vals else None
+        ev["e_quant_twostage_pct"] = float(np.mean(e_quant_2s_vals)) if e_quant_2s_vals else None
         ev["div_err_2pct"] = bool(e_arith_vals and max(e_arith_vals) < 2.0)
         ev["div_err_5pct"] = bool(e_arith_vals and max(e_arith_vals) < 5.0)
         ev["codec_optimal_exact"] = bool(ev["grammar_valid"] and codec_opt_all)
@@ -303,8 +400,10 @@ def evaluate_bench11_suite(
     valid_ea = [r["e_arithmetic_pct"] for r in rows if r["e_arithmetic_pct"] is not None]
     valid_ep = [r["e_physical_pct"] for r in rows if r["e_physical_pct"] is not None]
     valid_eq = [r["e_quant_pct"] for r in rows if r["e_quant_pct"] is not None]
+    valid_eq2 = [r["e_quant_twostage_pct"] for r in rows if r["e_quant_twostage_pct"] is not None]
     summ = {
         "n_eval": len(rows),
+        "e_arith_valid_n": len(valid_ea),
         "grammar_valid_pct": float(100.0 * np.mean([r["grammar_valid"] for r in rows])),
         "acc_material_5pct": float(100.0 * np.mean([r["acc_material_5pct"] for r in rows])),
         "div_err_2pct": float(100.0 * np.mean([r["div_err_2pct"] for r in rows])),
@@ -316,8 +415,11 @@ def evaluate_bench11_suite(
         "e_arithmetic_mean_pct": float(np.mean(valid_ea)) if valid_ea else None,
         "e_physical_mean_pct": float(np.mean(valid_ep)) if valid_ep else None,
         "e_quant_mean_pct": float(np.mean(valid_eq)) if valid_eq else None,
+        "e_quant_twostage_mean_pct": float(np.mean(valid_eq2)) if valid_eq2 else None,
         "calc_audit": {
-            "eq_acc_pct": round(100.0 * calc_totals["eq_correct"] / max(calc_totals["eq_total"], 1), 2) if calc_totals["eq_total"] else None,
+            "eq_exact_3_pct": round(100.0 * calc_totals["eq_exact_3"] / max(calc_totals["eq_total"], 1), 2) if calc_totals["eq_total"] else None,
+            "eq_tol1ulp_3_pct": round(100.0 * calc_totals["eq_tol1ulp_3"] / max(calc_totals["eq_total"], 1), 2) if calc_totals["eq_total"] else None,
+            "eq4_exact_pct": round(100.0 * calc_totals["eq4_exact"] / max(calc_totals["eq4_total"], 1), 2) if calc_totals["eq4_total"] else None,
             "operand_copy_acc_pct": round(100.0 * calc_totals["op_exact"] / max(calc_totals["op_total"], 1), 2) if calc_totals["op_total"] else None,
             "write_consistent_pct": round(100.0 * calc_totals["write_consistent"] / max(calc_totals["write_total"], 1), 2) if calc_totals["write_total"] else None,
             **calc_totals,
@@ -551,15 +653,16 @@ def plot_bench11_figure_and_summary(out_dir: Path, report: dict) -> None:
 
     # Write Markdown summary
     mj_ver = report.get("mujoco_version", "unknown")
+    rt_env = report.get("runtime_env", {})
     lines = [
         "# Physel-3D v0.5 — Bench 11 (Noisy / Non-Divisible Arithmetic Stress Test) 3-Seed Summary",
         "",
-        f"- **Runtime Physics Engine**: MuJoCo `{mj_ver}` (composite GT cache keys across suites).",
+        f"- **Runtime Environment**: MuJoCo `{mj_ver}` (`{rt_env.get('mj_version_string', mj_ver)}`) on `{rt_env.get('platform', 'unknown')}` (`{rt_env.get('machine', 'unknown')}`, composite GT cache keys across suites).",
         "",
         "## 1. S_joint_full (%) Across All 6 Stress Suites (3-Seed Mean ± SD, N=48)",
         "",
-        "| Condition | Clean4-Elastic | Round2 | Round2-Pad4 | Noisy1.5% | UnseenDx-Clean4 | UnseenIrregDx | Noisy1.5% E_arith (%) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Condition | Clean4-Elastic | Round2 | Round2-Pad4 | Noisy1.5% | UnseenDx-Clean4 | UnseenIrregDx | Noisy1.5% E_arith (Valid N) | Direct E_quant (%) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for base_name, sp_map in sorted(agg.items()):
         row = [base_name]
@@ -569,7 +672,10 @@ def plot_bench11_figure_and_summary(out_dir: Path, report: dict) -> None:
             else:
                 row.append("-")
         ea = sp_map.get("noisy15", {}).get("e_arithmetic_mean")
-        row.append("-" if ea is None else f"{ea:.2f}%")
+        vn = sp_map.get("noisy15", {}).get("e_arith_valid_total", 0)
+        eq = sp_map.get("noisy15", {}).get("e_quant_mean")
+        row.append("-" if ea is None else f"{ea:.2f}% ({vn}/144)")
+        row.append("-" if eq is None else f"{eq:.3f}%")
         lines.append("| " + " | ".join(row) + " |")
 
     lines += [
@@ -605,8 +711,9 @@ def plot_bench11_figure_and_summary(out_dir: Path, report: dict) -> None:
             "|---|---|---:|---:|---:|---:|---|",
         ]
         for label, d in report["clustered_paired_diff_ci95"].items():
+            vp = f"{d.get('n_valid_pairs', d['n_clusters']*d['n_seeds'])}/{d.get('n_total_pairs', d['n_clusters']*d['n_seeds'])}"
             lines.append(
-                f"| {label} | {d['kind']} | {d['n_clusters']} | {d['n_seeds']} | {d['diff']:+.2f} | [{d['ci95_lo']:+.2f}, {d['ci95_hi']:+.2f}] | {d['ci95_excludes_zero']} |"
+                f"| {label} | {d['kind']} | {d['n_clusters']} ({vp}) | {d['n_seeds']} | {d['diff']:+.2f} | [{d['ci95_lo']:+.2f}, {d['ci95_hi']:+.2f}] | {d['ci95_excludes_zero']} |"
             )
     (out_dir / "summary_bench11.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -695,7 +802,10 @@ def main():
                 "s_joint_full_mean": _ms("s_joint_full_pct")[0],
                 "s_joint_full_std": _ms("s_joint_full_pct")[1],
                 "e_arithmetic_mean": _ms("e_arithmetic_mean_pct")[0],
+                "e_arith_valid_total": int(sum(int(s.get("e_arith_valid_n", 0)) for s in summs)),
                 "e_physical_mean": _ms("e_physical_mean_pct")[0],
+                "e_quant_mean": _ms("e_quant_mean_pct")[0],
+                "e_quant_twostage_mean": _ms("e_quant_twostage_mean_pct")[0],
                 "per_seed_s_joint_full": [s["s_joint_full_pct"] for s in summs],
             }
 
@@ -749,15 +859,72 @@ def main():
             d["kind"] = "binary"
             diffs[label] = d
 
+    # Persist compact per-world records for 100% reproducible independent CI & rollout audits (Astra P0-3)
+    per_world_compact: dict[str, dict[str, list[dict]]] = {}
+    keep_keys = (
+        "id", "suite", "grammar_valid", "gravity_ok", "table_geom_ok", "csg_geometry_ok",
+        "full_scene_geom_ok", "acc_material_5pct", "mujoco_stable", "gt_controlled_rollout_ok",
+        "mujoco_diag", "s_joint_dyn", "s_joint_full", "e_arithmetic_pct", "e_physical_pct",
+        "e_quant_pct", "e_quant_twostage_pct", "div_err_2pct", "codec_optimal_exact",
+    )
+    for base_name, sp_map in grouped_rows.items():
+        for sk, sd_map in sp_map.items():
+            for sd, rlist in sd_map.items():
+                ck = f"{base_name}_seed{sd}"
+                per_world_compact.setdefault(ck, {})[sk] = [{k: row.get(k) for k in keep_keys} for row in rlist]
+
+    mj_ver_str = mj_ver
+    try:
+        import mujoco as _mj2
+        mj_ver_str = _mj2.mj_versionString()
+    except Exception:
+        pass
+
+    # Also audit Original_Raw_PhysIR_GT, FullDecimal_GT, and Noisy_Quotient_Oracle on all 6 suites (Astra P0-3)
+    suite_oracle_ceilings = {}
+    if verifier is not None:
+        from experiments.eval_bench10 import evaluate_world_against_gt
+        for sk in BENCH11_SUITES:
+            srecs = suites[sk]
+            raw_pass = 0
+            for r in srecs:
+                probe_sig = tuple((o["probe_normal_n"], o["probe_dx_mm"]) for o in r["meta"]["objects"])
+                r_e = dict(r)
+                r_e["id"] = f"{sk}|{r['id']}|{r['world_hash']}|{r['meta']['gravity_z']}|{probe_sig}|{mj_ver}"
+                ev_raw = evaluate_world_against_gt(
+                    PhyselWorld.from_physir(r["physir_json"], fmt="json"),
+                    gt_record=r_e, verifier=verifier, gt_rollout_cache=gt_cache,
+                )
+                raw_pass += int(bool(ev_raw["s_joint_full"]))
+            fd_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["targets"]["full_decimal"]} for r in srecs]
+            ev_fd = evaluate_bench11_suite(fd_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
+            oq_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
+            ev_oq = evaluate_bench11_suite(oq_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
+            suite_oracle_ceilings[sk] = {
+                "raw_physir_gt_s_joint_full_pct": round(100.0 * raw_pass / max(len(srecs), 1), 2),
+                "raw_physir_gt_pass_n": int(raw_pass),
+                "full_decimal_gt_s_joint_full_pct": round(ev_fd["summary"]["s_joint_full_pct"], 2),
+                "noisy_quotient_oracle_s_joint_full_pct": round(ev_oq["summary"]["s_joint_full_pct"], 2),
+                "noisy_quotient_oracle_mat5_pct": round(ev_oq["summary"]["acc_material_5pct"], 2),
+            }
+
     report = {
         "benchmark": "bench11_v05_noisy_arithmetic",
         "mujoco_version": mj_ver,
+        "runtime_env": {
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python": sys.version.split()[0],
+            "mj_version_string": mj_ver_str,
+        },
+        "suite_oracle_ceilings": suite_oracle_ceilings,
         "multi_seed_summary": multi_seed_summary,
         "multi_seed_cf": multi_seed_cf,
         "cf_diagnostic_baselines": cf_diag,
         "clustered_paired_diff_ci95": diffs,
         "per_condition": per_cond,
         "per_condition_cf": per_cond_cf,
+        "per_world_rows": per_world_compact,
     }
     (out_dir / "bench11_v05_results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     plot_bench11_figure_and_summary(out_dir, report)

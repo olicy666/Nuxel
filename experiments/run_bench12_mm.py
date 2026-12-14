@@ -101,8 +101,10 @@ def _encode_mm_training_example(processor, sys_prompt: str, user_text: str, imag
         extra_vis = sum(int((t * h * w) // 4) - 1 for t, h, w in f_enc["image_grid_thw"].tolist())
         p_len = len(raw_p_ids) + extra_vis
         if verify_p_len:
-            ref_p_len = int(processor(text=[prompt_str], images=images, return_tensors="pt")["input_ids"].shape[1])
+            ref_p_enc = processor(text=[prompt_str], images=images, return_tensors="pt")
+            ref_p_len = int(ref_p_enc["input_ids"].shape[1])
             assert p_len == ref_p_len, f"Prompt length mismatch: fast={p_len} vs ref={ref_p_len}"
+            assert torch.equal(f_enc["input_ids"][:, :p_len], ref_p_enc["input_ids"]), "Prompt prefix tokens mismatch!"
     else:
         p_enc = processor(text=[prompt_str], return_tensors="pt")
         f_enc = processor(text=[full_str], return_tensors="pt")
@@ -138,8 +140,8 @@ def _create_mm_lora_model(base_model):
         target_modules=MM_LORA_TARGET_REGEX,
     )
     model = get_peft_model(base_model, lora_cfg)
-    # Audit matched module paths & strictly enforce 0 trainable ViT backbone block params (Gate 12!)
-    llm_hits, main_merger_hits, deepstack_hits, vit_block_trainable = [], [], [], []
+    # Audit matched module paths & strictly reject ANY unknown or ViT backbone trainable params (Gate 12, Astra P1-7)
+    llm_hits, main_merger_hits, deepstack_hits, vit_block_trainable, unknown_trainable = [], [], [], [], []
     for n, p in model.named_parameters():
         if not p.requires_grad:
             continue
@@ -151,7 +153,10 @@ def _create_mm_lora_model(base_model):
             main_merger_hits.append(n)
         elif "language_model" in n:
             llm_hits.append(n)
+        else:
+            unknown_trainable.append(n)
     assert len(vit_block_trainable) == 0, f"Gate 12 FAILED: ViT backbone trainable params = {vit_block_trainable[:5]}"
+    assert len(unknown_trainable) == 0, f"Gate 12 FAILED: unexpected trainable params = {unknown_trainable[:5]}"
     assert len(llm_hits) > 0 and len(main_merger_hits) > 0 and len(deepstack_hits) > 0, (
         f"Gate 12 FAILED: LoRA regex mismatch! llm={len(llm_hits)}, merger={len(main_merger_hits)}, deepstack={len(deepstack_hits)}"
     )
@@ -160,6 +165,7 @@ def _create_mm_lora_model(base_model):
         "main_merger_lora_tensors": len(main_merger_hits),
         "deepstack_merger_lora_tensors": len(deepstack_hits),
         "vit_backbone_trainable_tensors": len(vit_block_trainable),
+        "unknown_trainable_tensors": len(unknown_trainable),
     }
 
 

@@ -67,7 +67,7 @@ def main():
     tr_rep, tr_diffs = repair_v04_elastic_probes(tr_raw, split="train", seed=202650, dx_override=V05_NOISY_TRAIN_DX_MM)
     te_rep, te_diffs = repair_v04_elastic_probes(te_raw, split="test", seed=202651)
     (out_dir / "probe_repair_diff.json").write_text(
-        json.dumps({"train_repairs": len(tr_diffs), "test_repairs": len(te_diffs), "test_diff_details": te_diffs, "train_diff_sample": tr_diffs[:20]}, indent=2),
+        json.dumps({"train_repairs": len(tr_diffs), "test_repairs": len(te_diffs), "test_diff_details": te_diffs, "train_diff_details": tr_diffs}, indent=2),
         encoding="utf-8",
     )
 
@@ -201,7 +201,7 @@ def main():
     print(f"  Best Constant Per-dx CF-16 Provable Upper Bound: {bc_ub:.1f}% (<= 25% PASS)", flush=True)
     print(f"  Overlap Audit: ALL 0 ({len(overlap_audit)} checks)", flush=True)
     if oracle_ceilings:
-        print(f"  Noisy_Quotient_Oracle MuJoCo Ceilings: ALL 100.0% across 6 suites + CF-40!", flush=True)
+        print("  Gate 05 MuJoCo Oracle Ceilings (actual):", {k: v.get("noisy_quotient_s_joint_full_pct", v.get("overall_cf_pass_pct")) for k, v in oracle_ceilings.items()}, flush=True)
 
 
 if __name__ == "__main__":

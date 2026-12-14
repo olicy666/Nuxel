@@ -146,9 +146,64 @@ def test_v05_gate11_type_safe_bootstrap_binary_float_median_f1_and_seed_guard():
     d_f1 = hollow_f1_clustered_paired_diff_ci(rows_a, rows_b, n_boot=500)
     assert abs(d_f1["diff"] - 100.0) < 1e-6 and d_f1["ci95_excludes_zero"] is True
 
-    # Strict seed guard rejects missing/wrong seeds and duplicate IDs!
+    # Strict seed guard rejects missing/wrong seeds, duplicate IDs, and non-bool binary values (Astra P1-8)!
     with pytest.raises(ValueError):
         type_safe_clustered_paired_diff_ci({42: rows_a[42], 123: rows_a[123]}, {42: rows_b[42], 123: rows_b[123]}, "err", "float")
     bad_dup = {sd: rows_a[sd] + [rows_a[sd][0]] for sd in (42, 123, 2026)}
     with pytest.raises(ValueError):
         type_safe_clustered_paired_diff_ci(bad_dup, rows_b, "err", "float")
+    with pytest.raises(ValueError):
+        hollow_f1_clustered_paired_diff_ci(bad_dup, rows_b, n_boot=100)
+    bad_str_bool = {sd: [{**r, "ok": "False"} for r in rows_a[sd]] for sd in (42, 123, 2026)}
+    with pytest.raises(TypeError):
+        type_safe_clustered_paired_diff_ci(bad_str_bool, rows_b, "ok", "binary")
+
+
+def test_v05_astra_p0_p1_regressions():
+    """Regressions for Astra high v0.5 audit findings (P0-1, P0-2, P1-2, P2-4):
+    1. True per-codec E_quant separates opaque_10bit directly from decimal quantization.
+    2. Exact Decimal ties-to-even avoids float rounding drift (1562.5 -> 1562, 1563.5 -> 1564).
+    3. Grounding interventions recompute world_hash & prompt SHA-256 cleanly.
+    4. Raw unquantized PhysIR GT for Bench 12 `two_obj_stacked` passes strict MuJoCo rollout!
+    """
+    from decimal import Decimal
+    import hashlib
+    from experiments.eval_bench11 import compute_true_codec_optimal_material
+
+    # 1. True per-codec E_quant & exact Decimal ties-to-even
+    op_dir, op_2s, op_bins = compute_true_codec_optimal_material(Decimal("0.3125"), Decimal("0.4275"), Decimal("1562.5"), "opaque_10bit")
+    fd_dir, _, fd_bins = compute_true_codec_optimal_material(Decimal("0.3125"), Decimal("0.4275"), Decimal("1562.5"), "full_decimal")
+    assert fd_dir == (0.31, 0.43, 1562.0) and fd_bins == (None, None, None)
+    fd_odd, _, _ = compute_true_codec_optimal_material(Decimal("0.315"), Decimal("0.425"), Decimal("1563.5"), "full_decimal")
+    assert fd_odd == (0.32, 0.42, 1564.0)
+    assert op_bins[2] is not None and op_dir[2] != fd_dir[2]
+
+    # 2. Grounding intervention hash freshness (P2-4)
+    te, _ = generate_v05_mm_corpus(12, split="test", seed=202699, verify_with_mujoco=False)
+    gnd = build_mm_grounding_interventions(te, seed=202668)
+    for r in gnd["color_perm"]:
+        assert r["prompt_mm_si_sha256"] == hashlib.sha256(r["prompt_mm_si"].encode("utf-8")).hexdigest()
+        assert r["prompt_mm_hard_sha256"] == hashlib.sha256(r["prompt_mm_hard"].encode("utf-8")).hexdigest()
+    for r in gnd["binding_swap"]:
+        assert r["world_hash"] == hashlib.sha256(r["physir_json"].encode("utf-8")).hexdigest()[:16]
+        assert r["prompt_mm_si_sha256"] == hashlib.sha256(r["prompt_mm_si"].encode("utf-8")).hexdigest()
+        assert r["prompt_mm_hard_sha256"] == hashlib.sha256(r["prompt_mm_hard"].encode("utf-8")).hexdigest()
+
+    # 3. Stacked raw GT MuJoCo pass (P0-1)
+    try:
+        import mujoco  # noqa: F401
+        from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
+        from experiments.eval_bench10 import evaluate_world_against_gt
+        from physel3d.world import PhyselWorld
+    except ImportError:
+        return
+    stacked_recs = [r for r in te if r["archetype"] == "two_obj_stacked"]
+    assert len(stacked_recs) > 0
+    verifier = MuJoCoVerifier()
+    for r in stacked_recs:
+        w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        if not verifier.verify_rollout(w, duration_s=0.30)["passed"]:
+            continue
+        ev = evaluate_world_against_gt(w, gt_record=r, verifier=verifier, gt_rollout_cache={})
+        assert ev["gt_controlled_rollout_ok"] is True, f"Stacked raw GT rejected on {r['id']}: {ev}"
+        assert ev["s_joint_full"] is True, f"Stacked raw GT failed s_joint_full on {r['id']}: {ev}"

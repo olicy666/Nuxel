@@ -45,9 +45,9 @@ All noisy observations enforce **post-serialization exact integer non-divisibili
   - Tier 3: `(dx_A=2.3, k_A=1557)` vs `(dx_B=0.9, k_B=3979)` (`F_clean = 3.5811 N`)
   - Tier 4: `(dx_A=2.3, k_A=1727)` vs `(dx_B=1.1, k_B=3611)` (`F_clean = 3.9721 N`)
   - Adjacent `k_A` ratios all exceed `1.05 / 0.95 = 1.105263`, so 5% intervals are strictly disjoint -> **any constant `k(2.3)` hits at most 2/8 = 25%!**
-- **8 Reverse Shared-`dx_B` Pairs** (`dx_B = 1.1 mm` shared across ALL 8 pairs; 2 independent rigid scenes per tier):
-  - Tier 1: `(dx_A=1.9, k_A=1439)` vs `(dx_B=1.1, k_B=2486)` (`F_clean = 2.7346 N`)
-  - Tier 2: `(dx_A=2.1, k_A=1446)` vs `(dx_B=1.1, k_B=2761)` (`F_clean = 3.0371 N`)
+- **8 Reverse Shared-`dx_B` Pairs** (`dx_B = 1.1 mm` shared across ALL 8 pairs; 2 independent rigid scenes per tier; Tier 1/2 refined to `2462 / 2728 N/m` to keep strict `opaque_10bit` bin separation from noisy train `2436` bin 407 and `2758` bin 416):
+  - Tier 1: `(dx_A=1.9, k_A=1425)` vs `(dx_B=1.1, k_B=2462)` (`F_clean = 2.7075 / 2.7082 N`, bin 408)
+  - Tier 2: `(dx_A=2.1, k_A=1429)` vs `(dx_B=1.1, k_B=2728)` (`F_clean = 3.0009 / 3.0008 N`, bin 415; `2728/2462 = 1.1080 > 1.1053`)
   - Tier 3: `(dx_A=2.3, k_A=1699)` vs `(dx_B=1.1, k_B=3553)` (`F_clean = 3.9083 N`)
   - Tier 4: `(dx_A=2.7, k_A=1618)` vs `(dx_B=1.1, k_B=3971)` (`F_clean = 4.3681 N`, `4.37 << 19 N` rigid yield!)
   - Adjacent `k_B` ratios all exceed `1.105263` -> **any constant `k(1.1)` hits at most 2/8 = 25%!**
@@ -78,7 +78,7 @@ Reusing v0.4's fixed-archetype scenes leaks `88.9%` Hollow F1 from text alone (b
    - Both `rigid` and `elastoplastic` have balanced 50% solid / 50% hollow rates, identical `rel_m` ranges, and randomized XY positions (no cup-always-right / block-always-left!).
 3. **Balanced 2-Object Topology (50% Stacked / 50% Side-by-Side)**:
    - 2-object scenes (both `rigid+rigid` and `rigid+elastoplastic`) are 50% stacked and 50% side-by-side, with randomized color assignment, randomized prompt line order, and shared mass bands across upper/lower roles so text reveals **zero bits** about stacking vs. side-by-side!
-4. **Articulated Drawer**: Joint parameters are explicitly disclosed as non-visual kinematic constraints; visual box size, XY position, elevation, and color are sampled randomly.
+4. **6 Non-Articulated Tabletop Families (Implemented Scope)**: Bench 12 implements 6 balanced tabletop families (`single_solid_box`, `single_solid_cyl`, `single_hollow_cup`, `single_hollow_bowl`, `two_obj_stacked`, `two_obj_side_by_side`) with 6 colors (`crimson`, `cobalt`, `emerald`, `amber`, `violet`, `teal`). Articulated drawers are deferred to future work; normal scenes carry an object-count prior (50% hollow single-object vs ~25% hollow 2-object, since stacked pairs are solid boxes), while the 24 byte-identical-text Visual CF pairs enforce exact zero text difference (`SHA256(text_A) == SHA256(text_B)`).
 5. **24 Byte-Identical-Text Visual Counterfactual Pairs (`SHA256(text_A) == SHA256(text_B)`, P0-4)**:
    - `vis_cf_hollow_vs_solid` (8 pairs): Identical text prompt; Arm A is hollow (`wall ∈ [8, 12] mm`), Arm B is solid of identical outer dimensions.
    - `vis_cf_stacked_vs_side` (8 pairs): Identical text prompt; Arm A has Object 2 stacked atop Object 1, Arm B has Object 2 placed side-by-side on the table.

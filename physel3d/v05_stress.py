@@ -245,21 +245,25 @@ def build_observed_quotient_world_and_calc(
         item = meta["objects"][best_i]
         obs = obs_list[best_i]
 
-        w_obs = float(obs["w_str"])
-        fb_obs = float(obs["fb_str"])
-        fc_obs = float(obs["fc_str"])
+        from decimal import Decimal, ROUND_HALF_EVEN
         n_ld = float(obs["probe_normal_n"])
         dx_mm = float(obs["probe_dx_mm"])
         dx_m = dx_mm / 1000.0
 
-        m_star = w_obs / g_mag
-        mu_star = fb_obs / n_ld
-        k_star = fc_obs / dx_m
+        # Exact Decimal division & ties-to-even directly from serialized prompt strings (Astra P1-2C)
+        d_m = Decimal(obs["w_str"]) / Decimal(f"{g_mag:.2f}")
+        d_mu = Decimal(obs["fb_str"]) / Decimal(f"{n_ld:.2f}")
+        d_k = Decimal(obs["fc_str"]) / Decimal(f"{dx_m:.4f}")
+        d_y = Decimal(f"{float(item['yield_f']):.4f}")
 
-        m_s = _fmt_canon_dec(m_star, 2)
-        mu_s = _fmt_canon_dec(mu_star, 2)
-        k_s = _fmt_canon_dec(k_star, 0)
-        y_s = _fmt_canon_dec(float(item["yield_f"]), 1)
+        m_star = float(d_m)
+        mu_star = float(d_mu)
+        k_star = float(d_k)
+
+        m_s = format(d_m.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN), "f")
+        mu_s = format(d_mu.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN), "f")
+        k_s = format(d_k.quantize(Decimal("1"), rounding=ROUND_HALF_EVEN), "f")
+        y_s = format(d_y.quantize(Decimal("0.1"), rounding=ROUND_HALF_EVEN), "f")
 
         m_q, mu_q, k_q, y_q = float(m_s), float(mu_s), float(k_s), float(y_s)
         rel_m = float(item["rel_m"])
@@ -458,11 +462,14 @@ def build_v05_stress_suites(test_records_repaired: list[dict], seed: int = 20265
         r_r2["prompt_derived_hard"] = describe_derived_hard_from_obs(r_r2["meta"], obs_r2, style=style)
         suites["round2"].append(r_r2)
 
-        # 3. Round2-Pad4 (exact same 2-dec rounded numbers, zero-padded to 4 decimals!)
+        # 3. Round2-Pad4 (exact same 2-dec rounded numbers, zero-padded to 4 decimals; rebuild obs_quotients so operand strings match prompt!)
         obs_r2p4 = _make_clean_obs_list(rec["meta"], decimals=2, pad_to=4)
+        w_q_r2p4, _, oq_r2p4 = build_observed_quotient_world_and_calc(cw_base, rec["meta"], obs_r2p4)
         r_r2p4 = copy.deepcopy(r_r2)
         r_r2p4["suite"] = "round2_pad4"
         r_r2p4["obs_measurements"] = obs_r2p4
+        r_r2p4["obs_quotients"] = oq_r2p4
+        r_r2p4["obs_oracle_full_decimal"] = encode_world_codec(w_q_r2p4, "full_decimal", canonicalize=True)
         r_r2p4["prompt_derived_hard"] = describe_derived_hard_from_obs(r_r2p4["meta"], obs_r2p4, style=style)
         suites["round2_pad4"].append(r_r2p4)
 
@@ -970,12 +977,25 @@ def run_v05_bench11_shortcut_attacks(
         )
         const_pass += int(ok)
 
-    # Even stricter upper bound: on the 8 forward pairs all share dx_A=2.3, and on the 8 reverse pairs all share dx_B=1.1.
-    # Compute the maximum # of forward pairs ANY single constant c_23 can cover, + max # of reverse pairs ANY c_11 can cover!
+    # Exact 5%-tolerance interval endpoint sweep (open intervals (0.95*k, 1.05*k)) for provable upper bound (Astra Gate 03)
+    def _max_interval_hits(ks: list[float]) -> int:
+        events = []
+        for k in ks:
+            events.append((0.95 * k, 1))
+            events.append((1.05 * k, -1))
+        # Sort by coordinate; at ties process closing (-1) before opening (+1) for strict `< 0.05` open intervals!
+        events.sort(key=lambda e: (e[0], e[1]))
+        cur = best = 0
+        for _, delta in events:
+            cur += delta
+            if cur > best:
+                best = cur
+        return best
+
     fwd_ks = [float(arms["LOW"]["meta"]["objects"][0]["stiffness"]) for arms in stiff_pairs.values() if arms["LOW"].get("cf_stiff_direction") == "forward"]
     rev_ks = [float(arms["HIGH"]["meta"]["objects"][0]["stiffness"]) for arms in stiff_pairs.values() if arms["HIGH"].get("cf_stiff_direction") == "reverse"]
-    max_fwd = max(sum(abs(c - k) / k < 0.05 for k in fwd_ks) for c in fwd_ks)
-    max_rev = max(sum(abs(c - k) / k < 0.05 for k in rev_ks) for c in rev_ks)
+    max_fwd = _max_interval_hits(fwd_ks)
+    max_rev = _max_interval_hits(rev_ks)
     provable_upper_bound_pct = round(100.0 * (max_fwd + max_rev) / max(len(stiff_pairs), 1), 2)
 
     return {

@@ -140,9 +140,13 @@ def _get_gt_rollout_reference(
     gt_pairs, _ = hungarian_3d_match(gt_objs, gt_dyn)
     gt_bid_map = {idx: b.id for idx, _, b in gt_pairs}
     gz = gt_gz(gt_record)
+    is_stacked = (
+        gt_record["archetype"] in ("stacked_blocks", "two_obj_stacked")
+        or any(g.get("stacked_on") for g in gt_objs)
+    )
     targets = (
         [(idx, g) for idx, g in enumerate(gt_objs) if g.get("stacked_on")]
-        if gt_record["archetype"] == "stacked_blocks"
+        if is_stacked
         else list(enumerate(gt_objs))
     )
     if not targets:

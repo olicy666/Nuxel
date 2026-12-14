@@ -623,6 +623,8 @@ def build_mm_grounding_interventions(test_records: list[dict], seed: int = 20266
         r_new["orig_id"] = r["id"]
         r_new["prompt_mm_si"] = describe_mm_prompt(r_new["meta"], mode="mm_si")
         r_new["prompt_mm_hard"] = describe_mm_prompt(r_new["meta"], mode="mm_hard")
+        r_new["prompt_mm_si_sha256"] = hashlib.sha256(r_new["prompt_mm_si"].encode("utf-8")).hexdigest()
+        r_new["prompt_mm_hard_sha256"] = hashlib.sha256(r_new["prompt_mm_hard"].encode("utf-8")).hexdigest()
         color_perm.append(r_new)
 
     # 3. Binding-Swap (all 16 two-object test worlds: keep RGB fixed, swap physical properties between the 2 color tags!)
@@ -655,8 +657,11 @@ def build_mm_grounding_interventions(test_records: list[dict], seed: int = 20266
         r_sw["intervention"] = "binding_swap"
         r_sw["image_source_id"] = r["id"]
         r_sw["physir_json"] = cw_sw.to_physir("json", include_diagnostics=False)
+        r_sw["world_hash"] = hashlib.sha256(r_sw["physir_json"].encode("utf-8")).hexdigest()[:16]
         r_sw["prompt_mm_si"] = describe_mm_prompt(r_sw["meta"], mode="mm_si")
         r_sw["prompt_mm_hard"] = describe_mm_prompt(r_sw["meta"], mode="mm_hard")
+        r_sw["prompt_mm_si_sha256"] = hashlib.sha256(r_sw["prompt_mm_si"].encode("utf-8")).hexdigest()
+        r_sw["prompt_mm_hard_sha256"] = hashlib.sha256(r_sw["prompt_mm_hard"].encode("utf-8")).hexdigest()
         r_sw["targets"] = {c: encode_world_codec(cw_sw, c, canonicalize=True, canon_mode="closest_identity") for c in ("opaque_10bit", "full_decimal", "compact_json")}
         binding_swap.append(r_sw)
 
@@ -775,8 +780,9 @@ def compute_wall_region_sdf_agreement(pred_body: PhyselBody, gt_body: PhyselBody
             for th in thetas:
                 pts.append([cx + r * np.cos(th), cy + r * np.sin(th), z])
     pts_arr = np.asarray(pts, dtype=float)
-    s_gt = gt_body.sdf(pts_arr) <= 0.0
-    s_pr = pred_body.sdf(pts_arr) <= 0.0
+    # Explicit -1e-9 interior tolerance prevents cross-platform float noise on exact boundary points (|SDF|<1e-12)
+    s_gt = gt_body.sdf(pts_arr) <= -1e-9
+    s_pr = pred_body.sdf(pts_arr) <= -1e-9
     return float(np.mean(s_gt == s_pr))
 
 

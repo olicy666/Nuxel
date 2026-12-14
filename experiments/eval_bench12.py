@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -61,14 +63,31 @@ def hollow_f1_clustered_paired_diff_ci(
     sa, sb = tuple(sorted(seed_rows_a.keys())), tuple(sorted(seed_rows_b.keys()))
     if sa != sb or sa != tuple(sorted(expected_seeds)):
         raise ValueError(f"Mismatched seed sets in F1 bootstrap: {sa} vs {sb}")
-    ids = sorted(r["id"] for r in seed_rows_a[sa[0]])
-    # Aggregate per-world (tp, fp, fn) across the 3 seeds for each system
+
+    # Strict duplicate-ID and cross-seed ID-set validation (Astra P1-8)
+    ref_ids = None
+    for label, smap in (("A", seed_rows_a), ("B", seed_rows_b)):
+        for sd in sa:
+            id_list = [r["id"] for r in smap[sd]]
+            if len(id_list) != len(set(id_list)):
+                raise ValueError(f"Duplicate cluster IDs in {label} seed {sd}")
+            id_set = set(id_list)
+            if ref_ids is None:
+                ref_ids = id_set
+            elif id_set != ref_ids:
+                raise ValueError(f"Inconsistent cluster IDs in {label} seed {sd}: {len(id_set)} vs {len(ref_ids)}")
+    ids = sorted(ref_ids or ())
+    if not ids:
+        raise ValueError("Empty cluster ID set in Hollow F1 bootstrap")
+
+    # Aggregate per-world (tp, fp, fn) across the 3 seeds for each system (pooled F1!)
     def _counts(smap):
         mat = []
+        by_seed_id = {sd: {r["id"]: r for r in smap[sd]} for sd in sa}
         for cid in ids:
             tp = fp = fn = 0
             for sd in sa:
-                row = next(r for r in smap[sd] if r["id"] == cid)
+                row = by_seed_id[sd][cid]
                 tp += int(row["hollow_tp"])
                 fp += int(row["hollow_fp"])
                 fn += int(row["hollow_fn"])
@@ -90,7 +109,11 @@ def hollow_f1_clustered_paired_diff_ci(
     return {
         "n_clusters": len(ids),
         "n_seeds": len(sa),
-        "kind": "hollow_f1",
+        "n_valid_pairs": len(ids) * len(sa),
+        "n_total_pairs": len(ids) * len(sa),
+        "kind": "hollow_f1_pooled",
+        "pooled_f1_a": round(f1_a, 3),
+        "pooled_f1_b": round(f1_b, 3),
         "diff": f1_a - f1_b,
         "ci95_lo": lo,
         "ci95_hi": hi,
@@ -290,14 +313,14 @@ def evaluate_visual_cf24(preds: list[dict], vcf_records: list[dict], codec: str)
                 passed = bool(a_xy < 0.035 and a_dz > 0.040 and b_xy > 0.120 and b_dz < 0.035)
             else:
                 passed = False
-        else:  # vis_cf_thin_vs_thick_wall: Arm A thin (7-8mm), Arm B thick (15-17mm)
+        else:  # vis_cf_thin_vs_thick_wall: Arm A thin (7-8mm), Arm B thick (15-17mm); aligned to DESIGN_V05 (<3mm err!)
             if len(da) == 1 and len(db) == 1:
                 wa_m = extract_hollow_wall_m(da[0])
                 wb_m = extract_hollow_wall_m(db[0])
                 gt_dw = float(rb["meta"]["objects"][0]["wall"] - ra["meta"]["objects"][0]["wall"])
                 if wa_m is not None and wb_m is not None:
                     dw_pr = wb_m - wa_m
-                    passed = bool(dw_pr > 0.002 and abs(dw_pr - gt_dw) < 0.004)
+                    passed = bool(dw_pr > 0.002 and abs(dw_pr - gt_dw) < 0.003)
                 else:
                     passed = False
             else:
@@ -325,7 +348,10 @@ def evaluate_mm_grounding_interventions(
         recs = _load_jsonl(mm_dir / "mm_gnd_rgb_shuffle.jsonl")
         pmap = {p["id"]: p["prediction"] for p in eval_splits["gnd_rgb_shuffle"]["predictions"]}
         closer_to_img = 0
+        count_match_img = 0
+        strict_25mm_img = 0
         valid_n = 0
+        total_n = len(recs)
         for r in recs:
             try:
                 pw = decode_world_codec(pmap[r["id"]], codec=codec, strict=True)
@@ -339,20 +365,35 @@ def evaluate_mm_grounding_interventions(
             if not p_dyn:
                 continue
             valid_n += 1
-            # Compare mean COM & table extent against image GT vs text GT!
             p_c = np.mean([b.com_world() for b in p_dyn], axis=0)
             i_c = np.mean([b.com_world() for b in i_dyn], axis=0)
             t_c = np.mean([b.com_world() for b in t_dyn], axis=0)
             if float(np.linalg.norm(p_c - i_c)) < float(np.linalg.norm(p_c - t_c)):
                 closer_to_img += 1
-        out["rgb_shuffle_tracks_image_pct"] = round(100.0 * closer_to_img / max(valid_n, 1), 1)
+            if len(p_dyn) == len(i_dyn):
+                count_match_img += 1
+                cost = np.array([[np.linalg.norm(a.com_world() - b.com_world()) for b in i_dyn] for a in p_dyn])
+                ri, ci = linear_sum_assignment(cost)
+                if all(cost[i, j] < 0.025 for i, j in zip(ri, ci)):
+                    strict_25mm_img += 1
+        out["rgb_shuffle_valid_n"] = int(valid_n)
+        out["rgb_shuffle_total_n"] = int(total_n)
+        out["rgb_shuffle_closer_n"] = int(closer_to_img)
+        out["rgb_shuffle_count_match_n"] = int(count_match_img)
+        out["rgb_shuffle_strict_25mm_n"] = int(strict_25mm_img)
+        out["rgb_shuffle_valid_tracks_image_pct"] = round(100.0 * closer_to_img / max(valid_n, 1), 2)
+        out["rgb_shuffle_unconditional_tracks_image_pct"] = round(100.0 * closer_to_img / max(total_n, 1), 2)
+        out["rgb_shuffle_count_match_pct"] = round(100.0 * count_match_img / max(total_n, 1), 2)
+        out["rgb_shuffle_strict_25mm_pct"] = round(100.0 * strict_25mm_img / max(total_n, 1), 2)
 
     if "gnd_color_perm" in eval_splits and "mm_si" in eval_splits:
         recs = _load_jsonl(mm_dir / "mm_gnd_color_perm.jsonl")
         pmap = {p["id"]: p["prediction"] for p in eval_splits["gnd_color_perm"]["predictions"]}
         orig_map = {p["id"]: p["prediction"] for p in eval_splits["mm_si"]["predictions"]}
-        pos_diffs, hollow_same = [], 0
+        pos_diffs, hollow_same, exact_str_same = [], 0, 0
         for r in recs:
+            if pmap[r["id"]].strip() == orig_map[r["orig_id"]].strip():
+                exact_str_same += 1
             try:
                 w_p = decode_world_codec(pmap[r["id"]], codec=codec, strict=True)
                 w_o = decode_world_codec(orig_map[r["orig_id"]], codec=codec, strict=True)
@@ -368,12 +409,16 @@ def evaluate_mm_grounding_interventions(
             if all(any(p.sign < 0 for p in dp[i].physels) == any(p.sign < 0 for p in do[j].physels) for i, j in zip(ri, ci)):
                 hollow_same += 1
         out["color_perm_pos_drift_mm"] = round(float(np.mean(pos_diffs)), 2) if pos_diffs else None
-        out["color_perm_hollow_invariant_pct"] = round(100.0 * hollow_same / max(len(recs), 1), 1)
+        out["color_perm_hollow_same_n"] = int(hollow_same)
+        out["color_perm_total_n"] = int(len(recs))
+        out["color_perm_hollow_invariant_pct"] = round(100.0 * hollow_same / max(len(recs), 1), 2)
+        out["color_perm_exact_str_same_n"] = int(exact_str_same)
 
     if "gnd_binding_swap" in eval_splits:
         recs = _load_jsonl(mm_dir / "mm_gnd_binding_swap.jsonl")
         pmap = {p["id"]: p["prediction"] for p in eval_splits["gnd_binding_swap"]["predictions"]}
         swapped_ok = 0
+        swapped_strict_all4 = 0
         for r in recs:
             try:
                 pw = decode_world_codec(pmap[r["id"]], codec=codec, strict=True)
@@ -387,14 +432,33 @@ def evaluate_mm_grounding_interventions(
             cost = np.array([[np.linalg.norm(a.com_world() - b.com_world()) for b in pd] for a in gd])
             ri, ci = linear_sum_assignment(cost)
             ok = True
+            ok_strict = True
             for i, j in zip(ri, ci):
                 if cost[i, j] > 0.030:
                     ok = False
+                    ok_strict = False
+                gp0 = next(p for p in gd[i].physels if p.sign >= 0)
+                pp0 = next(p for p in pd[j].physels if p.sign >= 0)
                 gm, pm = float(gd[i].total_mass_belief().mean), float(pd[j].total_mass_belief().mean)
                 if abs(pm - gm) / max(gm, 1e-6) > 0.08:
                     ok = False
+                if pd[j].regime != gd[i].regime:
+                    ok_strict = False
+                for pv, gv in (
+                    (pm, gm),
+                    (float(pp0.belief.friction.mean), float(gp0.belief.friction.mean)),
+                    (float(pp0.belief.stiffness_npm.mean), float(gp0.belief.stiffness_npm.mean)),
+                    (float(pp0.belief.yield_force_n.mean), float(gp0.belief.yield_force_n.mean)),
+                ):
+                    if abs(pv - gv) / max(gv, 1e-6) > 0.05:
+                        ok_strict = False
             swapped_ok += int(ok)
-        out["binding_swap_correct_pct"] = round(100.0 * swapped_ok / max(len(recs), 1), 1)
+            swapped_strict_all4 += int(ok_strict)
+        out["binding_swap_ok_n"] = int(swapped_ok)
+        out["binding_swap_strict_all4_n"] = int(swapped_strict_all4)
+        out["binding_swap_total_n"] = int(len(recs))
+        out["binding_swap_correct_pct"] = round(100.0 * swapped_ok / max(len(recs), 1), 2)
+        out["binding_swap_strict_all4_pct"] = round(100.0 * swapped_strict_all4 / max(len(recs), 1), 2)
     return out
 
 
@@ -406,8 +470,10 @@ def render_preregistered_gallery(
 ) -> None:
     """Render fixed pre-registered qualitative gallery (Fig 14) with real Blender 5.0.1 including Novel 3rd View!"""
     try:
-        import bpy  # noqa: F401
+        import bpy
+        _bpy_ver = bpy.app.version_string
     except ImportError:
+        print("WARNING: bpy unavailable; skipping pre-registered Blender qualitative gallery.", flush=True)
         return
 
     rec_map = {r["id"]: r for r in test_records}
@@ -516,19 +582,28 @@ def plot_bench12_figure_and_summary(out_dir: Path, report: dict) -> None:
 
     # Markdown Summary
     mj_ver = report.get("mujoco_version", "unknown")
+    rt_env = report.get("runtime_env", {})
+    bpy_ver = rt_env.get("blender_version", "unavailable")
     hb = report.get("hollow_constant_baselines", {})
     lines = [
         "# Physel-3D v0.5 — Bench 12 (Decorrelated Multimodal RGB → Physel-3D) 3-Seed Summary",
         "",
-        f"- **Runtime Physics Engine**: MuJoCo `{mj_ver}` | **Synthetic RGB Renderer**: Blender `5.0.1` Cycles (`448×448`, 0 clipping).",
-        f"- **Gate 09 Wall Baselines (Hollow Objects)**: Fixed-10mm MAE=`{hb.get('fixed_10mm_wall_mae_mm')} mm` (Wall-Region SDF=`{hb.get('fixed_10mm_wall_region_sdf_pct')}%`), Solid-NoCavity Wall-Region SDF=`{hb.get('solid_nocavity_wall_region_sdf_pct')}%`, Empty-Space=`{hb.get('empty_space_wall_region_sdf_pct')}%`.",
+        f"- **Runtime Environment**: MuJoCo `{mj_ver}` (`{rt_env.get('mj_version_string', mj_ver)}`) on `{rt_env.get('platform', 'unknown')}` | **Synthetic RGB Renderer**: Blender `{bpy_ver}` Cycles (`448×448`, 0 clipping on audited views).",
+        f"- **Gate 09 Wall Baselines (28 Hollow Objects, GT outer geometry)**: Fixed-10mm MAE=`{hb.get('fixed_10mm_wall_mae_mm')} mm` (Wall-Region SDF=`{hb.get('fixed_10mm_wall_region_sdf_pct')}%`), Solid-NoCavity=`{hb.get('solid_nocavity_wall_region_sdf_pct')}%`, Empty-Space=`{hb.get('empty_space_wall_region_sdf_pct')}%`.",
         "",
     ]
+    if report.get("gt_oracle_ceilings"):
+        gto = report["gt_oracle_ceilings"]
+        lines += [
+            f"- **Bench 12 Strict MuJoCo GT Ceilings (N=48, post stacked-topology fix)**: "
+            + ", ".join(f"`{k}` = `{v['s_joint_full_strict_pct']:.2f}%` (`{v['n_pass']}/48`)" for k, v in gto.items()),
+            "",
+        ]
     for sp, title in (("mm_si", "## 1. Bench 12 MM-SI (RGB + Geometry-Free SI Physics, 3-Seed, N=48)"), ("mm_hard", "## 2. Bench 12 MM-OOD-Hard (RGB + Geometry-Free Unseen-Law Physics, 3-Seed, N=48)")):
         lines += [
             title, "",
-            "| Condition | Parse Fail (%) | Unmatched (%) | Pos MAE / Med (mm) | Ext MAE (mm) | Tbl MAE (mm) | Hollow F1 (%) | Wall MAE (mm) | Wall-Reg SDF (%) | Mat <5% (%) | MuJoCo Stable (%) | S_joint_full_vis (%) | S_joint_full_strict (%) |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Condition | Parse Fail (%) | Unmatched (%) | Pos MAE / Med (mm) | Ext MAE (mm) | Tbl MAE (mm) | Hollow F1 (%) | Wall MAE (mm) | Wall-Reg SDF (%) | Mat <5% (%) | MuJoCo Stable (%) | S_joint_dyn_vis (%) | S_joint_full_vis (%) | S_joint_full_strict (%) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         for base_name, sp_map in sorted(agg.items()):
             if sp not in sp_map:
@@ -540,7 +615,8 @@ def plot_bench12_figure_and_summary(out_dir: Path, report: dict) -> None:
                 f"| {base_name} | {r['invalid_parse_mean']:.1f} | {r['unmatched_mean']:.1f} | "
                 f"{_f(r['pos_mae_mean'])} / {_f(r['pos_med_mean'])} | {_f(r['ext_mae_mean'])} | {_f(r['table_ext_mae_mean'])} | "
                 f"**{r['hollow_f1_mean']:.1f}** | {_f(r['wall_mae_mean'], '.2f')} | {_f(r['wall_reg_sdf_mean'])} | "
-                f"{r['mat5_mean']:.1f} | {r['stable_mean']:.1f} | **{r['s_joint_full_vis_mean']:.1f} ± {r['s_joint_full_vis_std']:.1f}** | "
+                f"{r['mat5_mean']:.1f} | {r['stable_mean']:.1f} | **{r['s_joint_dyn_vis_mean']:.1f} ± {r['s_joint_dyn_vis_std']:.1f}** | "
+                f"**{r['s_joint_full_vis_mean']:.1f} ± {r['s_joint_full_vis_std']:.1f}** | "
                 f"{r['s_joint_full_strict_mean']:.1f} ± {r['s_joint_full_strict_std']:.1f} |"
             )
         lines.append("")
@@ -562,9 +638,18 @@ def plot_bench12_figure_and_summary(out_dir: Path, report: dict) -> None:
         lines.append("")
 
     if report.get("grounding_interventions"):
-        lines += ["## 4. Visual Grounding Interventions & TopDown-Only Diagnostic (3-Seed Mean)", ""]
+        lines += ["## 4. Visual Grounding Interventions & TopDown-Only Diagnostic (3-Seed Aggregate)", ""]
         for k, v in sorted(report["grounding_interventions"].items()):
-            lines.append(f"- **{k}**: `{json.dumps(v)}`")
+            lines.append(f"- **{k} Grounding**: `{json.dumps(v)}`")
+        if "MM_FullDecimal" in agg and "topdown_only_si" in agg["MM_FullDecimal"]:
+            td = agg["MM_FullDecimal"]["topdown_only_si"]
+            lines.append(
+                f"- **MM_FullDecimal `topdown_only_si` (3-Seed Mean)**: Pos MAE=`{td['pos_mae_mean']:.2f} mm`, "
+                f"Ext MAE=`{td['ext_mae_mean']:.2f} mm`, Table Ext MAE=`{td['table_ext_mae_mean']:.2f} mm`, "
+                f"Hollow F1=`{td['hollow_f1_mean']:.2f}%`, MuJoCo Stable=`{td['stable_mean']:.2f}%`, "
+                f"S_joint_dyn_vis=`{td['s_joint_dyn_vis_mean']:.2f} ± {td['s_joint_dyn_vis_std']:.2f}%`, "
+                f"S_joint_full_vis=`{td['s_joint_full_vis_mean']:.2f} ± {td['s_joint_full_vis_std']:.2f}%`."
+            )
         lines.append("")
 
     if report.get("clustered_paired_diff_ci95"):
@@ -670,8 +755,12 @@ def main():
                 "wall_reg_sdf_mean": _ms("wall_region_sdf_pct")[0],
                 "mat5_mean": _ms("acc_material_5pct")[0],
                 "stable_mean": _ms("mujoco_stable_pct")[0],
+                "s_joint_dyn_vis_mean": _ms("s_joint_dyn_vis_pct")[0],
+                "s_joint_dyn_vis_std": _ms("s_joint_dyn_vis_pct")[1],
                 "s_joint_full_vis_mean": _ms("s_joint_full_vis_pct")[0],
                 "s_joint_full_vis_std": _ms("s_joint_full_vis_pct")[1],
+                "s_joint_dyn_strict_mean": _ms("s_joint_dyn_strict_pct")[0],
+                "s_joint_dyn_strict_std": _ms("s_joint_dyn_strict_pct")[1],
                 "s_joint_full_strict_mean": _ms("s_joint_full_strict_pct")[0],
                 "s_joint_full_strict_std": _ms("s_joint_full_strict_pct")[1],
             }
@@ -689,10 +778,45 @@ def main():
             "per_seed_overall": ov,
         }
 
+    # Exact raw-count aggregation across seeds for grounding interventions (fixes rounding drift & exposes unconditional denominators, Astra P1-5)
     gnd_agg = {}
     for base_name, glist in grounding_by_base.items():
-        keys = sorted({k for g in glist for k in g.keys()})
-        gnd_agg[base_name] = {k: round(float(np.mean([g[k] for g in glist if g.get(k) is not None])), 2) for k in keys if any(g.get(k) is not None for g in glist)}
+        if not glist:
+            continue
+        agg_one: dict[str, Any] = {}
+        if all("rgb_shuffle_total_n" in g for g in glist):
+            tot = sum(g["rgb_shuffle_total_n"] for g in glist)
+            val = sum(g["rgb_shuffle_valid_n"] for g in glist)
+            cls = sum(g["rgb_shuffle_closer_n"] for g in glist)
+            cnt = sum(g["rgb_shuffle_count_match_n"] for g in glist)
+            s25 = sum(g["rgb_shuffle_strict_25mm_n"] for g in glist)
+            agg_one["rgb_shuffle_valid_n"] = val
+            agg_one["rgb_shuffle_total_n"] = tot
+            agg_one["rgb_shuffle_closer_n"] = cls
+            agg_one["rgb_shuffle_valid_tracks_image_pct"] = round(100.0 * cls / max(val, 1), 2)
+            agg_one["rgb_shuffle_unconditional_tracks_image_pct"] = round(100.0 * cls / max(tot, 1), 2)
+            agg_one["rgb_shuffle_count_match_pct"] = round(100.0 * cnt / max(tot, 1), 2)
+            agg_one["rgb_shuffle_strict_25mm_pct"] = round(100.0 * s25 / max(tot, 1), 2)
+        if all("color_perm_total_n" in g for g in glist):
+            tot = sum(g["color_perm_total_n"] for g in glist)
+            hs = sum(g["color_perm_hollow_same_n"] for g in glist)
+            es = sum(g["color_perm_exact_str_same_n"] for g in glist)
+            drifts = [g["color_perm_pos_drift_mm"] for g in glist if g.get("color_perm_pos_drift_mm") is not None]
+            agg_one["color_perm_pos_drift_mm"] = round(float(np.mean(drifts)), 2) if drifts else None
+            agg_one["color_perm_hollow_same_n"] = hs
+            agg_one["color_perm_total_n"] = tot
+            agg_one["color_perm_hollow_invariant_pct"] = round(100.0 * hs / max(tot, 1), 2)
+            agg_one["color_perm_exact_str_same_n"] = es
+        if all("binding_swap_total_n" in g for g in glist):
+            tot = sum(g["binding_swap_total_n"] for g in glist)
+            ok = sum(g["binding_swap_ok_n"] for g in glist)
+            st = sum(g["binding_swap_strict_all4_n"] for g in glist)
+            agg_one["binding_swap_ok_n"] = ok
+            agg_one["binding_swap_strict_all4_n"] = st
+            agg_one["binding_swap_total_n"] = tot
+            agg_one["binding_swap_correct_pct"] = round(100.0 * ok / max(tot, 1), 2)
+            agg_one["binding_swap_strict_all4_pct"] = round(100.0 * st / max(tot, 1), 2)
+        gnd_agg[base_name] = agg_one
 
     # Type-safe clustered bootstrap 95% CIs (binary, float MAE, median, resampled Hollow F1, pair CF!)
     diffs = {}
@@ -727,9 +851,73 @@ def main():
         d["kind"] = "binary"
         diffs["MM_FullDecimal - MM_FullDecimal_SingleView (Vis-CF-24)"] = d
 
+    # Audit true Raw PhysIR GT + codec GT ceilings on Bench 12 test-48 (Astra P0-1 regression proof!)
+    gt_oracle_ceilings = {}
+    if verifier is not None:
+        for gt_label, codec_key, pred_fn in (
+            ("Original_Raw_PhysIR_GT", "physir_json", lambda r: r["physir_json"]),
+            ("FullDecimal_GT", "full_decimal", lambda r: r["targets"]["full_decimal"]),
+            ("CompactJSON_GT", "compact_json", lambda r: r["targets"]["compact_json"]),
+            ("Opaque10_GT", "opaque_10bit", lambda r: r["targets"]["opaque_10bit"]),
+        ):
+            n_pass = 0
+            for r in test_records:
+                if codec_key == "physir_json":
+                    from experiments.eval_bench10 import evaluate_world_against_gt
+                    r_e = dict(r)
+                    r_e["id"] = f"mm|{r['id']}|{r['world_hash']}|{mj_ver}"
+                    ev_gt = evaluate_world_against_gt(
+                        PhyselWorld.from_physir(r["physir_json"], fmt="json"),
+                        gt_record=r_e, verifier=verifier, gt_rollout_cache=gt_cache,
+                    )
+                else:
+                    ev_gt = evaluate_mm_world_row(pred_fn(r), r, codec=codec_key, verifier=verifier, gt_cache=gt_cache, mj_ver=mj_ver)
+                n_pass += int(bool(ev_gt["s_joint_full"]))
+            gt_oracle_ceilings[gt_label] = {
+                "n_pass": int(n_pass),
+                "n_eval": len(test_records),
+                "s_joint_full_strict_pct": round(100.0 * n_pass / max(len(test_records), 1), 2),
+            }
+
+    # Persist compact per-world records for 100% reproducible independent CI & rollout audits (Astra P0-3)
+    per_world_compact: dict[str, dict[str, list[dict]]] = {}
+    keep_mm_keys = (
+        "id", "archetype", "grammar_valid", "unmatched_objects", "gravity_ok",
+        "mujoco_stable", "gt_controlled_rollout_ok", "mujoco_diag", "acc_material_5pct",
+        "vis_pos_err_mm", "vis_ext_err_mm", "vis_table_ext_err_mm", "wall_err_mm",
+        "wall_region_sdf_pct", "hollow_tp", "hollow_fp", "hollow_fn", "hollow_exact_world",
+        "s_joint_dyn_vis", "s_joint_full_vis", "s_joint_dyn", "s_joint_full",
+    )
+    for base_name, sp_map in grouped_rows.items():
+        for sp, sd_map in sp_map.items():
+            for sd, rlist in sd_map.items():
+                ck = f"{base_name}_seed{sd}"
+                per_world_compact.setdefault(ck, {})[sp] = [{k: row.get(k) for k in keep_mm_keys} for row in rlist]
+
+    mj_ver_str = mj_ver
+    try:
+        import mujoco as _mj2
+        mj_ver_str = _mj2.mj_versionString()
+    except Exception:
+        pass
+    bpy_ver_str = "unavailable"
+    try:
+        import bpy as _bpy
+        bpy_ver_str = _bpy.app.version_string
+    except Exception:
+        pass
+
     report = {
         "benchmark": "bench12_v05_multimodal",
         "mujoco_version": mj_ver,
+        "runtime_env": {
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python": sys.version.split()[0],
+            "mj_version_string": mj_ver_str,
+            "blender_version": bpy_ver_str,
+        },
+        "gt_oracle_ceilings": gt_oracle_ceilings,
         "hollow_constant_baselines": compute_hollow_constant_baselines(test_records),
         "multi_seed_summary": multi_seed_summary,
         "multi_seed_vcf": multi_seed_vcf,
@@ -737,6 +925,7 @@ def main():
         "clustered_paired_diff_ci95": diffs,
         "per_condition": per_cond,
         "per_condition_vcf": per_cond_vcf,
+        "per_world_rows": per_world_compact,
     }
     (mm_dir / "bench12_v05_results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     plot_bench12_figure_and_summary(mm_dir, report)
