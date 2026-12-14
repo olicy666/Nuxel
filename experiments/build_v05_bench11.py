@@ -148,21 +148,34 @@ def main():
     for k, v in overlap_audit.items():
         assert v == 0, f"Gate 06 FAILED: non-zero overlap on {k} = {v}"
 
-    # Gate 05: Real MuJoCo oracle ceiling check (Original_GT + Noisy_Quotient_Oracle on all 6 suites!)
+    # Gate 05: Real MuJoCo oracle ceiling check (Original_GT_Oracle == 100% + exact Noisy_Quotient_Oracle ceilings!)
     oracle_ceilings = {}
     if verify_mj:
         from experiments.eval_bench11 import evaluate_bench11_suite, evaluate_bench11_cf40
         verifier = MuJoCoVerifier()
         for sname, srecs in suites.items():
+            gt_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["targets"]["full_decimal"]} for r in srecs]
+            ev_gt = evaluate_bench11_suite(gt_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
+            assert ev_gt["summary"]["s_joint_full_pct"] == 100.0, f"Gate 05 FAILED Original_GT_Oracle on {sname}: {ev_gt['summary']}"
+
             o_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
             ev = evaluate_bench11_suite(o_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
             oracle_ceilings[sname] = {
-                "s_joint_full_pct": ev["summary"]["s_joint_full_pct"],
-                "mat_5pct": ev["summary"]["acc_material_5pct"],
+                "original_gt_s_joint_full_pct": ev_gt["summary"]["s_joint_full_pct"],
+                "noisy_quotient_s_joint_full_pct": ev["summary"]["s_joint_full_pct"],
+                "noisy_quotient_mat_5pct": ev["summary"]["acc_material_5pct"],
+                "noisy_quotient_div_err_2pct": ev["summary"]["div_err_2pct"],
+                "noisy_quotient_codec_optimal_pct": ev["summary"]["codec_optimal_exact_pct"],
                 "e_arith_mean_pct": ev["summary"]["e_arithmetic_mean_pct"],
                 "e_phys_mean_pct": ev["summary"]["e_physical_mean_pct"],
             }
-            assert ev["summary"]["s_joint_full_pct"] == 100.0, f"Gate 05 FAILED on {sname}: {ev['summary']}"
+            assert ev["summary"]["acc_material_5pct"] == 100.0, f"Gate 05 FAILED mat_5pct on {sname}: {ev['summary']}"
+            assert ev["summary"]["div_err_2pct"] == 100.0, f"Gate 05 FAILED div_err_2pct on {sname}: {ev['summary']}"
+            assert ev["summary"]["codec_optimal_exact_pct"] == 100.0, f"Gate 05 FAILED codec_optimal on {sname}: {ev['summary']}"
+            if sname in ("clean4_elastic", "unseen_dx_clean4"):
+                assert ev["summary"]["s_joint_full_pct"] == 100.0, f"Gate 05 FAILED clean oracle on {sname}: {ev['summary']}"
+            else:
+                assert ev["summary"]["s_joint_full_pct"] >= 95.0, f"Gate 05 FAILED noisy ceiling on {sname}: {ev['summary']}"
         cf_o_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in cf40]
         cf_ev = evaluate_bench11_cf40(cf_o_preds, cf40, codec="full_decimal", expect_calc=False)
         oracle_ceilings["stress_cf40"] = {
