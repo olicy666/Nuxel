@@ -634,7 +634,7 @@ def run_build_and_cpu_gates(
         assert n_pref % 16 == 0 and n_pref % 240 == 0
         arch_c = {a: sum(r["archetype"] == a for r in sub) for a in ARCHETYPES}
         obs_c = {m: sum(r["obs_mode"] == m for r in sub) for m in ("clean4", "round2", "noisy15")}
-        pm_c = {m: sum(r["prompt_mode"] == m for m in ("prompt_si", "prompt_derived_easy", "prompt_derived_hard")) for m in ("prompt_si", "prompt_derived_easy", "prompt_derived_hard")}
+        pm_c = {m: sum(r["prompt_mode"] == m for r in sub) for m in ("prompt_si", "prompt_derived_easy", "prompt_derived_hard")}
         assert len(set(arch_c.values())) == 1
         assert obs_c["clean4"] * 2 == obs_c["round2"] == obs_c["noisy15"]
         assert pm_c["prompt_si"] == pm_c["prompt_derived_easy"] and pm_c["prompt_derived_hard"] == 2 * pm_c["prompt_si"]
@@ -646,7 +646,7 @@ def run_build_and_cpu_gates(
         sub = mm_tr[:n_pref]
         assert n_pref % 16 == 0 and n_pref % 24 == 0
         fam_c = {f: sum(r["archetype"] == f for r in sub) for f in MM_FAMILIES}
-        pm_c = {m: sum(r["prompt_mode"] == m for m in ("prompt_mm_si", "prompt_mm_hard")) for m in ("prompt_mm_si", "prompt_mm_hard")}
+        pm_c = {m: sum(r["prompt_mode"] == m for r in sub) for m in ("prompt_mm_si", "prompt_mm_hard")}
         assert len(set(fam_c.values())) == 1 and pm_c["prompt_mm_si"] == pm_c["prompt_mm_hard"]
         g04_report["mm_prefixes"][str(n_pref)] = {"fam": fam_c, "prompt": pm_c}
 
