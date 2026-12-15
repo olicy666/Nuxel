@@ -1,4 +1,4 @@
-"""RLVR MuJoCo-verified procedural Physel-3D corpus factory for direct LLM-to-Physel scaling."""
+"""RLVR MuJoCo-verified procedural Nuxel corpus factory for direct LLM-to-Nuxel scaling."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ import numpy as np
 from .canonical import OCTAHEDRAL_GROUP, canonicalize_world
 from .field import PhysicsField
 from .interactions import JointEdge
-from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
-from .tokenizer import PhyselTokenizer, _fmt_canon_dec, encode_world_codec
-from .world import PhyselWorld
+from .primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
+from .tokenizer import NuxelTokenizer, _fmt_canon_dec, encode_world_codec
+from .world import NuxelWorld
 
 
 GRAVITY_SPECS = {
@@ -60,11 +60,11 @@ def _make_belief(mass: float, friction: float, stiffness: float, yield_f: float,
     )
 
 
-def _table_body(hx: float, hy: float, hz: float = 0.05) -> PhyselBody:
-    return PhyselBody(
+def _table_body(hx: float, hy: float, hz: float = 0.05) -> NuxelBody:
+    return NuxelBody(
         "table",
         "fixed",
-        [Physel("p0", [0.0, 0.0, -hz], [1, 0, 0, 0], [hx, hy, hz], [0.12, 0.12],
+        [Nuxel("p0", [0.0, 0.0, -hz], [1, 0, 0, 0], [hx, hy, hz], [0.12, 0.12],
                 belief=_make_belief(50.0, 0.50, 5000.0, 500.0, 0.0, 0.0, 0.0))],
     )
 
@@ -78,10 +78,10 @@ def make_hollow_vessel(
     wall: float,
     belief: MaterialBelief,
     is_bowl: bool = False,
-) -> PhyselBody:
+) -> NuxelBody:
     """Create a physically valid hollow cup or bowl with an explicit CSG subtractive cavity (sign=-1)."""
     e1 = 0.85 if is_bowl else 0.20
-    outer = Physel(
+    outer = Nuxel(
         "p0",
         [pos_xy[0], pos_xy[1], half_h + 0.001],
         [1, 0, 0, 0],
@@ -96,7 +96,7 @@ def make_hollow_vessel(
     cav_h = max(0.015, half_h - 0.5 * wall)
     cav_belief = copy.deepcopy(belief)
     cav_belief.mass_kg = GaussianParam(0.0, 0.0)
-    cavity = Physel(
+    cavity = Nuxel(
         "p1",
         [pos_xy[0], pos_xy[1], half_h + 0.001 + wall],
         [1, 0, 0, 0],
@@ -107,21 +107,21 @@ def make_hollow_vessel(
         level=1,
         parent_pid="p0",
     )
-    return PhyselBody(body_id, regime, [outer, cavity], smooth_min_k=50.0)
+    return NuxelBody(body_id, regime, [outer, cavity], smooth_min_k=50.0)
 
 
-def randomize_world_symmetries(world: PhyselWorld, rng: np.random.Generator) -> PhyselWorld:
+def randomize_world_symmetries(world: NuxelWorld, rng: np.random.Generator) -> NuxelWorld:
     """Apply exact SDF-preserving symmetry perturbations (for Non-Canonical ablation control)."""
     w = copy.deepcopy(world)
     # Shuffle body order (never breaking container/joint string IDs)
     perm_b = rng.permutation(len(w.bodies))
     w.bodies = [w.bodies[int(i)] for i in perm_b]
     for b in w.bodies:
-        # Only permute physels that have no parent_pid dependency violation (keep valid list)
-        if len(b.physels) > 1 and all(p.parent_pid is None for p in b.physels):
-            perm_p = rng.permutation(len(b.physels))
-            b.physels = [b.physels[int(i)] for i in perm_p]
-        for p in b.physels:
+        # Only permute nuxels that have no parent_pid dependency violation (keep valid list)
+        if len(b.nuxels) > 1 and all(p.parent_pid is None for p in b.nuxels):
+            perm_p = rng.permutation(len(b.nuxels))
+            b.nuxels = [b.nuxels[int(i)] for i in perm_p]
+        for p in b.nuxels:
             # Random quaternion sign flip q -> -q
             if rng.random() < 0.5:
                 p.quat = -p.quat
@@ -143,7 +143,7 @@ def randomize_world_symmetries(world: PhyselWorld, rng: np.random.Generator) -> 
     return w
 
 
-def describe_world_prompt(world: PhyselWorld, meta: dict, style: int = 0) -> str:
+def describe_world_prompt(world: NuxelWorld, meta: dict, style: int = 0) -> str:
     """Generate unambiguous natural-language physical scene prompt (with distinct train/test phrasings)."""
     g_name = meta["gravity_name"]
     g_val = float(world.field.gravity_mps2[2])
@@ -169,21 +169,21 @@ def describe_world_prompt(world: PhyselWorld, meta: dict, style: int = 0) -> str
     table_sz = meta["table_half_size"]
     if style == 0:
         return (
-            f"Generate the Physel-3D world token sequence directly (no Blender).\n"
+            f"Generate the Nuxel world token sequence directly (no Blender).\n"
             f"Environment: {g_name} gravity (gz={g_val:.2f} m/s^2, L_ref={l_ref:.2f} m).\n"
             f"Fixed table half-size=({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m with top at z=0.\n"
             f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
         )
     if style == 1:
         return (
-            f"Directly emit Physel-3D discrete tokens for this physical scene:\n"
+            f"Directly emit Nuxel discrete tokens for this physical scene:\n"
             f"Field: {g_name} (gz={g_val:.2f}, scale_ref={l_ref:.2f}m). "
             f"Table top z=0, half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m.\n"
             f"Objects:\n* " + "\n* ".join(obj_lines)
         )
     # Held-out test phrasing template (style == 2)
     return (
-        f"Compile the following physical world specification straight into Physel-3D tokens:\n"
+        f"Compile the following physical world specification straight into Nuxel tokens:\n"
         f"Planetary field={g_name} (gz={g_val:.2f} m/s^2), scale_ref={l_ref:.2f}m.\n"
         f"Support surface: fixed table half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m, top surface z=0.\n"
         f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -199,7 +199,7 @@ def sample_procedural_world(
     rng: np.random.Generator,
     archetype: str,
     split: str = "train",
-) -> tuple[PhyselWorld, dict]:
+) -> tuple[NuxelWorld, dict]:
     """Sample a physically consistent scene with STRICTLY disjoint train/test parameter bands."""
     if split == "train":
         # Strictly disjoint training intervals across ALL archetypes (union(train) ∩ union(test) == ∅ for ALL 4 params)
@@ -224,7 +224,7 @@ def sample_procedural_world(
     ty = float(np.round(rng.uniform(0.50, 0.75), 2))
     tz = 0.05
     field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val))
-    bodies: list[PhyselBody] = [_table_body(tx, ty, tz)]
+    bodies: list[NuxelBody] = [_table_body(tx, ty, tz)]
     interactions: list = []
     obj_meta: list[dict] = []
 
@@ -277,8 +277,8 @@ def sample_procedural_world(
         k = _sample_disjoint_bands(rng, stiff_bands, 0)
         yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         rel_m = _u(0.05, 0.35)
-        box = PhyselBody("block", "rigid", [
-            Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+        box = NuxelBody("block", "rigid", [
+            Nuxel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                    belief=_make_belief(m, mu, k, yf, rel_m=rel_m))
         ])
         bodies.append(box)
@@ -300,12 +300,12 @@ def sample_procedural_world(
         k2 = _sample_disjoint_bands(rng, stiff_bands, 0)
         y1 = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         y2 = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
-        b1 = PhyselBody("base_box", "rigid", [
-            Physel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
+        b1 = NuxelBody("base_box", "rigid", [
+            Nuxel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
                    belief=_make_belief(m1, mu1, k1, y1, rel_m=0.10))
         ])
-        b2 = PhyselBody("top_box", "rigid", [
-            Physel("p0", [x, y, 2.0 * sz1 + sz2 + 0.002], [1, 0, 0, 0], [sx2, sy2, sz2], [0.18, 0.18],
+        b2 = NuxelBody("top_box", "rigid", [
+            Nuxel("p0", [x, y, 2.0 * sz1 + sz2 + 0.002], [1, 0, 0, 0], [sx2, sy2, sz2], [0.18, 0.18],
                    belief=_make_belief(m2, mu2, k2, y2, rel_m=0.15))
         ])
         bodies.extend([b1, b2])
@@ -330,8 +330,8 @@ def sample_procedural_world(
         lim = _u(0.20, 0.40)
         j_fric = _u(1.2, 3.8, 1)
         j_damp = _u(1.0, 3.5, 1)
-        drw = PhyselBody("drawer", "articulated", [
-            Physel("p0", [x, y, sz + 0.06], [1, 0, 0, 0], [sx, sy, sz], [0.15, 0.15],
+        drw = NuxelBody("drawer", "articulated", [
+            Nuxel("p0", [x, y, sz + 0.06], [1, 0, 0, 0], [sx, sy, sz], [0.15, 0.15],
                    belief=_make_belief(m, mu, k, yf, rel_m=0.10))
         ])
         bodies.append(drw)
@@ -369,8 +369,8 @@ def sample_procedural_world(
         mub = _sample_disjoint_bands(rng, fric_bands, 2)
         kb = _sample_disjoint_bands(rng, stiff_bands, 0)
         yfb = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
-        box = PhyselBody("block", "rigid", [
-            Physel("p0", [xb, yb, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+        box = NuxelBody("block", "rigid", [
+            Nuxel("p0", [xb, yb, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                    belief=_make_belief(mb, mub, kb, yfb, rel_m=0.10))
         ])
         bodies.extend([cup, box])
@@ -385,7 +385,7 @@ def sample_procedural_world(
             "stiffness": kb, "yield_f": yfb, "hollow": False,
         })
 
-    world = PhyselWorld(field=field_obj, bodies=bodies, interactions=interactions)
+    world = NuxelWorld(field=field_obj, bodies=bodies, interactions=interactions)
     meta = {
         "archetype": archetype,
         "gravity_key": g_key,
@@ -406,7 +406,7 @@ ARCHETYPES = (
 )
 
 
-def _verify_one_mujoco(world: PhyselWorld) -> bool:
+def _verify_one_mujoco(world: NuxelWorld) -> bool:
     from .bridges.mujoco_bridge import MuJoCoVerifier
     return bool(MuJoCoVerifier().verify_rollout(world, duration_s=0.30)["passed"])
 
@@ -420,12 +420,12 @@ def generate_verified_corpus(
     exclude_hashes: set[str] | None = None,
     n_workers: int = 1,
 ) -> tuple[list[dict], dict]:
-    """Generate a canonicalized, deduplicated, MuJoCo-verified Physel-3D corpus."""
+    """Generate a canonicalized, deduplicated, MuJoCo-verified Nuxel corpus."""
     from concurrent.futures import ProcessPoolExecutor
 
     start = time.perf_counter()
     rng = np.random.default_rng(seed)
-    tokenizer = PhyselTokenizer(n_bins=n_bins)
+    tokenizer = NuxelTokenizer(n_bins=n_bins)
     verifier = None
     if verify_with_mujoco:
         try:
@@ -447,7 +447,7 @@ def generate_verified_corpus(
     def _sample_candidate(slot_idx: int):
         arch = ARCHETYPES[slot_idx % len(ARCHETYPES)]
         raw_world, meta = sample_procedural_world(rng, arch, split=split)
-        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False)
+        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_nuxels=True, compute_diag=False)
         canon_str = tokenizer.encode_to_str(canon_world, canonicalize=False)
         h = hashlib.sha256(canon_str.encode("utf-8")).hexdigest()[:16]
         return arch, raw_world, meta, canon_world, canon_str, h
@@ -529,11 +529,11 @@ def generate_verified_corpus(
 
 
 # ------------------------------------------------------------------
-# Physel-3D v0.3 Neutral Multi-Mode Prompts, Leakage Audit & Counterfactuals
+# Nuxel v0.3 Neutral Multi-Mode Prompts, Leakage Audit & Counterfactuals
 # ------------------------------------------------------------------
 
 def describe_world_prompt_v03(
-    world: PhyselWorld,
+    world: NuxelWorld,
     meta: dict,
     mode: str = "si",
     style: int = 0,
@@ -570,20 +570,20 @@ def describe_world_prompt_v03(
             obj_lines.append(desc)
         if style == 0:
             return (
-                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Generate the Nuxel world specification directly (no Blender).\n"
                 f"Environment: {g_name} gravity (gz={g_val:.2f} m/s^2, L_ref={l_ref:.2f} m).\n"
                 f"Fixed table half-size=({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m with top at z=0.\n"
                 f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
             )
         if style == 1:
             return (
-                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Directly emit the Nuxel representation for this physical scene:\n"
                 f"Field: {g_name} (gz={g_val:.2f}, scale_ref={l_ref:.2f}m). "
                 f"Table top z=0, half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m.\n"
                 f"Objects:\n* " + "\n* ".join(obj_lines)
             )
         return (
-            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Compile the following physical world specification straight into Nuxel format:\n"
             f"Planetary field={g_name} (gz={g_val:.2f} m/s^2), scale_ref={l_ref:.2f}m.\n"
             f"Support surface: fixed table half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m, top surface z=0.\n"
             f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -619,20 +619,20 @@ def describe_world_prompt_v03(
         t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
         if style == 0:
             return (
-                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Generate the Nuxel world specification directly (no Blender).\n"
                 f"Environment: {g_name} gravity (|g|={g_mag:.2f} m/s^2 downward, scale_ref={l_ref*100:.0f} cm).\n"
                 f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
                 f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
             )
         if style == 1:
             return (
-                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Directly emit the Nuxel representation for this physical scene:\n"
                 f"Field: {g_name} (downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm). "
                 f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
                 f"Objects:\n* " + "\n* ".join(obj_lines)
             )
         return (
-            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Compile the following physical world specification straight into Nuxel format:\n"
             f"Planetary field={g_name} (downward |g|={g_mag:.2f} m/s^2), scale_ref={l_ref*100:.0f}cm.\n"
             f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
             f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -681,20 +681,20 @@ def describe_world_prompt_v03(
         t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
         if style == 0:
             return (
-                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Generate the Nuxel world specification directly (no Blender).\n"
                 f"Environment: {g_name} gravity (|g|={g_mag:.2f} m/s^2 downward, scale_ref={l_ref*100:.0f} cm).\n"
                 f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
                 f"Measured dynamic objects:\n- " + "\n- ".join(obj_lines)
             )
         if style == 1:
             return (
-                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Directly emit the Nuxel representation for this physical scene:\n"
                 f"Field: {g_name} (downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm). "
                 f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
                 f"Measured objects:\n* " + "\n* ".join(obj_lines)
             )
         return (
-            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Compile the following physical world specification straight into Nuxel format:\n"
             f"Planetary field={g_name} (downward |g|={g_mag:.2f} m/s^2), scale_ref={l_ref*100:.0f}cm.\n"
             f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
             f"Measured entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -754,16 +754,16 @@ def _pack_v03_record(
     rec_id: str,
     split: str,
     arch: str,
-    raw_world: PhyselWorld,
+    raw_world: NuxelWorld,
     meta: dict,
     rng: np.random.Generator,
     style: int,
     weight_overrides: dict[int, float] | None = None,
     extra: dict | None = None,
 ) -> dict:
-    canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False)
-    physir_json = canon_world.to_physir("json", include_diagnostics=False)
-    world_hash = hashlib.sha256(physir_json.encode("utf-8")).hexdigest()[:16]
+    canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_nuxels=True, compute_diag=False)
+    nuxir_json = canon_world.to_nuxir("json", include_diagnostics=False)
+    world_hash = hashlib.sha256(nuxir_json.encode("utf-8")).hexdigest()[:16]
     noncanon_world = randomize_world_symmetries(raw_world, rng)
     targets = {
         "opaque_8bit": encode_world_codec(canon_world, "opaque_8bit", canonicalize=False),
@@ -779,7 +779,7 @@ def _pack_v03_record(
         "world_hash": world_hash,
         "archetype": arch,
         "meta": meta,
-        "physir_json": physir_json,
+        "nuxir_json": nuxir_json,
         "prompt_si": describe_world_prompt_v03(canon_world, meta, mode="si", style=style),
         "prompt_derived_easy": describe_world_prompt_v03(canon_world, meta, mode="derived_easy", style=style),
         "prompt_derived_hard": describe_world_prompt_v03(
@@ -800,7 +800,7 @@ def generate_v03_corpus(
     exclude_hashes: set[str] | None = None,
     n_workers: int = 1,
 ) -> tuple[list[dict], dict]:
-    """Generate frozen v0.3 continuous corpus emitting all codecs directly from continuous PhyselWorld."""
+    """Generate frozen v0.3 continuous corpus emitting all codecs directly from continuous NuxelWorld."""
     from concurrent.futures import ProcessPoolExecutor
 
     start = time.perf_counter()
@@ -826,8 +826,8 @@ def generate_v03_corpus(
     def _sample_cand(slot_idx: int):
         arch = ARCHETYPES[slot_idx % len(ARCHETYPES)]
         raw_world, meta = sample_procedural_world(rng, arch, split=split)
-        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False)
-        pjson = canon_world.to_physir("json", include_diagnostics=False)
+        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_nuxels=True, compute_diag=False)
+        pjson = canon_world.to_nuxir("json", include_diagnostics=False)
         wh = hashlib.sha256(pjson.encode("utf-8")).hexdigest()[:16]
         return arch, raw_world, meta, canon_world, wh
 
@@ -918,7 +918,7 @@ def generate_counterfactual_pairs(
     def _u(lo, hi, dec=2):
         return float(np.round(rng.uniform(lo, hi), dec))
 
-    def _pair_passes(worlds: list[PhyselWorld]) -> bool:
+    def _pair_passes(worlds: list[NuxelWorld]) -> bool:
         if verifier is None:
             return True
         return all(
@@ -944,12 +944,12 @@ def generate_counterfactual_pairs(
         arm_worlds, arm_specs = [], []
         for tag, g_key, m_val in (("A", "earth", m_earth), ("B", "mars", m_mars)):
             g_name, g_val = GRAVITY_SPECS[g_key]
-            w = PhyselWorld(
+            w = NuxelWorld(
                 field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
                 bodies=[
                     _table_body(tx, ty, tz),
-                    PhyselBody("block", "rigid", [
-                        Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                    NuxelBody("block", "rigid", [
+                        Nuxel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                                belief=_make_belief(m_val, mu, k, yf, rel_m=rel_m))
                     ]),
                 ],
@@ -995,12 +995,12 @@ def generate_counterfactual_pairs(
 
         arm_worlds, arm_specs = [], []
         for tag, mu_v, k_v in (("A", mu_lo, k_lo), ("B", mu_hi, k_hi)):
-            w = PhyselWorld(
+            w = NuxelWorld(
                 field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
                 bodies=[
                     _table_body(tx, ty, tz),
-                    PhyselBody("block", "rigid", [
-                        Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                    NuxelBody("block", "rigid", [
+                        Nuxel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                                belief=_make_belief(m_val, mu_v, k_v, yf, rel_m=rel_m))
                     ]),
                 ],
@@ -1052,7 +1052,7 @@ def generate_counterfactual_pairs(
                 "bowl" if is_bowl else "cup", regime, (x, y), r, h, wall_v,
                 _make_belief(m_val, mu, k, yf, rel_m=rel_m), is_bowl=is_bowl,
             )
-            w = PhyselWorld(
+            w = NuxelWorld(
                 field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val)),
                 bodies=[_table_body(tx, ty, tz), vessel],
             )
@@ -1082,7 +1082,7 @@ def generate_counterfactual_pairs(
 
 
 # ------------------------------------------------------------------
-# Physel-3D v0.4 (Bench 10): Continuous OOD Gravity/Load Laws,
+# Nuxel v0.4 (Bench 10): Continuous OOD Gravity/Load Laws,
 # 48 Independent 1-Factor Counterfactuals & Stratified 1:1:2 Mixed Schedule
 # ------------------------------------------------------------------
 
@@ -1118,7 +1118,7 @@ def sample_procedural_world_v04(
     archetype: str,
     split: str = "train",
     gravity_band_override: str | None = None,
-) -> tuple[PhyselWorld, dict]:
+) -> tuple[NuxelWorld, dict]:
     """Sample a v0.4 scene with strictly disjoint continuous gravity, probe loads, and material bands."""
     b_cfg = MATERIAL_BANDS["train" if split == "train" else "test"]
     cup_mass_bands = b_cfg["cup_mass"]
@@ -1162,7 +1162,7 @@ def sample_procedural_world_v04(
     ty = _u(0.50, 0.75, 2)
     tz = 0.05
     field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, g_val))
-    bodies: list[PhyselBody] = [_table_body(tx, ty, tz)]
+    bodies: list[NuxelBody] = [_table_body(tx, ty, tz)]
     interactions: list = []
     obj_meta: list[dict] = []
 
@@ -1212,8 +1212,8 @@ def sample_procedural_world_v04(
         yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         rel_m = _u(0.05, 0.35)
         n_ld, dx_mm = _probe_params(k, yf)
-        bodies.append(PhyselBody("block", "rigid", [
-            Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+        bodies.append(NuxelBody("block", "rigid", [
+            Nuxel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                    belief=_make_belief(m, mu, k, yf, rel_m=rel_m))
         ]))
         obj_meta.append({
@@ -1234,12 +1234,12 @@ def sample_procedural_world_v04(
         n1, dx1 = _probe_params(k1, y1)
         n2, dx2 = _probe_params(k2, y2)
         bodies.extend([
-            PhyselBody("base_box", "rigid", [
-                Physel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
+            NuxelBody("base_box", "rigid", [
+                Nuxel("p0", [x, y, sz1 + 0.001], [1, 0, 0, 0], [sx1, sy1, sz1], [0.18, 0.18],
                        belief=_make_belief(m1, mu1, k1, y1, rel_m=0.10))
             ]),
-            PhyselBody("top_box", "rigid", [
-                Physel("p0", [x, y, 2.0 * sz1 + sz2 + 0.002], [1, 0, 0, 0], [sx2, sy2, sz2], [0.18, 0.18],
+            NuxelBody("top_box", "rigid", [
+                Nuxel("p0", [x, y, 2.0 * sz1 + sz2 + 0.002], [1, 0, 0, 0], [sx2, sy2, sz2], [0.18, 0.18],
                        belief=_make_belief(m2, mu2, k2, y2, rel_m=0.15))
             ]),
         ])
@@ -1265,8 +1265,8 @@ def sample_procedural_world_v04(
         yf = _sample_disjoint_bands(rng, rigid_yield_bands, 1)
         lim, j_fric, j_damp = _u(0.20, 0.40), _u(1.2, 3.8, 1), _u(1.0, 3.5, 1)
         n_ld, dx_mm = _probe_params(k, yf)
-        bodies.append(PhyselBody("drawer", "articulated", [
-            Physel("p0", [x, y, sz + 0.06], [1, 0, 0, 0], [sx, sy, sz], [0.15, 0.15],
+        bodies.append(NuxelBody("drawer", "articulated", [
+            Nuxel("p0", [x, y, sz + 0.06], [1, 0, 0, 0], [sx, sy, sz], [0.15, 0.15],
                    belief=_make_belief(m, mu, k, yf, rel_m=0.10))
         ]))
         interactions.append(JointEdge(
@@ -1300,8 +1300,8 @@ def sample_procedural_world_v04(
         nb, dxb = _probe_params(kb, yfb)
         bodies.extend([
             make_hollow_vessel("cup", "elastoplastic", (xc, yc), r, h, wall, _make_belief(mc, muc, kc, yfc, rel_m=0.25)),
-            PhyselBody("block", "rigid", [
-                Physel("p0", [xb, yb, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+            NuxelBody("block", "rigid", [
+                Nuxel("p0", [xb, yb, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                        belief=_make_belief(mb, mub, kb, yfb, rel_m=0.10))
             ]),
         ])
@@ -1318,7 +1318,7 @@ def sample_procedural_world_v04(
             "probe_normal_n": nb, "probe_dx_mm": dxb,
         })
 
-    world = PhyselWorld(field=field_obj, bodies=bodies, interactions=interactions)
+    world = NuxelWorld(field=field_obj, bodies=bodies, interactions=interactions)
     meta = {
         "archetype": archetype,
         "gravity_key": g_band,
@@ -1332,7 +1332,7 @@ def sample_procedural_world_v04(
 
 
 def describe_world_prompt_v04(
-    world: PhyselWorld,
+    world: NuxelWorld,
     meta: dict,
     mode: str = "si",
     style: int = 0,
@@ -1363,20 +1363,20 @@ def describe_world_prompt_v04(
             obj_lines.append(desc)
         if style == 0:
             return (
-                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Generate the Nuxel world specification directly (no Blender).\n"
                 f"Environment: downward gravity gz={g_val:.2f} m/s^2, L_ref={l_ref:.2f} m.\n"
                 f"Fixed table half-size=({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m with top at z=0.\n"
                 f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
             )
         if style == 1:
             return (
-                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Directly emit the Nuxel representation for this physical scene:\n"
                 f"Field: gz={g_val:.2f} m/s^2, scale_ref={l_ref:.2f}m. "
                 f"Table top z=0, half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m.\n"
                 f"Objects:\n* " + "\n* ".join(obj_lines)
             )
         return (
-            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Compile the following physical world specification straight into Nuxel format:\n"
             f"Gravity field gz={g_val:.2f} m/s^2, scale_ref={l_ref:.2f}m.\n"
             f"Support surface: fixed table half-extents ({table_sz[0]:.2f},{table_sz[1]:.2f},{table_sz[2]:.2f})m, top surface z=0.\n"
             f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -1412,20 +1412,20 @@ def describe_world_prompt_v04(
         t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
         if style == 0:
             return (
-                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Generate the Nuxel world specification directly (no Blender).\n"
                 f"Environment: downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f} cm.\n"
                 f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
                 f"Dynamic objects:\n- " + "\n- ".join(obj_lines)
             )
         if style == 1:
             return (
-                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Directly emit the Nuxel representation for this physical scene:\n"
                 f"Field: downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm. "
                 f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
                 f"Objects:\n* " + "\n* ".join(obj_lines)
             )
         return (
-            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Compile the following physical world specification straight into Nuxel format:\n"
             f"Downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f}cm.\n"
             f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
             f"Entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -1470,20 +1470,20 @@ def describe_world_prompt_v04(
         t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
         if style == 0:
             return (
-                f"Generate the Physel-3D world specification directly (no Blender).\n"
+                f"Generate the Nuxel world specification directly (no Blender).\n"
                 f"Environment: downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f} cm.\n"
                 f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
                 f"Measured dynamic objects:\n- " + "\n- ".join(obj_lines)
             )
         if style == 1:
             return (
-                f"Directly emit the Physel-3D representation for this physical scene:\n"
+                f"Directly emit the Nuxel representation for this physical scene:\n"
                 f"Field: downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm. "
                 f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
                 f"Measured objects:\n* " + "\n* ".join(obj_lines)
             )
         return (
-            f"Compile the following physical world specification straight into Physel-3D format:\n"
+            f"Compile the following physical world specification straight into Nuxel format:\n"
             f"Downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f}cm.\n"
             f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
             f"Measured entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -1492,7 +1492,7 @@ def describe_world_prompt_v04(
     raise ValueError(f"unsupported v0.4 prompt mode {mode!r}")
 
 
-def format_calc_prefix(canon_world: PhyselWorld, meta: dict, mode: str) -> str:
+def format_calc_prefix(canon_world: NuxelWorld, meta: dict, mode: str) -> str:
     """Deterministic per-body structured calculation block (<calc>...</calc>) aligned to canonical body order."""
     g_mag = abs(float(canon_world.field.gravity_mps2[2]))
     dyn_bodies = [b for b in canon_world.bodies if b.regime != "fixed"]
@@ -1500,7 +1500,7 @@ def format_calc_prefix(canon_world: PhyselWorld, meta: dict, mode: str) -> str:
     used = set()
     lines = ["<calc>"]
     for b in dyn_bodies:
-        p0 = next(p for p in b.physels if p.sign >= 0)
+        p0 = next(p for p in b.nuxels if p.sign >= 0)
         best_i = None
         best_d = 1e9
         for i, item in enumerate(meta["objects"]):
@@ -1567,15 +1567,15 @@ def _pack_v04_record(
     rec_id: str,
     split: str,
     arch: str,
-    raw_world: PhyselWorld,
+    raw_world: NuxelWorld,
     meta: dict,
     rng: np.random.Generator,
     style: int,
     extra: dict | None = None,
 ) -> dict:
-    canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-    physir_json = canon_world.to_physir("json", include_diagnostics=False)
-    world_hash = hashlib.sha256(physir_json.encode("utf-8")).hexdigest()[:16]
+    canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+    nuxir_json = canon_world.to_nuxir("json", include_diagnostics=False)
+    world_hash = hashlib.sha256(nuxir_json.encode("utf-8")).hexdigest()[:16]
     noncanon_world = randomize_world_symmetries(raw_world, rng)
     full_dec = encode_world_codec(raw_world, "full_decimal", canonicalize=True, canon_mode="closest_identity")
     targets = {
@@ -1597,7 +1597,7 @@ def _pack_v04_record(
         "archetype": arch,
         "gravity_band": meta["gravity_band"],
         "meta": meta,
-        "physir_json": physir_json,
+        "nuxir_json": nuxir_json,
         "prompt_si": describe_world_prompt_v04(canon_world, meta, mode="si", style=style),
         "prompt_derived_easy": describe_world_prompt_v04(canon_world, meta, mode="derived_easy", style=style),
         "prompt_derived_hard": describe_world_prompt_v04(canon_world, meta, mode="derived_hard", style=style),
@@ -1643,8 +1643,8 @@ def generate_v04_corpus(
         arch = ARCHETYPES[slot_idx % len(ARCHETYPES)]
         g_band = g_band_names[(slot_idx // len(ARCHETYPES)) % len(g_band_names)]
         raw_world, meta = sample_procedural_world_v04(rng, arch, split=split, gravity_band_override=g_band)
-        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-        pjson = canon_world.to_physir("json", include_diagnostics=False)
+        canon_world = canonicalize_world(raw_world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+        pjson = canon_world.to_nuxir("json", include_diagnostics=False)
         wh = hashlib.sha256(pjson.encode("utf-8")).hexdigest()[:16]
         return arch, g_band, raw_world, meta, canon_world, wh
 
@@ -1741,7 +1741,7 @@ def generate_v04_counterfactual_pairs(
     def _u(lo, hi, dec=2):
         return float(np.round(rng.uniform(lo, hi), dec))
 
-    def _pair_passes(worlds: list[PhyselWorld]) -> bool:
+    def _pair_passes(worlds: list[NuxelWorld]) -> bool:
         if verifier is None:
             return True
         return all(
@@ -1751,12 +1751,12 @@ def generate_v04_counterfactual_pairs(
 
     def _make_block_world(g_mag: float, tx: float, ty: float, x: float, y: float, sx: float, sy: float, sz: float,
                           m: float, mu: float, k: float, yf: float, rel_m: float, n_ld: float, dx_mm: float, g_band: str):
-        w = PhyselWorld(
+        w = NuxelWorld(
             field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag)),
             bodies=[
                 _table_body(tx, ty, 0.05),
-                PhyselBody("block", "rigid", [
-                    Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+                NuxelBody("block", "rigid", [
+                    Nuxel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                            belief=_make_belief(m, mu, k, yf, rel_m=rel_m))
                 ]),
             ],
@@ -1950,7 +1950,7 @@ def generate_v04_counterfactual_pairs(
                     "bowl" if is_bowl else "cup", regime, (x, y), r, h, wall_v,
                     _make_belief(m_val, mu, k, yf, rel_m=rel_m), is_bowl=is_bowl,
                 )
-                w = PhyselWorld(
+                w = NuxelWorld(
                     field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag)),
                     bodies=[_table_body(tx, ty, 0.05), vessel],
                 )

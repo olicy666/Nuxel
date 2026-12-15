@@ -9,8 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.baselines.scenes import make_bench3_cross_physics_cases
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml
+from nuxel.baselines.scenes import make_bench3_cross_physics_cases
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml
 
 
 def _engine() -> str:
@@ -22,7 +22,7 @@ def _engine() -> str:
 
 
 def _body_pos(world) -> np.ndarray:
-    return np.asarray(world.get_physel("target", "target_p").pos, dtype=float)
+    return np.asarray(world.get_nuxel("target", "target_p").pos, dtype=float)
 
 
 def _mujoco_trajectory(
@@ -45,7 +45,7 @@ def _mujoco_trajectory(
         raise KeyError("target body missing from compiled MuJoCo model")
     n_steps = max(1, int(round(duration_s / timestep)))
     sample_steps = sorted({max(1, int(round((k + 1) * n_steps / n_samples))) for k in range(n_samples)})
-    yield_f = min((p.belief.yield_force_n.mean for p in world.get_body("target").physels if p.sign >= 0), default=np.inf)
+    yield_f = min((p.belief.yield_force_n.mean for p in world.get_body("target").nuxels if p.sign >= 0), default=np.inf)
     crushed = False
     times, positions = [], []
     for step in range(1, n_steps + 1):
@@ -70,7 +70,7 @@ def _policy_force(case: dict, policy: str, noise_factor: float = 1.0) -> np.ndar
     world = case["world"]
     body = world.get_body("target")
     mass = body.total_mass_belief().mean * noise_factor
-    mu = body.physels[0].belief.friction.mean
+    mu = body.nuxels[0].belief.friction.mean
     g_true = abs(float(world.field.gravity_mps2[2]))
     ref = case["reference_earth_parameters"]
     task = case["task"]
@@ -83,7 +83,7 @@ def _policy_force(case: dict, policy: str, noise_factor: float = 1.0) -> np.ndar
         # Equal-information SI-units control: computes explicit dimensional force F = 1.40*m*g or (mu+0.45)*m*g
         m_used, g_used, mu_used = mass, g_true, mu
     else:
-        # Dimensionless-Physel3D: constant Buckingham-Pi thrust/push ratios mapped through PhysicsField
+        # Dimensionless-Nuxel: constant Buckingham-Pi thrust/push ratios mapped through PhysicsField
         m_used, g_used, mu_used = mass, g_true, mu
 
     if task == "lift_to_target":
@@ -103,7 +103,7 @@ def _run_case(case: dict, policy: str, engine: str, noise_factor: float = 1.0) -
 
     if task == "free_drop_prediction":
         t_drop = 0.30
-        knows_g = policy.startswith("Dimensionless-Physel3D") or policy.startswith("SI-Units Analytical")
+        knows_g = policy.startswith("Dimensionless-Nuxel") or policy.startswith("SI-Units Analytical")
         g_pred = g_true * noise_factor if knows_g else 9.81
         z0 = float(_body_pos(world)[2])
         if engine == "mujoco":
@@ -166,8 +166,8 @@ def _run_case(case: dict, policy: str, engine: str, noise_factor: float = 1.0) -
     # Native analytical kinematics when MuJoCo package is not installed
     body = world.get_body("target")
     mass = body.total_mass_belief().mean
-    mu = body.physels[0].belief.friction.mean
-    yield_f = body.physels[0].belief.yield_force_n.mean
+    mu = body.nuxels[0].belief.friction.mean
+    yield_f = body.nuxels[0].belief.yield_force_n.mean
     crushed = bool(np.linalg.norm(force) > yield_f)
     ts = np.linspace(duration_s / 10.0, duration_s, 10)
     ref_disp = 0.5 * a_star * (ts ** 2)
@@ -201,7 +201,7 @@ def run(out_dir="results"):
         "Earth-Hardcoded (w/o Dimensionless Field)",
         "No-Gravity-Field-Update (Ablation)",
         "SI-Units Analytical (Equal-Info Control)",
-        "Dimensionless-Physel3D (Ours)",
+        "Dimensionless-Nuxel (Ours)",
     )
     rows = []
     noisy_rows = []
@@ -218,7 +218,7 @@ def run(out_dir="results"):
             "case_id": case["case_id"],
             "policies": {
                 p: _run_case(case, p, engine, noise_factor=1.15)
-                for p in ("SI-Units Analytical (Equal-Info Control)", "Dimensionless-Physel3D (Ours)")
+                for p in ("SI-Units Analytical (Equal-Info Control)", "Dimensionless-Nuxel (Ours)")
             },
         })
     aggregate = {
@@ -241,7 +241,7 @@ def run(out_dir="results"):
             "success_rate_pct": float(100.0 * np.mean([r["policies"][p]["passed"] for r in noisy_rows])),
             "trajectory_mae_m": float(np.mean([r["policies"][p]["trajectory_mae_m"] for r in noisy_rows])),
         }
-        for p in ("SI-Units Analytical (Equal-Info Control)", "Dimensionless-Physel3D (Ours)")
+        for p in ("SI-Units Analytical (Equal-Info Control)", "Dimensionless-Nuxel (Ours)")
     }
     result = {
         "benchmark": "bench3_cross_physics",

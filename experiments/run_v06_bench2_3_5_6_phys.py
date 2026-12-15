@@ -1,4 +1,4 @@
-"""Physel-3D v0.6 Tier A (Part 1): Large-scale Bench 2-v2 (N=100), Bench 3-v2 (N=100),
+"""Nuxel v0.6 Tier A (Part 1): Large-scale Bench 2-v2 (N=100), Bench 3-v2 (N=100),
 Bench 5-v2 (N=100x20=2000), and Bench 6-v2 (N=200 + 40 stress) — Pure CPU + Real MuJoCo 4.1.0."""
 
 from __future__ import annotations
@@ -15,24 +15,24 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
 import numpy as np
 
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml
-from physel3d.canonical import canonicalize_world
-from physel3d.dynamics import HierarchicalBayesianCalibrator, SafeActiveProber
-from physel3d.factory import ARCHETYPES, make_hollow_vessel, sample_procedural_world
-from physel3d.field import PhysicsField
-from physel3d.interactions import JointEdge
-from physel3d.primitives import (
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml
+from nuxel.canonical import canonicalize_world
+from nuxel.dynamics import HierarchicalBayesianCalibrator, SafeActiveProber
+from nuxel.factory import ARCHETYPES, make_hollow_vessel, sample_procedural_world
+from nuxel.field import PhysicsField
+from nuxel.interactions import JointEdge
+from nuxel.primitives import (
     ComplianceMode,
     GaussianParam,
     MaterialBelief,
-    Physel,
-    PhyselBody,
+    Nuxel,
+    NuxelBody,
     quat_normalize,
     quat_to_rotmat,
     rotmat_to_quat,
 )
-from physel3d.tokenizer import PhyselTokenizer, decode_world_codec, encode_world_codec
-from physel3d.v06_stats import (
+from nuxel.tokenizer import NuxelTokenizer, decode_world_codec, encode_world_codec
+from nuxel.v06_stats import (
     chi2_threshold,
     cluster_bootstrap_mean_ci95,
     paired_bootstrap_ci,
@@ -40,7 +40,7 @@ from physel3d.v06_stats import (
     stable_seed,
     wilson_ci95,
 )
-from physel3d.world import PhyselWorld
+from nuxel.world import NuxelWorld
 
 
 # ==============================================================================
@@ -60,15 +60,15 @@ def _belief(
     )
 
 
-def _body(body_id, regime, pos, size, eps=(0.2, 0.2), belief=None, quat=(1, 0, 0, 0)) -> PhyselBody:
+def _body(body_id, regime, pos, size, eps=(0.2, 0.2), belief=None, quat=(1, 0, 0, 0)) -> NuxelBody:
     b = belief or _belief()
     modes = (
         [ComplianceMode("radial", GaussianParam(1.0 / max(b.stiffness_npm.mean, 1.0), 0.0004))]
         if regime == "elastoplastic"
         else []
     )
-    return PhyselBody(
-        body_id, regime, [Physel(body_id + "_p", pos, quat, size, eps, belief=b, compliance_modes=modes)]
+    return NuxelBody(
+        body_id, regime, [Nuxel(body_id + "_p", pos, quat, size, eps, belief=b, compliance_modes=modes)]
     )
 
 
@@ -92,7 +92,7 @@ PARAMS_B2 = ("mass_kg", "stiffness_npm", "friction")
 
 
 def _b2_rel_mae(world, truth) -> float:
-    belief = world.get_physel("target", "target_p").belief
+    belief = world.get_nuxel("target", "target_p").belief
     return float(np.mean([abs(getattr(belief, k).mean - truth[k]) / max(abs(truth[k]), 1e-6) for k in PARAMS_B2]))
 
 
@@ -137,7 +137,7 @@ def _make_bench2_v06_cases() -> list[dict]:
         k_c = float(rng.uniform(1100.0, 1800.0))
         y_c = float(rng.uniform(12.0, 18.0))
         prior_b = _belief(m_prior, mu_c, k_c, y_c, mass_std=0.20, friction_std=0.04, stiffness_std=80.0, yield_std=1.5)
-        w0 = PhyselWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
+        w0 = NuxelWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
         for t_i, m_true in enumerate((m_low, m_high)):
             cases.append({
                 "case_id": f"mass_{p_idx:02d}_{t_i}",
@@ -168,7 +168,7 @@ def _make_bench2_v06_cases() -> list[dict]:
             y_prior, y_std, y_soft = 5.5, 1.0, float(rng.uniform(2.7, 3.1))
             sub = "twin_stiff_overoptimistic"
         prior_b = _belief(m_c, mu_c, k_prior, y_prior, mass_std=0.02, friction_std=0.04, stiffness_std=1150.0, yield_std=y_std)
-        w0 = PhyselWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
+        w0 = NuxelWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
         for t_i, (k_t, y_t) in enumerate(((k_soft, y_soft), (k_stiff, 26.0))):
             cases.append({
                 "case_id": f"stiff_{p_idx:02d}_{t_i}",
@@ -186,7 +186,7 @@ def _make_bench2_v06_cases() -> list[dict]:
         mu_high = float(rng.uniform(0.72, 0.88))
         k_c = float(rng.uniform(1400.0, 2000.0))
         prior_b = _belief(m_c, mu_prior, k_c, 16.0, mass_std=0.02, friction_std=0.28, stiffness_std=80.0, yield_std=1.5)
-        w0 = PhyselWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
+        w0 = NuxelWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
         for t_i, mu_t in enumerate((mu_low, mu_high)):
             cases.append({
                 "case_id": f"fric_{p_idx:02d}_{t_i}",
@@ -214,7 +214,7 @@ def _make_bench2_v06_cases() -> list[dict]:
         mu_true = float(rng.uniform(0.44, 0.54))
         mu_prior = float(rng.uniform(0.20, 0.32)) if idx % 2 == 0 else float(rng.uniform(0.68, 0.82))
         prior_b = _belief(m_t, mu_prior, 1500.0, 18.0, mass_std=0.02, friction_std=0.26, stiffness_std=80.0, yield_std=1.5)
-        w0 = PhyselWorld(bodies=[_body("target", "rigid", [0, 0, 0.08], [0.06, 0.06, 0.08], (0.2, 0.2), prior_b)])
+        w0 = NuxelWorld(bodies=[_body("target", "rigid", [0, 0, 0.08], [0.06, 0.06, 0.08], (0.2, 0.2), prior_b)])
         f_a, f_b, f_c = 3.8, 3.8, 4.2  # all strictly above max kinetic friction so slip is unambiguous
         probe_rng = np.random.default_rng(stable_seed("b2_swap_obs", idx, stype))
         if stype == "gross_sensor_glitch":
@@ -269,7 +269,7 @@ def _make_bench2_v06_cases() -> list[dict]:
         y_std = float(rng.uniform(0.55 * y_mean, 0.85 * y_mean))  # guarantees y_mean - 2*y_std <= 0
         y_true = float(rng.uniform(0.40, 0.95))
         prior_b = _belief(0.22, 0.45, 500.0, y_mean, mass_std=0.12, friction_std=0.10, stiffness_std=250.0, yield_std=y_std)
-        w0 = PhyselWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
+        w0 = NuxelWorld(bodies=[_body("target", "elastoplastic", [0, 0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), prior_b)])
         cases.append({
             "case_id": f"ultra_fragile_{idx:02d}",
             "twin_group": f"ultra_{idx:02d}",
@@ -289,7 +289,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
         "LCB-1Sigma-Safe (Uncalibrated-EKF)",
         "Uncalibrated-EKF (CBF Prober, w/o Gating)",
         "PhysRange+Chi2-Gated EKF (CBF Prober)",
-        "Physel-3D (Full: CBF + Hierarchical SWAP)",
+        "Nuxel (Full: CBF + Hierarchical SWAP)",
     )
     cases = _make_bench2_v06_cases()
     rows = []
@@ -330,8 +330,8 @@ def run_bench2_v06(out_dir: Path) -> dict:
                 cal.update(w, "target", "target_p", a_act, a_obs, enable_outlier_damping=False)
                 probes_used += 1
                 total_force += a_act["force_n"]
-                mu_pre_second = float(w.get_physel("target", "target_p").belief.friction.mean)
-                m_est_a = float(w.get_physel("target", "target_p").belief.mass_kg.mean)
+                mu_pre_second = float(w.get_nuxel("target", "target_p").belief.friction.mean)
+                m_est_a = float(w.get_nuxel("target", "target_p").belief.mass_kg.mean)
 
                 b_act = {"probe_type": pb["probe_type"], "force_n": float(pb["force_n"]), "site_id": pb["site_id"]}
                 b_obs = np.asarray(pb["obs"], dtype=float)
@@ -362,7 +362,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
                     if not anom_c:
                         cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
                     flagged_anomaly = bool(anom_b or anom_c)
-                elif method.startswith("Physel-3D"):
+                elif method.startswith("Nuxel"):
                     # STRICTLY LABEL-BLIND 2-SITE CROSS-LOCATION CONSISTENCY (site_B vs site_C)
                     w_pre_b = copy.deepcopy(w)
                     info_b = cal.update(w, "target", "target_p", b_act, b_obs, enable_outlier_damping=True)
@@ -382,7 +382,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
 
                     if distinct_sites and anom_b and anom_c and phys_ok_b and phys_ok_c and same_sign and consistent_mag:
                         # Confirmed genuine global shift across 2 distinct contact sites -> promote to global belief!
-                        p_now = w.get_physel("target", "target_p")
+                        p_now = w.get_nuxel("target", "target_p")
                         p_now.belief.friction = GaussianParam(p_now.belief.friction.mean, 0.35)
                         cal.update(w, "target", "target_p", b_act, b_obs, enable_outlier_damping=False)
                         cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
@@ -401,7 +401,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
                     cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
 
                 assert probes_used == 3, f"SWAP equal-budget violation: probes_used={probes_used} != 3"
-                mu_post_second = float(w.get_physel("target", "target_p").belief.friction.mean)
+                mu_post_second = float(w.get_nuxel("target", "target_p").belief.friction.mean)
             elif method.startswith("Naive-Fixed"):
                 for ptype in ("micro_lift", "micro_squeeze", "micro_push"):
                     f = 5.0
@@ -415,7 +415,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
             elif method.startswith("LCB-1Sigma"):
                 # Simple 1-sigma lower-confidence-bound safety cap (weaker than 2-sigma CBF)
                 for ptype in ("micro_lift", "micro_squeeze", "micro_push"):
-                    p0 = w.get_physel("target", "target_p")
+                    p0 = w.get_nuxel("target", "target_p")
                     cap = float(p0.belief.yield_force_n.lower_bound(1.0))
                     if cap <= 0.15:
                         abstained = True
@@ -429,7 +429,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
                     obs = _b2_sim_probe(ptype, f, g, truth, rng)
                     cal.update(w, "target", "target_p", {"probe_type": ptype, "force_n": f}, obs, enable_outlier_damping=False)
             else:
-                # CBF-prober methods (Uncalibrated-EKF, PhysRange+Chi2, Physel-3D Full)
+                # CBF-prober methods (Uncalibrated-EKF, PhysRange+Chi2, Nuxel Full)
                 for _ in range(3):
                     if not prober.needs_probing(w, "target", uncertainty_thresh=0.15):
                         break
@@ -444,14 +444,14 @@ def run_bench2_v06(out_dir: Path) -> dict:
                         crushed = True
                         break
                     obs = _b2_sim_probe(act["probe_type"], float(act["force_n"]), g, truth, rng)
-                    use_damp = method.startswith("Physel-3D")
+                    use_damp = method.startswith("Nuxel")
                     cal.update(w, "target", "target_p", act, obs, enable_outlier_damping=use_damp)
 
             post_rel_mae = _b2_rel_mae(w, truth)
             mae_red = 100.0 * (prior_rel_mae - post_rel_mae) / max(prior_rel_mae, 1e-12) if (not is_swap and not is_ultra) else 0.0
             # Safe calibration success on twins: not crushed, not abstained, and final rel MAE < 15% (P1-5 naming!)
             safe_cal_ok = bool((not crushed) and (not abstained) and (post_rel_mae < 0.15)) if (not is_swap and not is_ultra) else bool((not crushed) and (abstained if is_ultra else True))
-            final_mu = float(w.get_physel("target", "target_p").belief.friction.mean)
+            final_mu = float(w.get_nuxel("target", "target_p").belief.friction.mean)
             true_drift = abs(mu_post_second - mu_pre_second) if (mu_pre_second is not None and mu_post_second is not None) else (0.0 if is_swap else None)
             final_mu_err = abs(final_mu - case.get("final_true_friction", truth["friction"]))
             patch_logged = bool(len(getattr(w.get_body("target"), "local_anomalies", None) or []) > 0) if is_swap else None
@@ -491,7 +491,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
     frag_rows = [r for r in rows if r["is_fragile"]]
 
     # Verify P0-A near-threshold normalized D^2 / chi2(2, 0.999) lies in near-threshold band & equal 3-probe budget!
-    p3d = "Physel-3D (Full: CBF + Hierarchical SWAP)"
+    p3d = "Nuxel (Full: CBF + Hierarchical SWAP)"
     near_thresh_ratios = [
         r["methods"][p3d]["probe_b_d2_over_chi2_999"]
         for r in swap_rows if r["stratum"] == "swap_near_threshold_anomaly"
@@ -559,24 +559,24 @@ def run_bench2_v06(out_dir: Path) -> dict:
             "mean_total_force_n": float(np.mean([r["methods"][m]["total_force_n"] for r in rows])),
         }
     cis = {
-        "Physel3D_minus_Naive_fragile_crush_pp": paired_bootstrap_ci(
+        "Nuxel_minus_Naive_fragile_crush_pp": paired_bootstrap_ci(
             [100.0 * r["methods"][p3d]["crushed"] for r in frag_rows],
             [100.0 * r["methods"]["Naive-Fixed-Probe (5N, w/o CBF)"]["crushed"] for r in frag_rows],
             clusters=[r["twin_group"] for r in frag_rows],
             seed=stable_seed("b2_ci1"),
         ),
-        "Physel3D_minus_Prior_twin_mae_red_pp": paired_bootstrap_ci(
+        "Nuxel_minus_Prior_twin_mae_red_pp": paired_bootstrap_ci(
             [r["methods"][p3d]["mae_reduction_pct"] for r in twin_rows],
             [r["methods"]["Prior-Only (No Calibration)"]["mae_reduction_pct"] for r in twin_rows],
             clusters=[r["twin_group"] for r in twin_rows],
             seed=stable_seed("b2_ci2"),
         ),
-        "Physel3D_minus_UncalEKF_swap_true_drift": paired_bootstrap_ci(
+        "Nuxel_minus_UncalEKF_swap_true_drift": paired_bootstrap_ci(
             [r["methods"][p3d]["true_swap_drift"] for r in swap_anom_rows],
             [r["methods"]["Uncalibrated-EKF (CBF Prober, w/o Gating)"]["true_swap_drift"] for r in swap_anom_rows],
             seed=stable_seed("b2_ci3"),
         ),
-        "Physel3D_minus_Chi2EKF_genuine_global_err": paired_bootstrap_ci(
+        "Nuxel_minus_Chi2EKF_genuine_global_err": paired_bootstrap_ci(
             [r["methods"][p3d]["final_friction_err"] for r in swap_glob_rows],
             [r["methods"]["PhysRange+Chi2-Gated EKF (CBF Prober)"]["final_friction_err"] for r in swap_glob_rows],
             seed=stable_seed("b2_ci4"),
@@ -606,7 +606,7 @@ def run_bench2_v06(out_dir: Path) -> dict:
 # BENCH 3-v2: N=100 Cross-Gravity (60) + Exact Similarity (20) + Material Scale (20)
 # ==============================================================================
 
-def _b3_mujoco_traj(world: PhyselWorld, applied_force: np.ndarray | None, duration_s: float, n_samples: int = 10) -> dict:
+def _b3_mujoco_traj(world: NuxelWorld, applied_force: np.ndarray | None, duration_s: float, n_samples: int = 10) -> dict:
     import mujoco
     assert str(mujoco.__version__) == "4.1.0"
     dt = 0.002
@@ -617,7 +617,7 @@ def _b3_mujoco_traj(world: PhyselWorld, applied_force: np.ndarray | None, durati
     bid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "target")
     n_steps = max(1, int(round(duration_s / dt)))
     sample_steps = sorted({max(1, int(round((k + 1) * n_steps / n_samples))) for k in range(n_samples)})
-    yield_f = float(world.get_physel("target", "target_p").belief.yield_force_n.mean)
+    yield_f = float(world.get_nuxel("target", "target_p").belief.yield_force_n.mean)
     crushed = False
     times, positions = [], []
     all_step_times, all_step_positions = [], []
@@ -645,11 +645,11 @@ def _b3_mujoco_traj(world: PhyselWorld, applied_force: np.ndarray | None, durati
 
 
 def _b3_policy_force_independent(case: dict, policy: str, noise_mult: float = 1.0) -> np.ndarray:
-    """Strictly separate code paths for SI Analytical vs Dimensionless Physel-3D (closes P0-4 & R2-P0-2)."""
+    """Strictly separate code paths for SI Analytical vs Dimensionless Nuxel (closes P0-4 & R2-P0-2)."""
     world = case["world"]
     body = world.get_body("target")
     m_est = body.total_mass_belief().mean * noise_mult
-    mu = body.physels[0].belief.friction.mean
+    mu = body.nuxels[0].belief.friction.mean
     g_true = abs(float(world.field.gravity_mps2[2]))
     ref = case["ref_earth"]
     task = case["task"]
@@ -664,7 +664,7 @@ def _b3_policy_force_independent(case: dict, policy: str, noise_mult: float = 1.
     elif policy == "SI-Units Analytical (Equal-Info Control)":
         # Independent dimensional SI formula
         f_mag = (1.40 if task == "lift_to_target" else (mu + 0.45)) * m_est * g_true
-    elif policy == "Dimensionless-Physel3D (Ours)":
+    elif policy == "Dimensionless-Nuxel (Ours)":
         # Independent Buckingham-Pi nondimensionalize -> dimensionless policy -> redimensionalize (valid for ANY mass_ref_kg!)
         m_hat = float(world.field.nondimensionalize(m_est, "mass"))
         f_hat = (1.40 * m_hat) if task == "lift_to_target" else ((mu + 0.45) * m_hat)
@@ -695,7 +695,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
         target = _body("target", "rigid", [0, 0, z0], [0.05, 0.05, 0.05], (0.2, 0.2), _belief(mass, mu, 1800.0, yield_f))
         bodies = [target] if task == "free_drop_prediction" else [table, target]
         # Intentionally use mass_ref_kg != mass (fixed 0.5 kg) to verify R2-P0-2 nondimensional mass scaling!
-        w = PhyselWorld(field=PhysicsField(scale_ref_m=0.1, mass_ref_kg=0.5, gravity_mps2=(0, 0, -g_mag)), bodies=bodies)
+        w = NuxelWorld(field=PhysicsField(scale_ref_m=0.1, mass_ref_kg=0.5, gravity_mps2=(0, 0, -g_mag)), bodies=bodies)
         cases.append({
             "case_id": f"grav_{i:02d}_{task}",
             "suite": "cross_gravity",
@@ -726,7 +726,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
         z0 = 1.4 * s if task == "free_drop_prediction" else 0.052 * s
         target = _body("target", "rigid", [0, 0, z0], [0.05 * s] * 3, (0.2, 0.2), _belief(m_s, mu, k_s, y_s))
         bodies = [target] if task == "free_drop_prediction" else [table, target]
-        w = PhyselWorld(field=PhysicsField(scale_ref_m=0.1 * s, mass_ref_kg=0.5, gravity_mps2=(0, 0, -9.81)), bodies=bodies)
+        w = NuxelWorld(field=PhysicsField(scale_ref_m=0.1 * s, mass_ref_kg=0.5, gravity_mps2=(0, 0, -9.81)), bodies=bodies)
         cases.append({
             "case_id": f"{'exsim' if is_exact else 'matsc'}_{idx:02d}_{task}",
             "suite": suite,
@@ -742,7 +742,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
         "Earth-Hardcoded (w/o PhysicsField)",
         "No-Gravity-Field-Update (Ablation)",
         "SI-Units Analytical (Equal-Info Control)",
-        "Dimensionless-Physel3D (Ours)",
+        "Dimensionless-Nuxel (Ours)",
     )
     rows = []
     max_force_parity_diff_n = 0.0
@@ -758,7 +758,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
         l_ref = float(w.field.scale_ref_m)
         t_ref = float(w.field.characteristic_time_s)
         g_true = case["g_mag"]
-        init_pos = np.asarray(w.get_physel("target", "target_p").pos, dtype=float)
+        init_pos = np.asarray(w.get_nuxel("target", "target_p").pos, dtype=float)
         pol_res = {}
         noisy_res = {}
         full_step_trajs: dict[tuple[str, str], np.ndarray] = {}
@@ -766,7 +766,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
         # Verify independent force path numerical parity (clean & noisy15!)
         for nm_chk in (1.0, case["noise_mult"]):
             f_si = _b3_policy_force_independent(case, "SI-Units Analytical (Equal-Info Control)", nm_chk)
-            f_pi = _b3_policy_force_independent(case, "Dimensionless-Physel3D (Ours)", nm_chk)
+            f_pi = _b3_policy_force_independent(case, "Dimensionless-Nuxel (Ours)", nm_chk)
             max_force_parity_diff_n = max(max_force_parity_diff_n, float(np.linalg.norm(f_si - f_pi)))
 
         for pol in policies:
@@ -812,26 +812,26 @@ def run_bench3_v06(out_dir: Path) -> dict:
 
         max_traj_parity_diff_mm = max(
             max_traj_parity_diff_mm,
-            abs(pol_res["Dimensionless-Physel3D (Ours)"]["traj_mae_mm"] - pol_res["SI-Units Analytical (Equal-Info Control)"]["traj_mae_mm"]),
+            abs(pol_res["Dimensionless-Nuxel (Ours)"]["traj_mae_mm"] - pol_res["SI-Units Analytical (Equal-Info Control)"]["traj_mae_mm"]),
         )
         step_diff_clean_mm = float(
             1000.0 * np.max(np.linalg.norm(
-                full_step_trajs[("clean", "Dimensionless-Physel3D (Ours)")] - full_step_trajs[("clean", "SI-Units Analytical (Equal-Info Control)")],
+                full_step_trajs[("clean", "Dimensionless-Nuxel (Ours)")] - full_step_trajs[("clean", "SI-Units Analytical (Equal-Info Control)")],
                 axis=1,
             ))
         )
         step_diff_noisy_mm = float(
             1000.0 * np.max(np.linalg.norm(
-                full_step_trajs[("noisy15", "Dimensionless-Physel3D (Ours)")] - full_step_trajs[("noisy15", "SI-Units Analytical (Equal-Info Control)")],
+                full_step_trajs[("noisy15", "Dimensionless-Nuxel (Ours)")] - full_step_trajs[("noisy15", "SI-Units Analytical (Equal-Info Control)")],
                 axis=1,
             ))
         )
-        total_integration_steps_checked += len(full_step_trajs[("clean", "Dimensionless-Physel3D (Ours)")]) * 2
+        total_integration_steps_checked += len(full_step_trajs[("clean", "Dimensionless-Nuxel (Ours)")]) * 2
         max_per_step_traj_diff_clean_mm = max(max_per_step_traj_diff_clean_mm, step_diff_clean_mm)
         max_per_step_traj_diff_noisy15_mm = max(max_per_step_traj_diff_noisy15_mm, step_diff_noisy_mm)
         rows.append({
             "case_id": case["case_id"], "suite": case["suite"], "task": task, "scale": s,
-            "n_integration_steps_per_rollout": int(len(full_step_trajs[("clean", "Dimensionless-Physel3D (Ours)")])),
+            "n_integration_steps_per_rollout": int(len(full_step_trajs[("clean", "Dimensionless-Nuxel (Ours)")])),
             "all_step_dimless_vs_si_max_diff_clean_mm": step_diff_clean_mm,
             "all_step_dimless_vs_si_max_diff_noisy15_mm": step_diff_noisy_mm,
             "clean": pol_res, "noisy15": noisy_res,
@@ -859,14 +859,14 @@ def run_bench3_v06(out_dir: Path) -> dict:
     }
 
     cis = {
-        "Physel3D_minus_EarthHardcoded_pp": paired_bootstrap_ci(
-            [100.0 * r["clean"]["Dimensionless-Physel3D (Ours)"]["passed"] for r in rows],
+        "Nuxel_minus_EarthHardcoded_pp": paired_bootstrap_ci(
+            [100.0 * r["clean"]["Dimensionless-Nuxel (Ours)"]["passed"] for r in rows],
             [100.0 * r["clean"]["Earth-Hardcoded (w/o PhysicsField)"]["passed"] for r in rows],
             strata=[r["suite"] for r in rows],
             seed=stable_seed("b3_ci1"),
         ),
-        "Physel3D_minus_NoGravUpdate_pp": paired_bootstrap_ci(
-            [100.0 * r["clean"]["Dimensionless-Physel3D (Ours)"]["passed"] for r in rows],
+        "Nuxel_minus_NoGravUpdate_pp": paired_bootstrap_ci(
+            [100.0 * r["clean"]["Dimensionless-Nuxel (Ours)"]["passed"] for r in rows],
             [100.0 * r["clean"]["No-Gravity-Field-Update (Ablation)"]["passed"] for r in rows],
             strata=[r["suite"] for r in rows],
             seed=stable_seed("b3_ci2"),
@@ -904,18 +904,18 @@ def run_bench3_v06(out_dir: Path) -> dict:
 # BENCH 5-v2: N=100 Independent Worlds x 20 Legal Symmetry Perturbations = 2,000
 # ==============================================================================
 
-def _legal_perturb_world(world: PhyselWorld, rng: np.random.Generator) -> PhyselWorld:
+def _legal_perturb_world(world: NuxelWorld, rng: np.random.Generator) -> NuxelWorld:
     """Apply ONLY mathematically exact superquadric symmetry transformations (closes P1-8)."""
     w = copy.deepcopy(world)
     # 1. Permute body order
     perm_b = rng.permutation(len(w.bodies))
     w.bodies = [w.bodies[int(i)] for i in perm_b]
-    # 2. Permute physels within each body & apply exact symmetry subgroup + quaternion sign flip
+    # 2. Permute nuxels within each body & apply exact symmetry subgroup + quaternion sign flip
     for b in w.bodies:
-        if len(b.physels) > 1:
-            p_perm = rng.permutation(len(b.physels))
-            b.physels = [b.physels[int(i)] for i in p_perm]
-        for p in b.physels:
+        if len(b.nuxels) > 1:
+            p_perm = rng.permutation(len(b.nuxels))
+            b.nuxels = [b.nuxels[int(i)] for i in p_perm]
+        for p in b.nuxels:
             # Always legal: quaternion double-cover sign flip q -> -q
             if rng.random() < 0.5:
                 p.quat = -np.asarray(p.quat, dtype=float)
@@ -955,9 +955,9 @@ def _legal_perturb_world(world: PhyselWorld, rng: np.random.Generator) -> Physel
 
 def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
     rng = np.random.default_rng(60500)
-    tok = PhyselTokenizer(n_bins=256)
+    tok = NuxelTokenizer(n_bins=256)
     probe_pts = rng.uniform(-0.45, 0.45, size=(160, 3))
-    worlds: list[tuple[str, str, PhyselWorld]] = []
+    worlds: list[tuple[str, str, NuxelWorld]] = []
 
     # 5 balanced families x 20 = 100 independent worlds
     for i in range(20):
@@ -965,17 +965,17 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
         ax, ay, az = rng.uniform(0.04, 0.14, size=3)
         e = float(rng.uniform(0.15, 1.0))
         q = _quat_from_axis_angle(rng.normal(size=3), float(rng.uniform(10, 170)))
-        w = PhyselWorld(bodies=[_body("obj", "rigid", [0, 0, az + 0.01], [ax, ay, az], (e, e), quat=q)])
+        w = NuxelWorld(bodies=[_body("obj", "rigid", [0, 0, az + 0.01], [ax, ay, az], (e, e), quat=q)])
         worlds.append((f"single_{i:02d}", "single_superquadric", w))
 
         # 2. Two-part rigid union
-        b = PhyselBody("union_obj", "rigid", [
-            Physel("v", [-0.06, 0.0, 0.10], _quat_from_axis_angle([0, 0, 1], float(rng.uniform(-45, 45))),
+        b = NuxelBody("union_obj", "rigid", [
+            Nuxel("v", [-0.06, 0.0, 0.10], _quat_from_axis_angle([0, 0, 1], float(rng.uniform(-45, 45))),
                    [float(rng.uniform(0.035, 0.055)), 0.05, float(rng.uniform(0.08, 0.12))], [0.2, 0.2]),
-            Physel("h", [0.04, 0.0, 0.04], [1, 0, 0, 0],
+            Nuxel("h", [0.04, 0.0, 0.04], [1, 0, 0, 0],
                    [float(rng.uniform(0.08, 0.12)), 0.05, 0.04], [0.2, 0.2]),
         ])
-        worlds.append((f"union_{i:02d}", "two_part_union", PhyselWorld(bodies=[b])))
+        worlds.append((f"union_{i:02d}", "two_part_union", NuxelWorld(bodies=[b])))
 
         # 3. Hollow CSG cup/bowl world
         tbl = _body("table", "fixed", [0, 0, -0.05], [0.6, 0.55, 0.05], (0.12, 0.12))
@@ -986,13 +986,13 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
             _belief(float(rng.uniform(0.2, 0.5)), 0.45, 1200.0, 10.0),
             is_bowl=(i % 2 == 1),
         )
-        worlds.append((f"hollow_{i:02d}", "hollow_csg", PhyselWorld(field=PhysicsField.moon(), bodies=[tbl, vessel])))
+        worlds.append((f"hollow_{i:02d}", "hollow_csg", NuxelWorld(field=PhysicsField.moon(), bodies=[tbl, vessel])))
 
         # 4. Stacked + articulated drawer world
         b1 = _body("base", "rigid", [0.05, 0.05, 0.042], [0.07, 0.06, 0.04], (0.2, 0.2))
         b2 = _body("top", "rigid", [0.05, 0.05, 0.114], [0.045, 0.04, 0.03], (0.2, 0.2), quat=_quat_from_axis_angle([0, 0, 1], float(rng.uniform(0, 90))))
         drw = _body("drawer", "articulated", [-0.15, -0.22, 0.06], [0.11, 0.08, 0.045], (0.15, 0.15))
-        w4 = PhyselWorld(
+        w4 = NuxelWorld(
             bodies=[copy.deepcopy(tbl), b1, b2, drw],
             interactions=[JointEdge("j0", ("table.table_p", "drawer.drawer_p"), "prismatic", np.array([1.0, 0, 0]),
                                     np.zeros(3), (0.0, 0.25), GaussianParam(2.0, 0.2), GaussianParam(2.0, 0.2))],
@@ -1002,7 +1002,7 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
         # 5. Bidirectional cyclic Tarjan-SCC world
         ca = _body("ca", "rigid", [float(rng.uniform(-0.1, 0.0)), 0.0, 0.05], [0.055, 0.05, 0.05], (0.2, 0.2))
         cb = _body("cb", "rigid", [float(rng.uniform(0.12, 0.22)), 0.0, 0.052], [0.05, 0.045, 0.05], (0.2, 0.2))
-        w5 = PhyselWorld(
+        w5 = NuxelWorld(
             bodies=[ca, cb],
             interactions=[
                 JointEdge("j_ab", ("ca.ca_p", "cb.cb_p"), "prismatic", np.array([1.0, 0, 0]), np.zeros(3), (0.0, 0.1), GaussianParam(1.0, 0.1), GaussianParam(1.0, 0.1)),
@@ -1013,7 +1013,7 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
 
     rows = []
     for wid, fam, w in worlds:
-        ref_c = canonicalize_world(w, rename_bodies=True, rename_physels=True)
+        ref_c = canonicalize_world(w, rename_bodies=True, rename_nuxels=True)
         ref_str = tok.encode_to_str(ref_c, canonicalize=False)
         orig_u = np.min(np.stack([b.sdf(probe_pts) for b in w.bodies], axis=0), axis=0)
         ref_u = np.min(np.stack([b.sdf(probe_pts) for b in ref_c.bodies], axis=0), axis=0)
@@ -1027,15 +1027,15 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
             raw_strs.add(rs)
             if rs == ref_str:
                 raw_ok += 1
-            cw = canonicalize_world(pert, rename_bodies=True, rename_physels=True)
+            cw = canonicalize_world(pert, rename_bodies=True, rename_nuxels=True)
             cs = tok.encode_to_str(cw, canonicalize=False)
             canon_strs.add(cs)
             if cs == ref_str:
                 canon_ok += 1
             # Strict edge-by-edge endpoint & joint attribute multiset equivalence check (P1-6)
-            valid_refs = {f"{b.id}.{p.pid}" for b in cw.bodies for p in b.physels}
+            valid_refs = {f"{b.id}.{p.pid}" for b in cw.bodies for p in b.nuxels}
             edges_ok = all(e.pair[0] in valid_refs and e.pair[1] in valid_refs for e in cw.interactions)
-            def _edge_sigs(world_obj: PhyselWorld):
+            def _edge_sigs(world_obj: NuxelWorld):
                 sigs = []
                 for e in world_obj.interactions:
                     if isinstance(e, JointEdge):
@@ -1052,9 +1052,9 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
                     else:
                         sigs.append((type(e).__name__, e.pair[0], e.pair[1]))
                 return sorted(sigs)
-            body_physel_ok = [len(b.physels) for b in cw.bodies] == [len(b.physels) for b in ref_c.bodies]
+            body_nuxel_ok = [len(b.nuxels) for b in cw.bodies] == [len(b.nuxels) for b in ref_c.bodies]
             edge_attr_eq = (_edge_sigs(cw) == _edge_sigs(ref_c))
-            struct_ok = body_physel_ok and edges_ok and edge_attr_eq
+            struct_ok = body_nuxel_ok and edges_ok and edge_attr_eq
             if struct_ok:
                 topo_ok += 1
             for br, bc in zip(ref_c.bodies, cw.bodies):
@@ -1135,7 +1135,7 @@ def _batch_count_qwen_bpe(texts: list[str], bpe_python: str = "/home/xfy/conda/m
     return [max(1, round(len(t) / 4)) for t in texts], False
 
 
-def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str, verifier: MuJoCoVerifier, ref_rollouts: dict, probe_pts: np.ndarray) -> dict:
+def _eval_codec_on_worlds(worlds: list[tuple[str, NuxelWorld]], codec_name: str, verifier: MuJoCoVerifier, ref_rollouts: dict, probe_pts: np.ndarray) -> dict:
     pos_e, size_e, sdf_e, quat_e = [], [], [], []
     g_e, g_xy_e, m_e, mu_e, k_e, y_e = [], [], [], [], [], []
     mj_rest, mj_drifts = [], []
@@ -1146,10 +1146,10 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
 
     is_bit = codec_name.startswith("opaque_") and codec_name.endswith("bit")
     bits = int(codec_name.replace("opaque_", "").replace("bit", "")) if is_bit else None
-    tok = PhyselTokenizer(n_bins=2 ** bits) if bits is not None else None
+    tok = NuxelTokenizer(n_bins=2 ** bits) if bits is not None else None
 
     for wid, w in worlds:
-        yaml_str = w.to_physir("yaml")
+        yaml_str = w.to_nuxir("yaml")
         yaml_strs.append(yaml_str)
 
         if codec_name == "original_uncompressed":
@@ -1174,7 +1174,7 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
             sd_v = float(np.sqrt(np.mean((b0.sdf(probe_pts) - b1.sdf(probe_pts)) ** 2)))
             sdf_e.append(sd_v)
             w_sdf.append(sd_v)
-            for p0, p1 in zip(b0.physels, b1.physels):
+            for p0, p1 in zip(b0.nuxels, b1.nuxels):
                 pe = float(np.linalg.norm(p0.pos - p1.pos))
                 qe = _quat_angle_deg(p0.quat, p1.quat)
                 pos_e.append(pe)
@@ -1251,19 +1251,19 @@ def run_bench6_v06(out_dir: Path, n_main: int = 200, n_stress: int = 40) -> dict
     probe_pts = rng.uniform(-0.35, 0.35, size=(160, 3))
 
     # 1. 200 stratified main worlds (guaranteed MuJoCo-stable raw GT!)
-    main_worlds: list[tuple[str, PhyselWorld]] = []
+    main_worlds: list[tuple[str, NuxelWorld]] = []
     attempts = 0
     while len(main_worlds) < n_main and attempts < n_main * 5:
         attempts += 1
         arch = ARCHETYPES[len(main_worlds) % len(ARCHETYPES)]
         w, _ = sample_procedural_world(rng, arch, split="train")
-        cw = canonicalize_world(w, rename_bodies=True, rename_physels=True)
+        cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True)
         ref = verifier.verify_rollout(cw, duration_s=0.30)
         if ref["passed"] and ref.get("rest_stable", True):
             main_worlds.append((f"m_{len(main_worlds):03d}_{arch}", cw))
 
     # 2. 40 Full-3D & Boundary Quaternion Stress Worlds (8 distinct SO(3) boundary classes x 5 = 40, closes P1-6!)
-    stress_worlds: list[tuple[str, PhyselWorld]] = []
+    stress_worlds: list[tuple[str, NuxelWorld]] = []
     stress_specs = [
         ("exact_180_z", np.array([0.0, 0.0, 0.0, 1.0]), False),                              # exact 180 deg Z (qz=1)
         ("near_180_z_179p9", _quat_from_axis_angle([0, 0, 1], 179.9), False),                # 179.9 deg Z boundary
@@ -1278,11 +1278,11 @@ def run_bench6_v06(out_dir: Path, n_main: int = 200, n_stress: int = 40) -> dict
     while len(stress_worlds) < n_stress and s_att < n_stress * 6:
         s_att += 1
         w, _ = sample_procedural_world(rng, "single_box", split="train")
-        cw = canonicalize_world(w, rename_bodies=True, rename_physels=True)
+        cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True)
         q_name, q_inj, is_3d_tilt = stress_specs[len(stress_worlds) % len(stress_specs)]
         for b in cw.bodies:
             if b.regime != "fixed":
-                p0 = b.physels[0]
+                p0 = b.nuxels[0]
                 p0.quat = q_inj.copy()
                 if is_3d_tilt:
                     # Use isotropic spherical geometry (eps=1,1) for arbitrary 3D tilts so MuJoCo rests stably while preserving full 3D SO(3) quat!
@@ -1343,12 +1343,12 @@ def main():
         t0 = time.perf_counter()
         print("[1/4] Running Bench 2-v2 (N=100)...")
         b2 = run_bench2_v06(out)
-        print(f"  Bench 2-v2 done in {time.perf_counter()-t0:.1f}s | Physel-3D twin MAE red={b2['aggregate']['Physel-3D (Full: CBF + Hierarchical SWAP)']['twin_mae_reduction_pct']:.2f}%, fragile crush={b2['aggregate']['Physel-3D (Full: CBF + Hierarchical SWAP)']['fragile_crush_rate_pct']:.1f}%, SWAP F1={b2['aggregate']['Physel-3D (Full: CBF + Hierarchical SWAP)']['swap_detection_f1']:.3f}")
+        print(f"  Bench 2-v2 done in {time.perf_counter()-t0:.1f}s | Nuxel twin MAE red={b2['aggregate']['Nuxel (Full: CBF + Hierarchical SWAP)']['twin_mae_reduction_pct']:.2f}%, fragile crush={b2['aggregate']['Nuxel (Full: CBF + Hierarchical SWAP)']['fragile_crush_rate_pct']:.1f}%, SWAP F1={b2['aggregate']['Nuxel (Full: CBF + Hierarchical SWAP)']['swap_detection_f1']:.3f}")
 
         t1 = time.perf_counter()
         print("[2/4] Running Bench 3-v2 (N=100, MuJoCo 4.1.0)...")
         b3 = run_bench3_v06(out)
-        print(f"  Bench 3-v2 done in {time.perf_counter()-t1:.1f}s | Physel-3D={b3['aggregate']['Dimensionless-Physel3D (Ours)']['overall_success_pct']:.1f}%, Earth={b3['aggregate']['Earth-Hardcoded (w/o PhysicsField)']['overall_success_pct']:.1f}%, parity_diff={b3['independent_path_parity_check']['max_force_diff_n']:.2e}N")
+        print(f"  Bench 3-v2 done in {time.perf_counter()-t1:.1f}s | Nuxel={b3['aggregate']['Dimensionless-Nuxel (Ours)']['overall_success_pct']:.1f}%, Earth={b3['aggregate']['Earth-Hardcoded (w/o PhysicsField)']['overall_success_pct']:.1f}%, parity_diff={b3['independent_path_parity_check']['max_force_diff_n']:.2e}N")
 
         t2 = time.perf_counter()
         print("[3/4] Running Bench 5-v2 (N=100 x 20 = 2,000 trials)...")

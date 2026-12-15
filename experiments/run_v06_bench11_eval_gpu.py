@@ -1,4 +1,4 @@
-"""Standalone Inference-Only GPU Runner & MuJoCo 4.1.0 Evaluator for Physel-3D v0.6 Bench 11-v2
+"""Standalone Inference-Only GPU Runner & MuJoCo 4.1.0 Evaluator for Nuxel v0.6 Bench 11-v2
 (N=100 OOD worlds x 3 decisive suites + Stress-CF80-WideNoisy across 3 saved seeds = 5,520 predictions).
 ZERO training code; strictly read-only adapter loading with pre/post SHA-256 verification and single-GPU monitoring."""
 
@@ -21,8 +21,8 @@ from experiments.eval_bench11 import (
 )
 from experiments.run_bench10_train import _generate_predictions, _load_jsonl
 from experiments.run_v06_bench4_gpu import GPUMonitor
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, sha256_text, stable_seed
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, sha256_text, stable_seed
 
 
 SEEDS = (42, 123, 2026)
@@ -188,17 +188,17 @@ def _expanded_bench11_overlap_audit(suites: dict[str, list[dict]], cf80: list[di
 
     tr_all = tr_v04 + tr_v05
     tr_wh = {r["world_hash"] for r in tr_all}
-    tr_pj = {sha256_text(r["physir_json"]) for r in tr_all}
+    tr_pj = {sha256_text((r.get("nuxir_json") or r["physir_json"])) for r in tr_all}
     old_wh = {r["world_hash"] for r in te_v05_old}
-    old_pj = {sha256_text(r["physir_json"]) for r in te_v05_old}
+    old_pj = {sha256_text((r.get("nuxir_json") or r["physir_json"])) for r in te_v05_old}
 
     new_wh = {r["world_hash"] for r in all_new_recs}
-    new_pj = {sha256_text(r["physir_json"]) for r in all_new_recs}
+    new_pj = {sha256_text((r.get("nuxir_json") or r["physir_json"])) for r in all_new_recs}
     overlap = {
         "world_hash_vs_v04_v05_train": len(new_wh & tr_wh),
-        "physir_sha256_vs_v04_v05_train": len(new_pj & tr_pj),
+        "nuxir_sha256_vs_v04_v05_train": len(new_pj & tr_pj),
         "world_hash_vs_all7_v05_old_suites": len(new_wh & old_wh),
-        "physir_sha256_vs_all7_v05_old_suites": len(new_pj & old_pj),
+        "nuxir_sha256_vs_all7_v05_old_suites": len(new_pj & old_pj),
         "gravity_vs_v04_v05_train": len(
             {round(abs(float(r["meta"]["gravity_z"])), 2) for r in all_new_recs}
             & {round(abs(float(r["meta"]["gravity_z"])), 2) for r in tr_all}
@@ -277,7 +277,7 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
     oracle_references = {}
     raw_gt_valid_ids_by_suite: dict[str, set[str]] = {}
     from experiments.eval_bench10 import evaluate_world_against_gt
-    from physel3d.world import PhyselWorld
+    from nuxel.world import NuxelWorld
 
     for sname, srecs in suites.items():
         raw_ok = 0
@@ -286,7 +286,7 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
         for r in srecs:
             re_r = dict(r)
             re_r["id"] = f"{sname}|{r['id']}|{r['world_hash']}|raw"
-            w_gt = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            w_gt = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
             ev_raw = evaluate_world_against_gt(w_gt, gt_record=re_r, verifier=verifier, gt_rollout_cache={})
             if ev_raw["s_joint_full"]:
                 raw_ok += 1
@@ -349,8 +349,8 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
         raw_fail_ids = {f["world_id"] for f in raw_failures}
         orc_fail_ids = {f["world_id"] for f in oracle_failures}
         oracle_references[sname] = {
-            "raw_physir_gt_pass_n": raw_ok,
-            "raw_physir_gt_pct": float(100.0 * raw_ok / len(srecs)),
+            "raw_nuxir_gt_pass_n": raw_ok,
+            "raw_nuxir_gt_pct": float(100.0 * raw_ok / len(srecs)),
             "raw_gt_failures": raw_failures,
             "decimal_quotient_oracle_s_joint_full_pct": ev_o["summary"]["s_joint_full_pct"],
             "decimal_quotient_oracle_codec_opt_pct": ev_o["summary"]["codec_optimal_exact_pct"],
@@ -549,7 +549,7 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
 
     # Summary markdown
     md = [
-        "# Physel-3D v0.6.1 — Bench 11-v2 (N=100 OOD Worlds + CF-80, 3-Seed Zero-Retrain Audited)",
+        "# Nuxel v0.6.1 — Bench 11-v2 (N=100 OOD Worlds + CF-80, 3-Seed Zero-Retrain Audited)",
         f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions (dynamic count): `{dynamic_total_preds:,}`, Truncated: `{inf_info['total_truncated']}`.",
         f"- **Realized Max Serialization Noise**: Noisy1.5%-100=`{expanded_overlap['realized_max_serialization_noise_pct']['noisy15_100']:.4f}%`, UnseenIrregDx-100=`{expanded_overlap['realized_max_serialization_noise_pct']['unseen_irreg_dx_100']:.4f}%`.",
         f"- **CF Stiff-Wide-Denom Exact Constant-per-dx Bound (20 pairs)**: `{cf_stiff_cert['exact_cf_criterion_opt_n']}/{cf_stiff_cert['n_pairs']} = {cf_stiff_cert['exact_cf_criterion_opt_pct']:.1f}%`.",

@@ -1,4 +1,4 @@
-"""Unit tests for Physel-3D v0.3: Multi-Codec Idempotence, Quaternion Edge Cases,
+"""Unit tests for Nuxel v0.3: Multi-Codec Idempotence, Quaternion Edge Cases,
 Strict Decimal/JSON Validation, Anti-Copying Prompts, Counterfactuals, and GT-Controlled Rollouts.
 """
 
@@ -8,15 +8,15 @@ import re
 import numpy as np
 import pytest
 
-from physel3d import (
+from nuxel import (
     GaussianParam,
     JointEdge,
     MaterialBelief,
     MuJoCoVerifier,
-    Physel,
-    PhyselBody,
-    PhyselTokenizer,
-    PhyselWorld,
+    Nuxel,
+    NuxelBody,
+    NuxelTokenizer,
+    NuxelWorld,
     PhysicsField,
     SUPPORTED_CODECS,
     audit_prompt_leakage,
@@ -31,10 +31,10 @@ from physel3d import (
 from experiments.eval_bench9 import evaluate_world_against_gt
 
 
-def _sample_rich_world() -> PhyselWorld:
+def _sample_rich_world() -> NuxelWorld:
     # Half-mm hollow vessel cavity: half_h=0.055, wall=0.011 => cav_h = 0.0495 m!
-    table = PhyselBody("table", "fixed", [
-        Physel("p0", [0.0, 0.0, -0.05], [1, 0, 0, 0], [0.70, 0.60, 0.05], [0.12, 0.12],
+    table = NuxelBody("table", "fixed", [
+        Nuxel("p0", [0.0, 0.0, -0.05], [1, 0, 0, 0], [0.70, 0.60, 0.05], [0.12, 0.12],
                belief=MaterialBelief(mass_kg=GaussianParam(50.0, 0.0), friction=GaussianParam(0.50, 0.0),
                                      stiffness_npm=GaussianParam(5000.0, 0.0), yield_force_n=GaussianParam(500.0, 0.0)))
     ])
@@ -47,8 +47,8 @@ def _sample_rich_world() -> PhyselWorld:
             yield_force_n=GaussianParam(7.2, 0.72),
         ),
     )
-    drw = PhyselBody("drawer", "articulated", [
-        Physel("p0", [-0.08, 0.14, 0.108], [1, 0, 0, 0], [0.110, 0.092, 0.048], [0.15, 0.15],
+    drw = NuxelBody("drawer", "articulated", [
+        Nuxel("p0", [-0.08, 0.14, 0.108], [1, 0, 0, 0], [0.110, 0.092, 0.048], [0.15, 0.15],
                belief=MaterialBelief(
                    mass_kg=GaussianParam(0.56, 0.056),
                    friction=GaussianParam(0.61, 0.0305),
@@ -56,7 +56,7 @@ def _sample_rich_world() -> PhyselWorld:
                    yield_force_n=GaussianParam(21.4, 2.14),
                ))
     ])
-    return PhyselWorld(
+    return NuxelWorld(
         field=PhysicsField.mars(),
         bodies=[table, cup, drw],
         interactions=[
@@ -83,13 +83,13 @@ def test_v03_all_codecs_string_idempotence_and_half_mm_cavities():
         dec = decode_world_codec(s, codec=codec, strict=True)
         assert abs(dec.field.gravity_mps2[2] - (-3.72)) < 1e-9
         cup_b = next(b for b in dec.bodies if b.regime == "elastoplastic")
-        cav = next(p for p in cup_b.physels if p.sign < 0)
+        cav = next(p for p in cup_b.nuxels if p.sign < 0)
         assert cav.level == 1 and cav.parent_pid == "p0" and cav.belief.mass_kg.mean == 0.0
         assert abs(cav.size[2] - 0.0495) < 1e-6
         assert abs(cup_b.total_mass_belief().mean - 0.21) < 1e-9
-        assert abs(cup_b.physels[0].belief.friction.mean - 0.33) < 1e-9
-        assert abs(cup_b.physels[0].belief.stiffness_npm.mean - 1520.0) < 1e-9
-        assert abs(cup_b.physels[0].belief.yield_force_n.mean - 7.2) < 1e-9
+        assert abs(cup_b.nuxels[0].belief.friction.mean - 0.33) < 1e-9
+        assert abs(cup_b.nuxels[0].belief.stiffness_npm.mean - 1520.0) < 1e-9
+        assert abs(cup_b.nuxels[0].belief.yield_force_n.mean - 7.2) < 1e-9
 
     # Material-Decimal matches opaque_10bit on geometry bins while keeping exact SI decimal materials
     s10 = encode_world_codec(w, codec="opaque_10bit", canonicalize=True)
@@ -106,11 +106,11 @@ def test_v03_all_codecs_string_idempotence_and_half_mm_cavities():
     dec_md = decode_world_codec(smd, codec="material_decimal", strict=True)
     cup_md = next(b for b in dec_md.bodies if b.regime == "elastoplastic")
     assert abs(cup_md.total_mass_belief().mean - 0.21) < 1e-9
-    assert abs(cup_md.physels[0].belief.stiffness_npm.mean - 1520.0) < 1e-9
+    assert abs(cup_md.nuxels[0].belief.stiffness_npm.mean - 1520.0) < 1e-9
 
 
 def test_v03_quaternion_edge_cases_and_strict_parser_rejections():
-    tok = PhyselTokenizer(n_bins=1024)
+    tok = NuxelTokenizer(n_bins=1024)
     rng = np.random.default_rng(2026)
     edge_quats = [
         np.array([1.0, 0.0, 0.0, 0.0]),
@@ -194,7 +194,7 @@ def test_v03_quaternion_edge_cases_and_strict_parser_rejections():
             decode_world_codec(bad_j, "compact_json", strict=True)
 
     # No pre-rounding double-rounding in _quant_decimal (Astra M3 regression)
-    from physel3d.tokenizer import _fmt_canon_dec
+    from nuxel.tokenizer import _fmt_canon_dec
     assert _fmt_canon_dec(0.1250000000001, 2) == "0.13"
 
 
@@ -239,7 +239,7 @@ def test_v03_gt_controlled_rollout_catches_mass_error():
     verifier = MuJoCoVerifier()
     # Pick the planetary_lift_scene (single rigid block)
     rec = next(r for r in te if r["archetype"] == "planetary_lift_scene")
-    w_gt = PhyselWorld.from_physir(rec["physir_json"], fmt="json")
+    w_gt = NuxelWorld.from_nuxir(rec["nuxir_json"], fmt="json")
     ev_gt = evaluate_world_against_gt(w_gt, rec, verifier=verifier)
     assert ev_gt["s_joint_v03"] is True and ev_gt["gt_controlled_rollout_ok"] is True
 
@@ -252,7 +252,7 @@ def test_v03_gt_controlled_rollout_catches_mass_error():
     w_heavy = copy.deepcopy(w_gt)
     for b in w_heavy.bodies:
         if b.regime != "fixed":
-            for p in b.physels:
+            for p in b.nuxels:
                 if p.sign >= 0:
                     m_bad = p.belief.mass_kg.mean * 1.8
                     p.belief.mass_kg = GaussianParam(m_bad, 0.05 * m_bad)
@@ -264,16 +264,16 @@ def test_v03_gt_controlled_rollout_catches_mass_error():
     # Astra H3 regression: swapped table X/Y orientation (160mm error) MUST fail full-scene S_joint_v03!
     w_bad_table = copy.deepcopy(w_gt)
     tb = next(b for b in w_bad_table.bodies if b.regime == "fixed")
-    tb.physels[0].size = np.array([tb.physels[0].size[1] + 0.12, tb.physels[0].size[0], tb.physels[0].size[2]])
+    tb.nuxels[0].size = np.array([tb.nuxels[0].size[1] + 0.12, tb.nuxels[0].size[0], tb.nuxels[0].size[2]])
     ev_bt = evaluate_world_against_gt(w_bad_table, rec, verifier=verifier)
     assert ev_bt["table_geom_ok"] is False
     assert ev_bt["s_joint_v03"] is False
 
     # Astra H3 regression: rotated hollow cavity + wrong eps=[3,3] MUST fail CSG+SDF check!
     rec_cup = next(r for r in te if r["archetype"] == "fragile_cup_table")
-    w_bad_cav = PhyselWorld.from_physir(rec_cup["physir_json"], fmt="json")
+    w_bad_cav = NuxelWorld.from_nuxir(rec_cup["nuxir_json"], fmt="json")
     cb = next(b for b in w_bad_cav.bodies if b.regime != "fixed")
-    cav = next(p for p in cb.physels if p.sign < 0)
+    cav = next(p for p in cb.nuxels if p.sign < 0)
     cav.quat = quat_normalize([np.sqrt(0.5), np.sqrt(0.5), 0.0, 0.0])
     cav.eps = np.array([3.0, 3.0])
     ev_bc = evaluate_world_against_gt(w_bad_cav, rec_cup, verifier=verifier)

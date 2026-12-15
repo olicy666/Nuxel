@@ -17,12 +17,12 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from physel3d.factory import build_stratified_mixed_schedule
+from nuxel.factory import build_stratified_mixed_schedule
 
 
 # Verbatim identical physical construction & field-semantic specification shared across ALL codecs (closes Astra M2)
 EQUAL_INFO_SEMANTICS_PREFIX = (
-    "You are a direct Physel-3D world generator. Given a physical scene specification, emit the Physel-3D world "
+    "You are a direct Nuxel world generator. Given a physical scene specification, emit the Nuxel world "
     "representation directly without using Blender or external code.\n"
     "Physical conventions: fixed table top at z=0 (table center z=-sz, default fixed material mass=50.00kg, "
     "friction=0.50, stiffness=5000N/m, yield=500.0N, rel_std=0); resting object center z=sz+0.001; stacked top object "
@@ -33,8 +33,8 @@ EQUAL_INFO_SEMANTICS_PREFIX = (
     "Unified World Schema (exact fields & order):\n"
     "- Field F (6): gx, gy, gz, scale_ref_m (0.10), mass_ref_kg (0.50), env_damping (0.01).\n"
     "- Body B (3): regime (fixed|rigid|articulated|elastoplastic|granular|fluid), container (0-based body idx or none), fill_ratio.\n"
-    "- Physel P (20): meta=(level<<3)|(neg<<2)|q_largest (0..31; neg=1 if sign=-1 else 0; q_largest=index 0..3 of largest |q|), "
-    "parent (0=root, k+1=physel p_k), x, y, z, smallest-3 quat (qa, qb, qc; q_max=sqrt(1-qa^2-qb^2-qc^2)), "
+    "- Nuxel P (20): meta=(level<<3)|(neg<<2)|q_largest (0..31; neg=1 if sign=-1 else 0; q_largest=index 0..3 of largest |q|), "
+    "parent (0=root, k+1=nuxel p_k), x, y, z, smallest-3 quat (qa, qb, qc; q_max=sqrt(1-qa^2-qb^2-qc^2)), "
     "sx, sy, sz, e1, e2, mass, friction, stiffness, yield_f, rel_m, rel_mu, rel_k.\n"
     "- Joint Edge EJ (7): jtype (0=prismatic, 1=revolute), body_a_idx, body_b_idx, axis_id (0..5=+X,+Y,+Z,-X,-Y,-Z), limit, static_fric, damp.\n"
 )

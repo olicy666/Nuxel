@@ -1,4 +1,4 @@
-"""Blender mesh and script bridge for Physel superquadrics."""
+"""Blender mesh and script bridge for Nuxel superquadrics."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ..primitives import Physel, local_to_world
-from ..world import PhyselWorld
+from ..primitives import Nuxel, local_to_world
+from ..world import NuxelWorld
 
 
 def _signed_power(value, exponent):
@@ -16,7 +16,7 @@ def _signed_power(value, exponent):
 
 
 def superquadric_mesh_arrays(
-    physel: Physel,
+    nuxel: Nuxel,
     u_res: int = 24,
     v_res: int = 16,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -26,18 +26,18 @@ def superquadric_mesh_arrays(
     u = np.linspace(-np.pi, np.pi, u_res, endpoint=False)
     v_rings = np.linspace(-np.pi / 2.0, np.pi / 2.0, v_res + 1)[1:-1]
     n_rings = len(v_rings)
-    e1, e2 = np.asarray(physel.eps, dtype=float)
+    e1, e2 = np.asarray(nuxel.eps, dtype=float)
 
-    south_pole = np.array([[0.0, 0.0, -float(physel.size[2])]], dtype=float)
-    north_pole = np.array([[0.0, 0.0, float(physel.size[2])]], dtype=float)
+    south_pole = np.array([[0.0, 0.0, -float(nuxel.size[2])]], dtype=float)
+    north_pole = np.array([[0.0, 0.0, float(nuxel.size[2])]], dtype=float)
     vv, uu = np.meshgrid(v_rings, u, indexing="ij")  # shape: (n_rings, u_res)
     ring_verts = np.column_stack((
-        physel.size[0] * _signed_power(np.cos(vv).ravel(), e1) * _signed_power(np.cos(uu).ravel(), e2),
-        physel.size[1] * _signed_power(np.cos(vv).ravel(), e1) * _signed_power(np.sin(uu).ravel(), e2),
-        physel.size[2] * _signed_power(np.sin(vv).ravel(), e1),
+        nuxel.size[0] * _signed_power(np.cos(vv).ravel(), e1) * _signed_power(np.cos(uu).ravel(), e2),
+        nuxel.size[1] * _signed_power(np.cos(vv).ravel(), e1) * _signed_power(np.sin(uu).ravel(), e2),
+        nuxel.size[2] * _signed_power(np.sin(vv).ravel(), e1),
     ))
     vertices_local = np.vstack((south_pole, ring_verts, north_pole))
-    vertices = local_to_world(vertices_local, physel.pos, physel.quat)
+    vertices = local_to_world(vertices_local, nuxel.pos, nuxel.quat)
 
     south_idx = 0
     north_idx = 1 + n_rings * u_res
@@ -75,7 +75,7 @@ def _material_color(regime):
 
 
 def compile_to_blender_script(
-    world: PhyselWorld,
+    world: NuxelWorld,
     output_png: str | None = None,
     output_blend: str | None = None,
     samples: int = 16,
@@ -84,16 +84,16 @@ def compile_to_blender_script(
     """Generate a standalone Blender 5 script containing baked mesh arrays."""
     mesh_blocks = []
     for body in world.bodies:
-        for physel in body.physels:
-            vertices, faces = superquadric_mesh_arrays(physel)
-            mesh_blocks.append((body.id, physel.pid, body.regime, physel.sign, vertices.tolist(), faces.tolist()))
-    all_pts = [np.asarray(p.pos, dtype=float) for b in world.bodies for p in b.physels]
+        for nuxel in body.nuxels:
+            vertices, faces = superquadric_mesh_arrays(nuxel)
+            mesh_blocks.append((body.id, nuxel.pid, body.regime, nuxel.sign, vertices.tolist(), faces.tolist()))
+    all_pts = [np.asarray(p.pos, dtype=float) for b in world.bodies for p in b.nuxels]
     if all_pts:
         centroid = np.mean(all_pts, axis=0)
         radius = max(
             float(np.linalg.norm(np.asarray(p.pos, dtype=float) - centroid) + p.bounding_radius())
             for b in world.bodies
-            for p in b.physels
+            for p in b.nuxels
         )
     else:
         centroid, radius = np.zeros(3), 1.0
@@ -173,7 +173,7 @@ def _fmt(values):
 
 
 def render_with_bpy(
-    world: PhyselWorld,
+    world: NuxelWorld,
     output_png: str,
     output_blend: str | None = None,
     samples: int = 16,
@@ -193,7 +193,7 @@ def render_with_bpy(
     for body in world.bodies:
         if body.regime in materials:
             continue
-        material = bpy.data.materials.new(f"physel_{body.regime}")
+        material = bpy.data.materials.new(f"nuxel_{body.regime}")
         material.diffuse_color = _material_color(body.regime)
         bsdf = material.node_tree.nodes.get("Principled BSDF") if material.node_tree else None
         if bsdf is None:
@@ -211,9 +211,9 @@ def render_with_bpy(
     for body in world.bodies:
         solid_objs = []
         cavity_objs = []
-        for physel in body.physels:
-            vertices, faces = superquadric_mesh_arrays(physel)
-            mesh = bpy.data.meshes.new(f"{body.id}_{physel.pid}")
+        for nuxel in body.nuxels:
+            vertices, faces = superquadric_mesh_arrays(nuxel)
+            mesh = bpy.data.meshes.new(f"{body.id}_{nuxel.pid}")
             mesh.from_pydata(vertices.tolist(), [], faces.tolist())
             mesh.update()
             for polygon in mesh.polygons:
@@ -221,13 +221,13 @@ def render_with_bpy(
             obj = bpy.data.objects.new(mesh.name, mesh)
             bpy.context.collection.objects.link(obj)
             obj.data.materials.append(materials[body.regime])
-            if physel.sign < 0:
+            if nuxel.sign < 0:
                 cavity_objs.append(obj)
             else:
                 solid_objs.append(obj)
                 all_solid_objs.append(obj)
                 mesh_count += 1
-                centers.append(np.asarray(physel.pos, dtype=float))
+                centers.append(np.asarray(nuxel.pos, dtype=float))
         # Apply real Blender EXACT Boolean Difference for subtractive CSG cavities (sign == -1)
         for cut_obj in cavity_objs:
             for target_obj in solid_objs:
@@ -245,7 +245,7 @@ def render_with_bpy(
         max(
             float(np.linalg.norm(np.asarray(p.pos, dtype=float) - centroid) + p.bounding_radius())
             for b in world.bodies
-            for p in b.physels
+            for p in b.nuxels
         )
         if centers
         else 1.0

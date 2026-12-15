@@ -18,8 +18,8 @@ import torch
 
 
 SHARED_PHYSICS_PROMPT = (
-    "You are a direct Physel-3D world generator. Given a physical scene specification, directly emit "
-    "the Physel-3D world representation without using Blender or external code. "
+    "You are a direct Nuxel world generator. Given a physical scene specification, directly emit "
+    "the Nuxel world representation without using Blender or external code. "
     "Physical construction conventions: table top is at z=0 (table center z=-sz); resting object center z=sz+0.001; "
     "stacked top object center z=2*sz_base+sz_top+0.002; prismatic drawer center z=sz+0.06; "
     "hollow vessel cavity (sign=-1, level=1, parent=1) has r_cav=r-wall, h_cav=h-0.5*wall, z_cav=z_outer+wall, "

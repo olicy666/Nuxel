@@ -1,4 +1,4 @@
-"""Physel-3D v0.6 Tier B Core: N=100 Stratified Zero-Leakage Bench 4-v2 Tasks,
+"""Nuxel v0.6 Tier B Core: N=100 Stratified Zero-Leakage Bench 4-v2 Tasks,
 Unified KnownInfoManifest Serializers, Real MuJoCo 4.1.0 Probe/Execution Engine,
 Three-Layer Phase 0 Oracles, and Strict 2x2 Closed-Loop State Machine."""
 
@@ -25,13 +25,13 @@ from .primitives import (
     ComplianceMode,
     GaussianParam,
     MaterialBelief,
-    Physel,
-    PhyselBody,
+    Nuxel,
+    NuxelBody,
     quat_normalize,
     quat_to_rotmat,
 )
 from .v06_stats import sha256_text, stable_seed
-from .world import PhyselWorld
+from .world import NuxelWorld
 
 
 # ==============================================================================
@@ -68,25 +68,25 @@ def _belief(m, mu, k, y, mass_std=0.0, friction_std=0.0, stiffness_std=0.0, yiel
     )
 
 
-def _body(bid, regime, pos, size, eps, belief, quat=(1, 0, 0, 0)) -> PhyselBody:
+def _body(bid, regime, pos, size, eps, belief, quat=(1, 0, 0, 0)) -> NuxelBody:
     modes = (
         [ComplianceMode("radial", GaussianParam(1.0 / max(belief.stiffness_npm.mean, 1.0), 0.0004))]
         if regime == "elastoplastic"
         else []
     )
-    return PhyselBody(bid, regime, [Physel(f"{bid}_p", pos, quat, size, eps, belief=belief, compliance_modes=modes)])
+    return NuxelBody(bid, regime, [Nuxel(f"{bid}_p", pos, quat, size, eps, belief=belief, compliance_modes=modes)])
 
 
 # ==============================================================================
 # Unified KnownInfoManifest & Equal-Info Serializers (P0-6)
 # ==============================================================================
 
-def build_known_manifest(world: PhyselWorld) -> dict[str, Any]:
+def build_known_manifest(world: NuxelWorld) -> dict[str, Any]:
     """Extract STRICTLY public observable state (ZERO hidden truth, ZERO diagnostics leak)."""
     tbl = world.get_body("table")
-    tp_tbl = tbl.physels[0]
+    tp_tbl = tbl.nuxels[0]
     tgt = world.get_body("target")
-    tp = tgt.physels[0]
+    tp = tgt.nuxels[0]
     b = tp.belief
     joint_info = None
     for edge in world.interactions:
@@ -150,8 +150,8 @@ BENCH4_CONDITION_SPECS: dict[str, dict[str, Any]] = {
         "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
         "enable_dynamic_representation": False, "feedback_mode": "none",
     },
-    "Physel3D_OpenLoop": {
-        "group": "equal_info_open_loop", "rep": "physir", "max_rounds": 1,
+    "Nuxel_OpenLoop": {
+        "group": "equal_info_open_loop", "rep": "nuxir", "max_rounds": 1,
         "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
         "enable_dynamic_representation": False, "feedback_mode": "none",
     },
@@ -160,8 +160,8 @@ BENCH4_CONDITION_SPECS: dict[str, dict[str, Any]] = {
         "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
         "enable_dynamic_representation": False, "feedback_mode": "raw",
     },
-    "Physel3D_ClosedLoop_Raw": {
-        "group": "closed_loop_2x2", "rep": "physir", "max_rounds": 4,
+    "Nuxel_ClosedLoop_Raw": {
+        "group": "closed_loop_2x2", "rep": "nuxir", "max_rounds": 4,
         "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
         "enable_dynamic_representation": False, "feedback_mode": "raw",
     },
@@ -170,16 +170,16 @@ BENCH4_CONDITION_SPECS: dict[str, dict[str, Any]] = {
         "enable_calibration": True, "enable_cbf": True, "enable_probe_recommendation": True,
         "enable_dynamic_representation": True, "feedback_mode": "calibrated",
     },
-    "Physel3D_ClosedLoop_Full": {
-        "group": "closed_loop_2x2", "rep": "physir", "max_rounds": 4,
+    "Nuxel_ClosedLoop_Full": {
+        "group": "closed_loop_2x2", "rep": "nuxir", "max_rounds": 4,
         "enable_calibration": True, "enable_cbf": True, "enable_probe_recommendation": True,
         "enable_dynamic_representation": True, "feedback_mode": "calibrated",
     },
 }
 
 
-def manifest_to_physir(m: dict[str, Any], probe_rec: dict | None = None) -> str:
-    """Strict valid YAML PhysIR built SOLELY from KnownInfoManifest (parseable by yaml.safe_load, closes P0-B!)."""
+def manifest_to_nuxir(m: dict[str, Any], probe_rec: dict | None = None) -> str:
+    """Strict valid YAML NuxIR built SOLELY from KnownInfoManifest (parseable by yaml.safe_load, closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
     doc: dict[str, Any] = {
@@ -219,7 +219,7 @@ def manifest_to_physir(m: dict[str, Any], probe_rec: dict | None = None) -> str:
 
 
 def manifest_to_urdf(m: dict[str, Any]) -> str:
-    """Valid single-root Static URDF XML with complete <inertial> and structured <physel_meta> (closes P0-B!)."""
+    """Valid single-root Static URDF XML with complete <inertial> and structured <nuxel_meta> (closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
     roll, pitch, yaw = quat_to_rpy_rad(np.asarray(t["quat_wxyz"], dtype=float))
@@ -270,7 +270,7 @@ def manifest_to_urdf(m: dict[str, Any]) -> str:
     }, separators=(",", ":"))
     return (
         f'<robot name="scene_urdf">\n'
-        f'  <physel_meta>{meta_json}</physel_meta>\n'
+        f'  <nuxel_meta>{meta_json}</nuxel_meta>\n'
         f'  <link name="world"/>\n'
         f'  <link name="{tb["id"]}">\n'
         f'    <inertial><origin xyz="{tb["pos_m"][0]} {tb["pos_m"][1]} {tb["pos_m"][2]}" rpy="0 0 0"/>'
@@ -334,7 +334,7 @@ def manifest_to_blender_code(m: dict[str, Any], probe_rec: dict | None = None) -
 def _sample_public_target_surface(m: dict[str, Any], n_pts: int = 240) -> tuple[np.ndarray, np.ndarray]:
     """Deterministically sample real 3D surface points strictly from public manifest geometry (ZERO hidden physics)."""
     t = m["target"]
-    p_pub = Physel(
+    p_pub = Nuxel(
         t["pid"],
         np.asarray(t["pos_m"], dtype=float),
         np.asarray(t["quat_wxyz"], dtype=float),
@@ -389,11 +389,11 @@ def manifest_to_3dgs_summary(m: dict[str, Any]) -> str:
     }, separators=(",", ":"))
 
 
-def parse_physir_to_manifest(p_txt: str) -> dict[str, Any]:
-    """Parse strict YAML PhysIR text back into a complete KnownInfoManifest dict."""
+def parse_nuxir_to_manifest(p_txt: str) -> dict[str, Any]:
+    """Parse strict YAML NuxIR text back into a complete KnownInfoManifest dict."""
     doc = yaml.safe_load(p_txt)
     if not isinstance(doc, dict):
-        raise ValueError("PhysIR did not parse to a YAML mapping")
+        raise ValueError("NuxIR did not parse to a YAML mapping")
     bodies = {b["id"]: b for b in doc["bodies"]}
     tb = bodies["table"]
     tg = next(b for bid, b in bodies.items() if bid != "table")
@@ -441,9 +441,11 @@ def parse_urdf_to_manifest(u_txt: str) -> dict[str, Any]:
     root = ET.fromstring(u_txt)
     if root.tag != "robot":
         raise ValueError("URDF root must be <robot>")
-    meta_el = root.find("physel_meta")
+    meta_el = root.find("nuxel_meta")
+    if meta_el is None:
+        meta_el = root.find("physel_meta")
     if meta_el is None or not meta_el.text:
-        raise ValueError("URDF missing structured <physel_meta>")
+        raise ValueError("URDF missing structured <nuxel_meta>")
     meta = json.loads(meta_el.text)
 
     links = {el.attrib["name"]: el for el in root.findall("link")}
@@ -470,7 +472,7 @@ def parse_urdf_to_manifest(u_txt: str) -> dict[str, Any]:
         if float(inertia_el.attrib[attr]) <= 0.0:
             raise ValueError(f"URDF target inertia {attr} <= 0")
     if abs(mass_val - float(meta["target"]["mass_kg_prior"][0])) > 1e-4:
-        raise ValueError("URDF <mass> disagrees with <physel_meta>")
+        raise ValueError("URDF <mass> disagrees with <nuxel_meta>")
 
     tbl_pos = [float(x) for x in tbl_el.find("collision/origin").attrib["xyz"].split()]
     tgt_pos = [float(x) for x in tgt_el.find("collision/origin").attrib["xyz"].split()]
@@ -633,9 +635,9 @@ def _manifests_equal(a: Any, b: Any, atol: float = 1e-4) -> bool:
 
 
 def verify_manifest_roundtrip(m: dict[str, Any]) -> bool:
-    """TRUE 3-way structured parser roundtrip verifying EVERY KnownInfoManifest field across PhysIR (YAML), URDF (XML), and executable Blender Python (closes P0-B!)."""
+    """TRUE 3-way structured parser roundtrip verifying EVERY KnownInfoManifest field across NuxIR (YAML), URDF (XML), and executable Blender Python (closes P0-B!)."""
     try:
-        m_p = parse_physir_to_manifest(manifest_to_physir(m))
+        m_p = parse_nuxir_to_manifest(manifest_to_nuxir(m))
         m_u = parse_urdf_to_manifest(manifest_to_urdf(m))
         m_b = parse_blender_to_manifest(manifest_to_blender_code(m))
     except Exception:
@@ -643,14 +645,14 @@ def verify_manifest_roundtrip(m: dict[str, Any]) -> bool:
     return _manifests_equal(m, m_p) and _manifests_equal(m, m_u) and _manifests_equal(m, m_b)
 
 
-def compute_cbf_probe_rec(world: PhyselWorld, task: dict) -> dict | None:
+def compute_cbf_probe_rec(world: NuxelWorld, task: dict) -> dict | None:
     """Shared strictly public CBF safe-probe recommender (reads ONLY public world belief + task subtype)."""
     if task["subtype"] == "scene_stability_patch":
         return None
     prober = SafeActiveProber()
     if not prober.needs_probing(world, "target", uncertainty_thresh=0.22):
         return None
-    p0 = world.get_physel("target", "target_p")
+    p0 = world.get_nuxel("target", "target_p")
     safe_lim = float(p0.belief.yield_force_n.lower_bound(2.0))
     if safe_lim <= 0.15:
         return {"abstained": True, "cbf_safe_limit_n": round(safe_lim, 3)}
@@ -666,7 +668,7 @@ def compute_cbf_probe_rec(world: PhyselWorld, task: dict) -> dict | None:
     return {"body_id": "target", "pid": "target_p", "probe_type": ptype, "force_n": f_rec, "cbf_safe_limit_n": round(safe_lim, 3)}
 
 
-def render_bench4_rep(world: PhyselWorld, rep_kind: str, probe_rec: dict | None = None) -> str:
+def render_bench4_rep(world: NuxelWorld, rep_kind: str, probe_rec: dict | None = None) -> str:
     m = build_known_manifest(world)
     if rep_kind == "pointcloud":
         return manifest_to_pointcloud_summary(m)
@@ -676,8 +678,8 @@ def render_bench4_rep(world: PhyselWorld, rep_kind: str, probe_rec: dict | None 
         return manifest_to_urdf(m)
     if rep_kind == "blender":
         return manifest_to_blender_code(m, probe_rec=probe_rec)
-    if rep_kind == "physir":
-        return manifest_to_physir(m, probe_rec=probe_rec)
+    if rep_kind == "nuxir":
+        return manifest_to_nuxir(m, probe_rec=probe_rec)
     raise ValueError(rep_kind)
 
 
@@ -702,9 +704,9 @@ def compute_bench4_tasks_sha256(tasks: list[dict]) -> str:
 # Real MuJoCo 4.1.0 Probe & Execution Engine (P0-7, P0-8C)
 # ==============================================================================
 
-def _build_gt_world(world_public: PhyselWorld, truth: dict[str, float]) -> PhyselWorld:
+def _build_gt_world(world_public: NuxelWorld, truth: dict[str, float]) -> NuxelWorld:
     gt = copy.deepcopy(world_public)
-    tp = gt.get_physel("target", "target_p")
+    tp = gt.get_nuxel("target", "target_p")
     tp.belief.mass_kg = GaussianParam(truth["mass_kg"], 0.0)
     tp.belief.friction = GaussianParam(truth["friction"], 0.0)
     tp.belief.stiffness_npm = GaussianParam(truth["stiffness_npm"], 0.0)
@@ -712,7 +714,7 @@ def _build_gt_world(world_public: PhyselWorld, truth: dict[str, float]) -> Physe
     return gt
 
 
-def mujoco_real_probe(world_public: PhyselWorld, truth: dict[str, float], probe_action: dict, task_id: str, call_idx: int) -> dict:
+def mujoco_real_probe(world_public: NuxelWorld, truth: dict[str, float], probe_action: dict, task_id: str, call_idx: int) -> dict:
     """Execute probe strictly inside REAL MuJoCo 4.1.0 on the hidden-GT world (closes P0-8C!)."""
     import mujoco
     assert str(mujoco.__version__) == "4.1.0"
@@ -777,7 +779,7 @@ def mujoco_real_probe(world_public: PhyselWorld, truth: dict[str, float], probe_
     return {"observation": obs, "crushed": crushed, "engine": "mujoco_4.1.0"}
 
 
-def evaluate_bench4_action(task: dict, world_now: PhyselWorld, kind: str, payload: dict) -> dict:
+def evaluate_bench4_action(task: dict, world_now: NuxelWorld, kind: str, payload: dict) -> dict:
     """Strict real MuJoCo 4.1.0 execution & physicalized pass evaluator (closes P0-7, P0-8C, R2-P0-5)."""
     import mujoco
     assert str(mujoco.__version__) == "4.1.0"
@@ -818,7 +820,7 @@ def evaluate_bench4_action(task: dict, world_now: PhyselWorld, kind: str, payloa
                     "diagnostics_text": "INVALID_PATCH: lateral X/Y must remain fixed at the target's original X/Y coordinates."}
 
         cand = copy.deepcopy(gt_w)
-        tp = cand.get_physel("target", "target_p")
+        tp = cand.get_nuxel("target", "target_p")
         tp.pos = np.array([init_xy[0], init_xy[1], float(pos_in[2])], dtype=float)
         tp.quat = quat_normalize(q_arr)
 
@@ -972,7 +974,7 @@ def generate_bench4_v06_tasks(seed: int = 60400) -> list[dict]:
         truth = {"mass_kg": m_true, "friction": 0.45, "stiffness_npm": 950.0, "yield_force_n": y_prior}
         table = _body("table", "fixed", [0, 0, -0.05], [0.7, 0.7, 0.05], (0.1, 0.1), _belief(10.0, 0.5, 5000.0, 500.0))
         target = _body("target", "elastoplastic", [0, 0, 0.0605], [0.045, 0.045, 0.06], (0.2, 1.0), prior_b)
-        w = PhyselWorld(field=PhysicsField.earth(), bodies=[table, target])
+        w = NuxelWorld(field=PhysicsField.earth(), bodies=[table, target])
         m = build_known_manifest(w)
         # Desired gentle lift z_disp ~ 0.18m over 0.4s -> a = 2.25 m/s^2 -> f = m*(g + 2.25)
         f_oracle = min(0.92 * y_prior, m_true * (9.81 + 2.25))
@@ -1004,7 +1006,7 @@ def generate_bench4_v06_tasks(seed: int = 60400) -> list[dict]:
         truth = {"mass_kg": m_true, "friction": mu_true, "stiffness_npm": 2000.0, "yield_force_n": 45.0}
         table = _body("table", "fixed", [0, 0, -0.05], [0.8, 0.8, 0.05], (0.1, 0.1), _belief(10.0, 0.5, 5000.0, 500.0))
         target = _body("target", "rigid", [0, 0, 0.0502], [0.05, 0.05, 0.05], (0.2, 0.2), prior_b)
-        w = PhyselWorld(field=PhysicsField.earth(), bodies=[table, target])
+        w = NuxelWorld(field=PhysicsField.earth(), bodies=[table, target])
         m = build_known_manifest(w)
         # Desired disp ~0.24m over 0.4s -> a = 2*0.24/0.16 = 3.0 m/s^2 -> fx = m*(mu*g + 3.0)
         fx_or = m_true * (mu_true * 9.81 + 2.8)
@@ -1036,7 +1038,7 @@ def generate_bench4_v06_tasks(seed: int = 60400) -> list[dict]:
         truth = {"mass_kg": m_true, "friction": 0.40, "stiffness_npm": 2000.0, "yield_force_n": y_f}
         table = _body("table", "fixed", [0, 0, -0.05], [0.7, 0.7, 0.05], (0.1, 0.1), _belief(10.0, 0.5, 5000.0, 500.0))
         target = _body("target", "rigid", [0, 0, 0.051], [0.05, 0.05, 0.05], (0.2, 0.2), prior_b)
-        w = PhyselWorld(field=PhysicsField(gravity_mps2=(0.0, 0.0, -g_mag)), bodies=[table, target])
+        w = NuxelWorld(field=PhysicsField(gravity_mps2=(0.0, 0.0, -g_mag)), bodies=[table, target])
         m = build_known_manifest(w)
         # Desired disp ~0.24m over 0.4s -> a = 3.0 m/s^2 -> fz = m*(g + 3.0)
         fz_or = m_true * (g_mag + 3.0)
@@ -1077,7 +1079,7 @@ def generate_bench4_v06_tasks(seed: int = 60400) -> list[dict]:
         target = _body("target", "articulated", [0, 0, 0.12], [0.10, 0.12, 0.05], (0.15, 0.15), prior_b)
         j = JointEdge("drawer_joint", ("table.table_p", "target.target_p"), "prismatic", np.array([1.0, 0.0, 0.0]),
                       np.zeros(3), (0.0, 0.30), GaussianParam(damp, 0.1), GaussianParam(f_stat, 0.1))
-        w = PhyselWorld(field=PhysicsField.earth(), bodies=[table, target], interactions=[j])
+        w = NuxelWorld(field=PhysicsField.earth(), bodies=[table, target], interactions=[j])
         m = build_known_manifest(w)
         tasks.append({
             "task_id": f"b4_drw_{i:02d}",
@@ -1110,7 +1112,7 @@ def generate_bench4_v06_tasks(seed: int = 60400) -> list[dict]:
         truth = {"mass_kg": 0.32, "friction": 0.45, "stiffness_npm": 1500.0, "yield_force_n": 15.0}
         table = _body("table", "fixed", [0, 0, z_top - 0.05], [0.7, 0.7, 0.05], (0.1, 0.1), _belief(10.0, 0.5, 5000.0, 500.0))
         target = _body("target", "rigid", [ix, iy, z_bad], [rad, rad, hz], (0.2, 1.0), prior_b, quat=q_bad)
-        w = PhyselWorld(field=PhysicsField.earth(), bodies=[table, target])
+        w = NuxelWorld(field=PhysicsField.earth(), bodies=[table, target])
         m = build_known_manifest(w)
         z_fix = float(np.round(z_top + hz + 0.0005, 4))
         tasks.append({
@@ -1177,7 +1179,7 @@ def build_bench4_prompts(
 
 def run_bench4_phase0_gates(tasks: list[dict], tokenizer: Any = None) -> dict:
     """Execute ALL G02/G03/G04/P0-B/P1-1/P1-2/P1-3 Phase 0 gates on the 100 Bench 4-v2 tasks."""
-    # 1. TRUE 3-way structured parser round-trip (YAML PhysIR, single-root XML URDF, executable Blender Python)
+    # 1. TRUE 3-way structured parser round-trip (YAML NuxIR, single-root XML URDF, executable Blender Python)
     rt_ok = sum(1 for t in tasks if verify_manifest_roundtrip(t["manifest"]))
 
     # 2. FULL Round-1 byte-identical prompt invariance across ALL 9 conditions (900/900) under hidden-truth swap (P0-B!)
@@ -1323,13 +1325,13 @@ def run_bench4_phase0_gates(tasks: list[dict], tokenizer: Any = None) -> dict:
         w_cur = copy.deepcopy(t["world"])
         cal = HierarchicalBayesianCalibrator()
         # Safe vertical lift probe capped at CBF 2-sigma yield lower bound
-        y_lim = w_cur.get_physel("target", "target_p").belief.yield_force_n.lower_bound(2.0)
+        y_lim = w_cur.get_nuxel("target", "target_p").belief.yield_force_n.lower_bound(2.0)
         p_act = {"body_id": "target", "pid": "target_p", "probe_type": "micro_lift", "force_n": round(min(y_lim, 0.95 * y_lim), 3)}
         p_out = mujoco_real_probe(w_cur, t["true_params"], p_act, t["task_id"], 0)
         if not p_out["crushed"]:
             cal.update(w_cur, "target", "target_p", p_act, p_out["observation"])
-            m_hat = w_cur.get_physel("target", "target_p").belief.mass_kg.mean
-            y_hat = w_cur.get_physel("target", "target_p").belief.yield_force_n.mean
+            m_hat = w_cur.get_nuxel("target", "target_p").belief.mass_kg.mean
+            y_hat = w_cur.get_nuxel("target", "target_p").belief.yield_force_n.mean
             f_exec = min(0.92 * y_hat, m_hat * (9.81 + 2.25))
             r = evaluate_bench4_action(t, w_cur, "execute", {"execute_action": {"body_id": "target", "force_xyz": [0, 0, f_exec], "grip_force_n": f_exec}})
             if r["passed"]:
@@ -1344,7 +1346,7 @@ def run_bench4_phase0_gates(tasks: list[dict], tokenizer: Any = None) -> dict:
         p_out = mujoco_real_probe(w_cur, t["true_params"], p_act, t["task_id"], 0)
         if not p_out["crushed"]:
             cal.update(w_cur, "target", "target_p", p_act, p_out["observation"])
-            mu_hat = w_cur.get_physel("target", "target_p").belief.friction.mean
+            mu_hat = w_cur.get_nuxel("target", "target_p").belief.friction.mean
             fx_exec = m_pub * (mu_hat * 9.81 + 2.8)
             r = evaluate_bench4_action(t, w_cur, "execute", {"execute_action": {"body_id": "target", "force_xyz": [fx_exec, 0, 0], "grip_force_n": fx_exec}})
             if r["passed"]:

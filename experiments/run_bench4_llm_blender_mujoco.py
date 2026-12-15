@@ -10,18 +10,18 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.baselines.representations import (
+from nuxel.baselines.representations import (
     BlenderCodeRep,
     Gaussian3DRep,
     PointCloudRep,
     StaticURDFRep,
     TwoDSceneSummaryRep,
 )
-from physel3d.baselines.scenes import make_bench4_llm_tasks
-from physel3d.bridges.blender_bridge import render_with_bpy
-from physel3d.bridges.llm_loop import OpenAICompatibleBackend, PhysicsCompilerLoop
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.bridges.skin_bridge import bind_skin_to_body, transform_skin_world
+from nuxel.baselines.scenes import make_bench4_llm_tasks
+from nuxel.bridges.blender_bridge import render_with_bpy
+from nuxel.bridges.llm_loop import OpenAICompatibleBackend, PhysicsCompilerLoop
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.bridges.skin_bridge import bind_skin_to_body, transform_skin_world
 
 
 def _reachable(url: str) -> bool:
@@ -63,11 +63,11 @@ def _render(task: dict, render_dir: Path) -> dict:
     # Evaluate decoupled visual-skin binding on a deep copy (never mutate task["world"]!)
     skin_world = copy.deepcopy(task["world"])
     body = skin_world.get_body("target")
-    skin = bind_skin_to_body(body, n_surfels_per_physel=32)
+    skin = bind_skin_to_body(body, n_surfels_per_nuxel=32)
     before, _ = transform_skin_world(body, skin)
     d_before = body.sdf(before)
     delta = np.array([0.01, -0.02, 0.03], dtype=float)
-    body.physels[0].pos = np.asarray(body.physels[0].pos, dtype=float) + delta
+    body.nuxels[0].pos = np.asarray(body.nuxels[0].pos, dtype=float) + delta
     after, _ = transform_skin_world(body, skin)
     d_after = body.sdf(after)
     out["skin"] = {
@@ -78,10 +78,10 @@ def _render(task: dict, render_dir: Path) -> dict:
 
 
 def _condition_reps(task: dict, render: dict) -> dict[str, tuple[str | None, list[str], bool]]:
-    """Return {condition_name: (static_text_or_None_for_dynamic_physir, image_paths, is_closed_loop)}."""
+    """Return {condition_name: (static_text_or_None_for_dynamic_nuxir, image_paths, is_closed_loop)}."""
     world = task["world"]
     target = world.get_body("target")
-    points, normals = target.physels[0].sample_surface(180, seed=11)
+    points, normals = target.nuxels[0].sample_surface(180, seed=11)
     free = points + normals * 0.03
 
     png_path = None
@@ -116,13 +116,13 @@ def _condition_reps(task: dict, render: dict) -> dict[str, tuple[str | None, lis
             [],
             False,
         ),
-        "Physel3D_OpenLoop (w/o Compiler Feedback)": (
-            world.to_physir("yaml", include_diagnostics=True),
+        "Nuxel_OpenLoop (w/o Compiler Feedback)": (
+            world.to_nuxir("yaml", include_diagnostics=True),
             [],
             False,
         ),
-        "Physel3D_Full (PhysIR + Active Probe + Compiler Loop)": (
-            None,  # Dynamically re-serializes updated PhysIR belief & diagnostics on each round
+        "Nuxel_Full (NuxIR + Active Probe + Compiler Loop)": (
+            None,  # Dynamically re-serializes updated NuxIR belief & diagnostics on each round
             [],
             True,
         ),
@@ -170,7 +170,7 @@ def run(
                 1,
                 round(
                     len(
-                        task["world"].to_physir("yaml", include_diagnostics=True)
+                        task["world"].to_nuxir("yaml", include_diagnostics=True)
                         if text is None
                         else text
                     )

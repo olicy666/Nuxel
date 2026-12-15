@@ -10,9 +10,9 @@ import sys
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
-from physel3d.v06_bench4 import evaluate_bench4_action, mujoco_real_probe
-from physel3d.v06_stats import runtime_metadata
-from physel3d.world import PhyselWorld
+from nuxel.v06_bench4 import evaluate_bench4_action, mujoco_real_probe
+from nuxel.v06_stats import runtime_metadata
+from nuxel.world import NuxelWorld
 
 
 def main() -> None:
@@ -28,7 +28,7 @@ def main() -> None:
         cmd = req.get("cmd")
         if cmd == "quit":
             break
-        w = PhyselWorld.from_physir(req["world_physir"], fmt="json")
+        w = NuxelWorld.from_nuxir(req["world_nuxir"], fmt="json")
         if cmd == "probe":
             res = mujoco_real_probe(w, req["truth"], req["probe_action"], req["task_id"], int(req["call_idx"]))
             out = {"observation": res["observation"].tolist(), "crushed": bool(res["crushed"]), "engine": res["engine"]}

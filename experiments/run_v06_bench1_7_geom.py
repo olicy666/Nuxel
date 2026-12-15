@@ -1,4 +1,4 @@
-"""Physel-3D v0.6 Tier A (Part 2): Large-scale Bench 1-v2 (N=100, incl. 20 non-superquadric
+"""Nuxel v0.6 Tier A (Part 2): Large-scale Bench 1-v2 (N=100, incl. 20 non-superquadric
 out-of-family meshes + fair signed IO baselines + Auto-LOD unknown-K primary) & Bench 7-v2 (N=100,
 50 solid incl. 15 envelope-matched cylinders/bowls + 50 hollow, unified 10-camera conservative
 ray-marching sensor + CPU Ray-Carved TSDF non-convex baseline) — Pure CPU (zero GPU)."""
@@ -20,17 +20,17 @@ os.environ["CUDA_VISIBLE_DEVICES"] = ""
 import numpy as np
 from scipy.spatial import cKDTree
 
-from physel3d.baselines.representations import (
+from nuxel.baselines.representations import (
     BlenderCodeRep,
     MeshRep,
     StaticURDFRep,
     VoxelRep,
 )
-from physel3d.factory import make_hollow_vessel
-from physel3d.fitting import FitConfig, fit_physel_body, fit_physel_body_adaptive
-from physel3d.primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize, quat_to_rotmat
-from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, stable_seed, wilson_ci95
-from physel3d.world import PhyselWorld
+from nuxel.factory import make_hollow_vessel
+from nuxel.fitting import FitConfig, fit_nuxel_body, fit_nuxel_body_adaptive
+from nuxel.primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_normalize, quat_to_rotmat
+from nuxel.v06_stats import paired_bootstrap_ci, runtime_metadata, stable_seed, wilson_ci95
+from nuxel.world import NuxelWorld
 
 
 # ==============================================================================
@@ -145,7 +145,7 @@ class SurfaceInitGaussianProxyRep:
 
 
 class SignedRepAdapter:
-    """Uniform evaluation wrapper for PhyselBody (exact KKT closest-point Euclidean distance!), MeshRep, VoxelRep."""
+    """Uniform evaluation wrapper for NuxelBody (exact KKT closest-point Euclidean distance!), MeshRep, VoxelRep."""
 
     def __init__(self, rep: Any, is_body: bool = False):
         self.rep = rep
@@ -157,8 +157,8 @@ class SignedRepAdapter:
         if is_body:
             # Build dense zero-level surface point cloud projected onto |body.sdf| < 1e-5 via true directional Newton (closes P0-R2-1!)
             raw_parts = []
-            per_p = max(2048, 4096 // max(1, len(rep.physels)))
-            for i, p in enumerate(rep.physels):
+            per_p = max(2048, 4096 // max(1, len(rep.nuxels)))
+            for i, p in enumerate(rep.nuxels):
                 if p.sign >= 0:
                     pts_i = p.sample_surface(per_p, seed=901 + 37 * i)[0]
                     pts_i = self._project_to_zero_level(pts_i, n_iters=6)
@@ -265,12 +265,12 @@ class SignedRepAdapter:
 
     def primitive_count(self) -> int:
         if self.is_body:
-            return len(self.rep.physels)
+            return len(self.rep.nuxels)
         return int(self.rep.primitive_count())
 
     def byte_size(self) -> int:
         if self.is_body:
-            return int(PhyselWorld(bodies=[self.rep]).byte_size())
+            return int(NuxelWorld(bodies=[self.rep]).byte_size())
         return int(self.rep.byte_size())
 
 
@@ -385,13 +385,13 @@ def _sample_body_splits(gt_obj: Any, seed: int, is_trimesh: bool = False) -> dic
         if is_trimesh:
             surf, norms = gt_obj.sample_surface(240, seed=s)
         else:
-            per_p = max(64, 280 // max(1, len(gt_obj.physels)))
-            raw = np.vstack([p.sample_surface(per_p, seed=s + 17 * i)[0] for i, p in enumerate(gt_obj.physels)])
+            per_p = max(64, 280 // max(1, len(gt_obj.nuxels)))
+            raw = np.vstack([p.sample_surface(per_p, seed=s + 17 * i)[0] for i, p in enumerate(gt_obj.nuxels)])
             d_r, _ = gt_obj.sdf_and_normal(raw)
             keep = np.abs(d_r) < 0.012
             surf = raw[keep] if int(np.sum(keep)) >= 64 else raw
             # Newton-project composite GT surface samples tightly onto |gt_obj.sdf| < 0.5 mm (closes P0-E!)
-            if len(gt_obj.physels) > 1:
+            if len(gt_obj.nuxels) > 1:
                 for _ in range(6):
                     dp, np_g = gt_obj.sdf_and_normal(surf)
                     np_g = np_g / np.maximum(np.linalg.norm(np_g, axis=1, keepdims=True), 1e-12)
@@ -446,7 +446,7 @@ def _calibrate_gaussian_tau(seed: int = 60099) -> float:
     val_dens, val_gt = [], []
     for i in range(10):
         ax, ay, az = rng.uniform(0.05, 0.13, size=3)
-        b = PhyselBody("v", "rigid", [Physel("p0", [0, 0, az], [1, 0, 0, 0], [ax, ay, az], [0.22, 0.22])])
+        b = NuxelBody("v", "rigid", [Nuxel("p0", [0, 0, az], [1, 0, 0, 0], [ax, ay, az], [0.22, 0.22])])
         obs = _sample_body_splits(b, seed=60099 + i)
         gp = SurfaceInitGaussianProxyRep(obs["surface_points"], obs["surface_normals"], n_gaussians=1200, seed=i)
         q = np.vstack([obs["eval_interior_points"], obs["eval_exterior_points"]])
@@ -488,14 +488,14 @@ def _run_one_b1_scene(payload: dict) -> dict:
         "Gaussian Splat Proxy (1200, Oriented IO)": SurfaceInitGaussianProxyRep(pts, nrm, n_gaussians=1200, seed=s_idx, density_tau=tau, oriented_io=True),
     }
 
-    # PRIMARY EQUAL-BUDGET Physel-3D: Auto-LOD Surface-Only (IDENTICAL 240 pts+normals input as all baselines, NO free_space_points! P0-E)
-    fit_auto_eq = fit_physel_body_adaptive(
+    # PRIMARY EQUAL-BUDGET Nuxel: Auto-LOD Surface-Only (IDENTICAL 240 pts+normals input as all baselines, NO free_space_points! P0-E)
+    fit_auto_eq = fit_nuxel_body_adaptive(
         pts,
         body_id=f"seq_{s_idx}",
         regime="rigid",
         surface_normals=nrm,
         free_space_points=None,
-        max_physels=3,
+        max_nuxels=3,
         rmse_tol=0.0045,
         n_iters=n_iters,
         backend="numpy",
@@ -503,16 +503,16 @@ def _run_one_b1_scene(payload: dict) -> dict:
         canonicalize=True,
         seed=s_idx,
     )
-    reps["Physel-3D (Auto-LOD, Equal-Budget Surface-Only)"] = SignedRepAdapter(fit_auto_eq.body, is_body=True)
+    reps["Nuxel (Auto-LOD, Equal-Budget Surface-Only)"] = SignedRepAdapter(fit_auto_eq.body, is_body=True)
 
-    # SECONDARY Physel-3D (+FreeSpace Rays): explicitly labeled extra free-space ray budget
-    fit_auto = fit_physel_body_adaptive(
+    # SECONDARY Nuxel (+FreeSpace Rays): explicitly labeled extra free-space ray budget
+    fit_auto = fit_nuxel_body_adaptive(
         pts,
         body_id=f"s_{s_idx}",
         regime="rigid",
         surface_normals=nrm,
         free_space_points=free,
-        max_physels=3,
+        max_nuxels=3,
         rmse_tol=0.0045,
         n_iters=n_iters,
         backend="numpy",
@@ -520,17 +520,17 @@ def _run_one_b1_scene(payload: dict) -> dict:
         canonicalize=True,
         seed=s_idx,
     )
-    reps["Physel-3D (Auto-LOD, +FreeSpace Rays)"] = SignedRepAdapter(fit_auto.body, is_body=True)
+    reps["Nuxel (Auto-LOD, +FreeSpace Rays)"] = SignedRepAdapter(fit_auto.body, is_body=True)
 
     # SECONDARY Diagnostic: GT-K Oracle fit (surface-only equal budget)
-    fit_gt = fit_physel_body(
+    fit_gt = fit_nuxel_body(
         pts,
         surface_normals=nrm,
         free_space_points=None,
-        config=FitConfig(n_physels=n_fit_gt, n_iters=n_iters, seed=s_idx),
+        config=FitConfig(n_nuxels=n_fit_gt, n_iters=n_iters, seed=s_idx),
         backend="numpy",
     )
-    reps["Physel-3D (GT-K Surface-Only Secondary)"] = SignedRepAdapter(fit_gt.body, is_body=True)
+    reps["Nuxel (GT-K Surface-Only Secondary)"] = SignedRepAdapter(fit_gt.body, is_body=True)
 
     clean_metrics = {name: _eval_fair_geom(rep, gt_in_fn, obs) for name, rep in reps.items()}
 
@@ -550,13 +550,13 @@ def _run_one_b1_scene(payload: dict) -> dict:
 
     gs_corr = SurfaceInitGaussianProxyRep(c_pts, c_nrm, n_gaussians=1200, seed=s_idx, density_tau=tau, oriented_io=True)
     pc_corr = OrientedPointCloudRep(c_pts, normals=c_nrm)
-    fit_corr_eq = fit_physel_body_adaptive(
+    fit_corr_eq = fit_nuxel_body_adaptive(
         c_pts,
         body_id=f"sceq_{s_idx}",
         regime="rigid",
         surface_normals=c_nrm,
         free_space_points=None,
-        max_physels=3,
+        max_nuxels=3,
         rmse_tol=0.0045,
         n_iters=n_iters,
         backend="numpy",
@@ -564,13 +564,13 @@ def _run_one_b1_scene(payload: dict) -> dict:
         canonicalize=True,
         seed=s_idx,
     )
-    fit_corr_fs = fit_physel_body_adaptive(
+    fit_corr_fs = fit_nuxel_body_adaptive(
         c_pts,
         body_id=f"sc_{s_idx}",
         regime="rigid",
         surface_normals=c_nrm,
         free_space_points=free,
-        max_physels=3,
+        max_nuxels=3,
         rmse_tol=0.0045,
         n_iters=n_iters,
         backend="numpy",
@@ -581,8 +581,8 @@ def _run_one_b1_scene(payload: dict) -> dict:
     corr_metrics = {
         "PointCloud (Oriented, Nominal +3% Added Outliers)": _eval_fair_geom(pc_corr, gt_in_fn, obs),
         "Gaussian Splat Proxy (1200 Oriented, Nominal +3% Added Outliers)": _eval_fair_geom(gs_corr, gt_in_fn, obs),
-        "Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)": _eval_fair_geom(SignedRepAdapter(fit_corr_eq.body, is_body=True), gt_in_fn, obs),
-        "Physel-3D (Auto-LOD +FreeSpace, Nominal +3% Added Outliers)": _eval_fair_geom(SignedRepAdapter(fit_corr_fs.body, is_body=True), gt_in_fn, obs),
+        "Nuxel (Auto-LOD Surface-Only, Nominal +3% Added Outliers)": _eval_fair_geom(SignedRepAdapter(fit_corr_eq.body, is_body=True), gt_in_fn, obs),
+        "Nuxel (Auto-LOD +FreeSpace, Nominal +3% Added Outliers)": _eval_fair_geom(SignedRepAdapter(fit_corr_fs.body, is_body=True), gt_in_fn, obs),
     }
 
     gt_surf_max_res_mm = float(1000.0 * np.max(np.abs(gt_obj.sdf(obs["eval_surface_points"])))) if not is_tm else 0.0
@@ -593,8 +593,8 @@ def _run_one_b1_scene(payload: dict) -> dict:
         "added_outliers_n": int(len(off)),
         "clean_surface_n": int(len(pts)),
         "realized_outlier_fraction_of_total_pct": float(100.0 * len(off) / len(c_pts)),
-        "auto_lod_eq_physels": len(fit_auto_eq.body.physels),
-        "auto_lod_fs_physels": len(fit_auto.body.physels),
+        "auto_lod_eq_nuxels": len(fit_auto_eq.body.nuxels),
+        "auto_lod_fs_nuxels": len(fit_auto.body.nuxels),
         "fit_time_s": float(fit_auto_eq.fit_time_s),
         "clean": clean_metrics,
         "nominal_3pct_added_outliers": corr_metrics,
@@ -613,7 +613,7 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
         sz = rng.uniform(0.045, 0.145, size=3)
         e = float(rng.uniform(0.15, 0.35))
         q = _quat_from_axis_angle(rng.normal(size=3), float(rng.uniform(10, 75)))
-        b = PhyselBody("obj", "rigid", [Physel("p0", [0, 0, float(sz[2]) + 0.02], q, sz, [e, e])])
+        b = NuxelBody("obj", "rigid", [Nuxel("p0", [0, 0, float(sz[2]) + 0.02], q, sz, [e, e])])
         payloads.append({"idx": idx, "family": "rotated_rounded_box", "gt_obj": b, "is_trimesh": False,
                          "obs": _sample_body_splits(b, 60100 + idx), "gaussian_tau": tau, "n_iters": n_iters, "n_fit_gt": 1})
         idx += 1
@@ -624,7 +624,7 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
         h = float(rng.uniform(0.045, 0.115))
         e1 = float(rng.uniform(0.15, 0.30))
         q = _quat_from_axis_angle([float(rng.normal()), float(rng.normal()), 0.2], float(rng.uniform(5, 32)))
-        b = PhyselBody("obj", "rigid", [Physel("p0", [0, 0, h + 0.02], q, [r, r, h], [e1, 1.0])])
+        b = NuxelBody("obj", "rigid", [Nuxel("p0", [0, 0, h + 0.02], q, [r, r, h], [e1, 1.0])])
         payloads.append({"idx": idx, "family": "rotated_cylinder", "gt_obj": b, "is_trimesh": False,
                          "obs": _sample_body_splits(b, 60100 + idx), "gaussian_tau": tau, "n_iters": n_iters, "n_fit_gt": 1})
         idx += 1
@@ -633,14 +633,14 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
     for k in range(20):
         yaw = _quat_from_axis_angle([0, 0, 1], float(rng.uniform(-45, 45)))
         if k % 2 == 0:
-            b = PhyselBody("obj", "rigid", [
-                Physel("p0", [-0.065, 0.0, 0.105], [1, 0, 0, 0], [float(rng.uniform(0.038, 0.052)), 0.05, float(rng.uniform(0.09, 0.12))], [0.2, 0.2]),
-                Physel("p1", [0.035, 0.0, 0.038], [1, 0, 0, 0], [float(rng.uniform(0.085, 0.115)), 0.05, 0.038], [0.2, 0.2]),
+            b = NuxelBody("obj", "rigid", [
+                Nuxel("p0", [-0.065, 0.0, 0.105], [1, 0, 0, 0], [float(rng.uniform(0.038, 0.052)), 0.05, float(rng.uniform(0.09, 0.12))], [0.2, 0.2]),
+                Nuxel("p1", [0.035, 0.0, 0.038], [1, 0, 0, 0], [float(rng.uniform(0.085, 0.115)), 0.05, 0.038], [0.2, 0.2]),
             ], smooth_min_k=50.0)
         else:
-            b = PhyselBody("obj", "rigid", [
-                Physel("p0", [0.0, 0.0, 0.115], yaw, [float(rng.uniform(0.095, 0.125)), 0.045, 0.034], [0.2, 0.2]),
-                Physel("p1", [0.0, 0.0, 0.050], yaw, [0.038, 0.045, float(rng.uniform(0.06, 0.075))], [0.2, 0.2]),
+            b = NuxelBody("obj", "rigid", [
+                Nuxel("p0", [0.0, 0.0, 0.115], yaw, [float(rng.uniform(0.095, 0.125)), 0.045, 0.034], [0.2, 0.2]),
+                Nuxel("p1", [0.0, 0.0, 0.050], yaw, [0.038, 0.045, float(rng.uniform(0.06, 0.075))], [0.2, 0.2]),
             ], smooth_min_k=50.0)
         payloads.append({"idx": idx, "family": "two_part_union", "gt_obj": b, "is_trimesh": False,
                          "obs": _sample_body_splits(b, 60100 + idx), "gaussian_tau": tau, "n_iters": n_iters, "n_fit_gt": 2})
@@ -648,14 +648,14 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
 
     # 4. 20 multi-body tabletop scenes (also used for multi-body full-scene compactness!)
     for k in range(20):
-        tbl = PhyselBody("table", "fixed", [Physel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.75, 0.6, 0.05], [0.12, 0.12])])
+        tbl = NuxelBody("table", "fixed", [Nuxel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.75, 0.6, 0.05], [0.12, 0.12])])
         r_c = float(rng.uniform(0.042, 0.065))
         h_c = float(rng.uniform(0.05, 0.08))
-        cup = PhyselBody("cup", "elastoplastic", [Physel("p0", [float(rng.uniform(0.12, 0.28)), float(rng.uniform(-0.15, 0.15)), h_c],
+        cup = NuxelBody("cup", "elastoplastic", [Nuxel("p0", [float(rng.uniform(0.12, 0.28)), float(rng.uniform(-0.15, 0.15)), h_c],
                                                          [1, 0, 0, 0], [r_c, r_c, h_c], [0.2, 1.0])])
-        bx = PhyselBody("box", "rigid", [Physel("p0", [float(rng.uniform(-0.28, -0.12)), float(rng.uniform(-0.15, 0.15)), 0.055],
+        bx = NuxelBody("box", "rigid", [Nuxel("p0", [float(rng.uniform(-0.28, -0.12)), float(rng.uniform(-0.15, 0.15)), 0.055],
                                                 [1, 0, 0, 0], [0.065, 0.065, 0.055], [0.2, 0.2])])
-        w = PhyselWorld(bodies=[tbl, cup, bx])
+        w = NuxelWorld(bodies=[tbl, cup, bx])
         compact_worlds.append(w)
         payloads.append({"idx": idx, "family": "multi_body_tabletop", "gt_obj": cup, "is_trimesh": False,
                          "obs": _sample_body_splits(cup, 60100 + idx), "gaussian_tau": tau, "n_iters": n_iters, "n_fit_gt": 1})
@@ -675,14 +675,14 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
     # Multi-body full-scene compactness across all 20 tabletop worlds
     compact_rows = []
     for wi, w in enumerate(compact_worlds):
-        pts_all = np.vstack([b.physels[0].sample_surface(240, seed=500 + wi * 7 + j)[0] for j, b in enumerate(w.bodies)])
+        pts_all = np.vstack([b.nuxels[0].sample_surface(240, seed=500 + wi * 7 + j)[0] for j, b in enumerate(w.bodies)])
         compact_rows.append({
             "PointCloud_bytes": int(pts_all.astype(np.float32).nbytes),
             "Gaussian3600_bytes": int(3600 * 14 * 4),
             "StaticURDF_bytes": int(StaticURDFRep.from_world(w).byte_size()),
             "BlenderCode_bytes": int(BlenderCodeRep.from_world(w).byte_size()),
-            "Physel3D_bytes": int(w.byte_size()),
-            "Physel3D_primitives": int(w.primitive_count()),
+            "Nuxel_bytes": int(w.byte_size()),
+            "Nuxel_primitives": int(w.primitive_count()),
         })
 
     # Aggregate clean & corrupted + family breakdowns
@@ -730,29 +730,29 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
     }
 
     fams = [r["family"] for r in scene_rows]
-    p3 = "Physel-3D (Auto-LOD, Equal-Budget Surface-Only)"
+    p3 = "Nuxel (Auto-LOD, Equal-Budget Surface-Only)"
     cis = {
-        "PhyselAutoEq_minus_GSDensity1200_IO_pp": paired_bootstrap_ci(
+        "NuxelAutoEq_minus_GSDensity1200_IO_pp": paired_bootstrap_ci(
             [r["clean"][p3]["inside_outside_acc_pct"] for r in scene_rows],
             [r["clean"]["Gaussian Splat Proxy (1200, Density IO)"]["inside_outside_acc_pct"] for r in scene_rows],
             strata=fams, seed=stable_seed("b1_ci1"),
         ),
-        "PhyselAutoEq_minus_GSOriented1200_IO_pp": paired_bootstrap_ci(
+        "NuxelAutoEq_minus_GSOriented1200_IO_pp": paired_bootstrap_ci(
             [r["clean"][p3]["inside_outside_acc_pct"] for r in scene_rows],
             [r["clean"]["Gaussian Splat Proxy (1200, Oriented IO)"]["inside_outside_acc_pct"] for r in scene_rows],
             strata=fams, seed=stable_seed("b1_ci2"),
         ),
-        "PhyselAutoEq_minus_PCOriented_RMSE_mm": paired_bootstrap_ci(
+        "NuxelAutoEq_minus_PCOriented_RMSE_mm": paired_bootstrap_ci(
             [r["clean"][p3]["surface_rmse_mm"] for r in scene_rows],
             [r["clean"]["PointCloud (Oriented Normals)"]["surface_rmse_mm"] for r in scene_rows],
             strata=fams, seed=stable_seed("b1_ci3"),
         ),
-        "PhyselAutoEq_minus_GS1200_Outlier_FalseContact_pp": paired_bootstrap_ci(
-            [r["nominal_3pct_added_outliers"]["Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)"]["false_contact_5mm_pct"] for r in scene_rows],
+        "NuxelAutoEq_minus_GS1200_Outlier_FalseContact_pp": paired_bootstrap_ci(
+            [r["nominal_3pct_added_outliers"]["Nuxel (Auto-LOD Surface-Only, Nominal +3% Added Outliers)"]["false_contact_5mm_pct"] for r in scene_rows],
             [r["nominal_3pct_added_outliers"]["Gaussian Splat Proxy (1200 Oriented, Nominal +3% Added Outliers)"]["false_contact_5mm_pct"] for r in scene_rows],
             strata=fams, seed=stable_seed("b1_ci4"),
         ),
-        "PhyselAutoEq_minus_MeshHull_IO_pp": paired_bootstrap_ci(
+        "NuxelAutoEq_minus_MeshHull_IO_pp": paired_bootstrap_ci(
             [r["clean"][p3]["inside_outside_acc_pct"] for r in scene_rows],
             [r["clean"]["Mesh (ConvexHull)"]["inside_outside_acc_pct"] for r in scene_rows],
             strata=fams, seed=stable_seed("b1_ci5"),
@@ -786,7 +786,7 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
 # Unified 10-Camera Conservative Ray Marching Sensor + CPU Ray-Carved TSDF
 # ==============================================================================
 
-def _unified_multiview_raycast(gt_body: PhyselBody, seed: int, dt: float = 0.0015) -> dict:
+def _unified_multiview_raycast(gt_body: NuxelBody, seed: int, dt: float = 0.0015) -> dict:
     """STRICTLY GT-BLIND 10-camera conservative uniform ray-marching depth sensor (closes P0-16 & R2-P0-3).
 
     Uses identical 10 cameras (6 oblique 38 deg + 4 overhead 78 deg), uniform 1.5mm marching step
@@ -906,8 +906,8 @@ def _unified_multiview_raycast(gt_body: PhyselBody, seed: int, dt: float = 0.001
             ev_surf.append(ev_o[ri] + hi_t * ev_rd[ri])
 
     # Held-out interior / exterior / cavity / wall queries
-    solid0 = next((p for p in gt_body.physels if p.sign >= 0), gt_body.physels[0])
-    cav = next((p for p in gt_body.physels if p.sign < 0), None)
+    solid0 = next((p for p in gt_body.nuxels if p.sign >= 0), gt_body.nuxels[0])
+    cav = next((p for p in gt_body.nuxels if p.sign < 0), None)
     interior, exterior, eval_cav, eval_wall = [], [], [], []
     att = 0
     while (len(interior) < 160 or len(exterior) < 160 or (cav is not None and (len(eval_cav) < 120 or len(eval_wall) < 120))) and att < 8000:
@@ -994,7 +994,7 @@ class RayCarvedTSDFRep:
 
 
 def _independent_reference_ray_check(
-    gt_body: PhyselBody,
+    gt_body: NuxelBody,
     ray_records: list,
     center: np.ndarray,
     radius: float,
@@ -1076,13 +1076,13 @@ def _run_one_b7_shape(payload: dict) -> dict:
             gt_body, obs["ray_records"], obs["center"], obs["radius"], dt_ref=0.00025
         )
 
-    res = fit_physel_body_adaptive(
+    res = fit_nuxel_body_adaptive(
         obs["surface_points"],
         body_id=f"b7_{idx:03d}",
         regime=gt_body.regime,
         surface_normals=obs["surface_normals"],
         free_space_points=obs["free_space_points"],
-        max_physels=3,
+        max_nuxels=3,
         rmse_tol=0.005,
         n_iters=n_iters,
         backend="numpy",
@@ -1115,7 +1115,7 @@ def _run_one_b7_shape(payload: dict) -> dict:
         tsdf_cav_recall = float(100.0 * np.mean(tsdf.sdf(cav_pts) > 0.0))
         tsdf_wall_spec = float(100.0 * np.mean(tsdf.sdf(wall_pts) < 0.0))
         # Query rim openness strictly at GT rim center (never predicted coordinates, closes P0-16!)
-        gt_out = next(p for p in gt_body.physels if p.sign >= 0)
+        gt_out = next(p for p in gt_body.nuxels if p.sign >= 0)
         gt_rim_pt = np.array([gt_out.pos[0], gt_out.pos[1], gt_out.pos[2] + gt_out.size[2]], dtype=float)
         gt_rim_sdf_mm = float(1000.0 * res.body.sdf(gt_rim_pt))
 
@@ -1123,14 +1123,14 @@ def _run_one_b7_shape(payload: dict) -> dict:
         "shape_id": f"{cat}_{idx:03d}",
         "category": cat,
         "gt_has_cavity": bool(gt_has_cav),
-        "discovered_cavity": bool(any(p.sign < 0 for p in res.body.physels)),
-        "discovered_physels": int(len(res.body.physels)),
-        "physel_heldout_rmse_mm": p3_rmse_mm,
-        "physel_io_acc_pct": p3_io_pct,
+        "discovered_cavity": bool(any(p.sign < 0 for p in res.body.nuxels)),
+        "discovered_nuxels": int(len(res.body.nuxels)),
+        "nuxel_heldout_rmse_mm": p3_rmse_mm,
+        "nuxel_io_acc_pct": p3_io_pct,
         "hull_io_acc_pct": hull_io_pct,
         "tsdf_io_acc_pct": tsdf_io_pct,
-        "physel_cavity_recall_pct": p3_cav_recall,
-        "physel_wall_specificity_pct": p3_wall_spec,
+        "nuxel_cavity_recall_pct": p3_cav_recall,
+        "nuxel_wall_specificity_pct": p3_wall_spec,
         "hull_cavity_recall_pct": hull_cav_recall,
         "tsdf_cavity_recall_pct": tsdf_cav_recall,
         "tsdf_wall_specificity_pct": tsdf_wall_spec,
@@ -1165,46 +1165,46 @@ def run_bench7_v06(out_dir: Path, n_iters: int = 140, n_workers: int = 12) -> di
     for k in range(15):
         sz = rng.uniform(0.05, 0.13, size=3)
         q = _quat_from_axis_angle(rng.normal(size=3), float(rng.uniform(5, 40)))
-        b = PhyselBody(f"sb_{k}", "rigid", [Physel("p0", [0, 0, float(sz[2])], q, sz, [0.22, 0.22])])
+        b = NuxelBody(f"sb_{k}", "rigid", [Nuxel("p0", [0, 0, float(sz[2])], q, sz, [0.22, 0.22])])
         payloads.append({"idx": idx, "category": "solid_box", "gt_body": b, "gt_has_cavity": False, "n_iters": n_iters})
         idx += 1
     for k in range(10):
-        b = PhyselBody(f"sl_{k}", "rigid", [
-            Physel("p0", [-0.065, 0, 0.105], [1, 0, 0, 0], [0.045, 0.052, float(rng.uniform(0.095, 0.115))], [0.2, 0.2]),
-            Physel("p1", [0.035, 0, 0.038], [1, 0, 0, 0], [float(rng.uniform(0.09, 0.115)), 0.052, 0.038], [0.2, 0.2]),
+        b = NuxelBody(f"sl_{k}", "rigid", [
+            Nuxel("p0", [-0.065, 0, 0.105], [1, 0, 0, 0], [0.045, 0.052, float(rng.uniform(0.095, 0.115))], [0.2, 0.2]),
+            Nuxel("p1", [0.035, 0, 0.038], [1, 0, 0, 0], [float(rng.uniform(0.09, 0.115)), 0.052, 0.038], [0.2, 0.2]),
         ])
         payloads.append({"idx": idx, "category": "solid_l_bracket", "gt_body": b, "gt_has_cavity": False, "n_iters": n_iters})
         idx += 1
     for k in range(10):
-        b = PhyselBody(f"st_{k}", "rigid", [
-            Physel("p0", [0, 0, 0.115], [1, 0, 0, 0], [float(rng.uniform(0.10, 0.125)), 0.045, 0.034], [0.2, 0.2]),
-            Physel("p1", [0, 0, 0.050], [1, 0, 0, 0], [0.038, 0.045, float(rng.uniform(0.062, 0.075))], [0.2, 0.2]),
+        b = NuxelBody(f"st_{k}", "rigid", [
+            Nuxel("p0", [0, 0, 0.115], [1, 0, 0, 0], [float(rng.uniform(0.10, 0.125)), 0.045, 0.034], [0.2, 0.2]),
+            Nuxel("p1", [0, 0, 0.050], [1, 0, 0, 0], [0.038, 0.045, float(rng.uniform(0.062, 0.075))], [0.2, 0.2]),
         ])
         payloads.append({"idx": idx, "category": "solid_t_block", "gt_body": b, "gt_has_cavity": False, "n_iters": n_iters})
         idx += 1
-    # 8 TRUE ENVELOPE-MATCHED solid cups: cloned directly from payloads[0..7] with ONLY negative physels deleted! (closes P0-D!)
+    # 8 TRUE ENVELOPE-MATCHED solid cups: cloned directly from payloads[0..7] with ONLY negative nuxels deleted! (closes P0-D!)
     for k in range(8):
         h_body = payloads[k]["gt_body"]
-        pos_physels = [copy.deepcopy(p) for p in h_body.physels if p.sign >= 0]
-        assert len(pos_physels) == 1
-        b = PhyselBody(f"scyl_matched_{k}", "rigid", pos_physels)
-        h_out = next(p for p in h_body.physels if p.sign >= 0)
-        assert np.allclose(b.physels[0].eps, h_out.eps) and np.allclose(b.physels[0].size, h_out.size)
-        assert np.allclose(b.physels[0].pos, h_out.pos) and np.allclose(b.physels[0].quat, h_out.quat)
+        pos_nuxels = [copy.deepcopy(p) for p in h_body.nuxels if p.sign >= 0]
+        assert len(pos_nuxels) == 1
+        b = NuxelBody(f"scyl_matched_{k}", "rigid", pos_nuxels)
+        h_out = next(p for p in h_body.nuxels if p.sign >= 0)
+        assert np.allclose(b.nuxels[0].eps, h_out.eps) and np.allclose(b.nuxels[0].size, h_out.size)
+        assert np.allclose(b.nuxels[0].pos, h_out.pos) and np.allclose(b.nuxels[0].quat, h_out.quat)
         payloads.append({
             "idx": idx, "category": "solid_cup_envelope", "gt_body": b, "gt_has_cavity": False,
             "matched_hollow_shape_id": f"hollow_cup_{k:03d}", "n_iters": n_iters,
         })
         idx += 1
-    # 7 TRUE ENVELOPE-MATCHED solid bowls: cloned directly from payloads[25..31] with ONLY negative physels deleted! (closes P0-D!)
+    # 7 TRUE ENVELOPE-MATCHED solid bowls: cloned directly from payloads[25..31] with ONLY negative nuxels deleted! (closes P0-D!)
     for k in range(7):
         h_body = payloads[25 + k]["gt_body"]
-        pos_physels = [copy.deepcopy(p) for p in h_body.physels if p.sign >= 0]
-        assert len(pos_physels) == 1
-        b = PhyselBody(f"sbowl_matched_{k}", "rigid", pos_physels)
-        h_out = next(p for p in h_body.physels if p.sign >= 0)
-        assert np.allclose(b.physels[0].eps, h_out.eps) and np.allclose(b.physels[0].size, h_out.size)
-        assert np.allclose(b.physels[0].pos, h_out.pos) and np.allclose(b.physels[0].quat, h_out.quat)
+        pos_nuxels = [copy.deepcopy(p) for p in h_body.nuxels if p.sign >= 0]
+        assert len(pos_nuxels) == 1
+        b = NuxelBody(f"sbowl_matched_{k}", "rigid", pos_nuxels)
+        h_out = next(p for p in h_body.nuxels if p.sign >= 0)
+        assert np.allclose(b.nuxels[0].eps, h_out.eps) and np.allclose(b.nuxels[0].size, h_out.size)
+        assert np.allclose(b.nuxels[0].pos, h_out.pos) and np.allclose(b.nuxels[0].quat, h_out.quat)
         payloads.append({
             "idx": idx, "category": "solid_bowl_envelope", "gt_body": b, "gt_has_cavity": False,
             "matched_hollow_shape_id": f"hollow_bowl_{25 + k:03d}", "n_iters": n_iters,
@@ -1246,12 +1246,12 @@ def run_bench7_v06(out_dir: Path, n_iters: int = 140, n_workers: int = 12) -> di
         "cavity_discovery_precision": float(prec),
         "cavity_discovery_recall": float(rec),
         "cavity_discovery_f1": float(f1),
-        "physel_heldout_rmse_mm": float(np.mean([r["physel_heldout_rmse_mm"] for r in rows])),
-        "physel_io_acc_pct": float(np.mean([r["physel_io_acc_pct"] for r in rows])),
+        "nuxel_heldout_rmse_mm": float(np.mean([r["nuxel_heldout_rmse_mm"] for r in rows])),
+        "nuxel_io_acc_pct": float(np.mean([r["nuxel_io_acc_pct"] for r in rows])),
         "hull_io_acc_pct": float(np.mean([r["hull_io_acc_pct"] for r in rows])),
         "tsdf_io_acc_pct": float(np.mean([r["tsdf_io_acc_pct"] for r in rows])),
-        "hollow_physel_cavity_recall_pct": float(np.mean([r["physel_cavity_recall_pct"] for r in hol])),
-        "hollow_physel_wall_specificity_pct": float(np.mean([r["physel_wall_specificity_pct"] for r in hol])),
+        "hollow_nuxel_cavity_recall_pct": float(np.mean([r["nuxel_cavity_recall_pct"] for r in hol])),
+        "hollow_nuxel_wall_specificity_pct": float(np.mean([r["nuxel_wall_specificity_pct"] for r in hol])),
         "hollow_hull_cavity_recall_pct": float(np.mean([r["hull_cavity_recall_pct"] for r in hol])),
         "hollow_tsdf_cavity_recall_pct": float(np.mean([r["tsdf_cavity_recall_pct"] for r in hol])),
         "hollow_tsdf_wall_specificity_pct": float(np.mean([r["tsdf_wall_specificity_pct"] for r in hol])),
@@ -1268,26 +1268,26 @@ def run_bench7_v06(out_dir: Path, n_iters: int = 140, n_workers: int = 12) -> di
         for r in rows
     ]
     cis = {
-        "Physel_minus_ConvexHull_hollow_cavity_recall_pp": paired_bootstrap_ci(
-            [r["physel_cavity_recall_pct"] for r in hol],
+        "Nuxel_minus_ConvexHull_hollow_cavity_recall_pp": paired_bootstrap_ci(
+            [r["nuxel_cavity_recall_pct"] for r in hol],
             [r["hull_cavity_recall_pct"] for r in hol],
             strata=[r["category"] for r in hol],
             seed=stable_seed("b7_ci1"),
         ),
-        "Physel_minus_RayTSDF_hollow_cavity_recall_pp": paired_bootstrap_ci(
-            [r["physel_cavity_recall_pct"] for r in hol],
+        "Nuxel_minus_RayTSDF_hollow_cavity_recall_pp": paired_bootstrap_ci(
+            [r["nuxel_cavity_recall_pct"] for r in hol],
             [r["tsdf_cavity_recall_pct"] for r in hol],
             strata=[r["category"] for r in hol],
             seed=stable_seed("b7_ci2"),
         ),
-        "Physel_minus_RayTSDF_hollow_wall_specificity_pp": paired_bootstrap_ci(
-            [r["physel_wall_specificity_pct"] for r in hol],
+        "Nuxel_minus_RayTSDF_hollow_wall_specificity_pp": paired_bootstrap_ci(
+            [r["nuxel_wall_specificity_pct"] for r in hol],
             [r["tsdf_wall_specificity_pct"] for r in hol],
             strata=[r["category"] for r in hol],
             seed=stable_seed("b7_ci4"),
         ),
-        "Physel_minus_RayTSDF_IO_all100_pp": paired_bootstrap_ci(
-            [r["physel_io_acc_pct"] for r in rows],
+        "Nuxel_minus_RayTSDF_IO_all100_pp": paired_bootstrap_ci(
+            [r["nuxel_io_acc_pct"] for r in rows],
             [r["tsdf_io_acc_pct"] for r in rows],
             clusters=env_clusters,
             strata=env_strata,
@@ -1345,7 +1345,7 @@ def main():
     t1 = time.perf_counter()
     print("[2/2] Running Bench 7-v2 (N=100, unified 10-cam ray sensor + Ray-Carved TSDF)...")
     b7 = run_bench7_v06(out, n_iters=140, n_workers=args.n_workers)
-    print(f"  Bench 7-v2 done in {time.perf_counter()-t1:.1f}s | TPR={b7['aggregate']['cavity_discovery_tpr_pct']:.1f}%, FPR={b7['aggregate']['cavity_discovery_fpr_pct']:.1f}% (env_fp={b7['aggregate']['envelope_matched_solid_fp']}/15), CavRec Physel={b7['aggregate']['hollow_physel_cavity_recall_pct']:.1f}% vs TSDF={b7['aggregate']['hollow_tsdf_cavity_recall_pct']:.1f}% vs Hull={b7['aggregate']['hollow_hull_cavity_recall_pct']:.1f}%")
+    print(f"  Bench 7-v2 done in {time.perf_counter()-t1:.1f}s | TPR={b7['aggregate']['cavity_discovery_tpr_pct']:.1f}%, FPR={b7['aggregate']['cavity_discovery_fpr_pct']:.1f}% (env_fp={b7['aggregate']['envelope_matched_solid_fp']}/15), CavRec Nuxel={b7['aggregate']['hollow_nuxel_cavity_recall_pct']:.1f}% vs TSDF={b7['aggregate']['hollow_tsdf_cavity_recall_pct']:.1f}% vs Hull={b7['aggregate']['hollow_hull_cavity_recall_pct']:.1f}%")
 
 
 if __name__ == "__main__":

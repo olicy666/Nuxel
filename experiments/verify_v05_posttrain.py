@@ -1,4 +1,4 @@
-"""Standalone Reproducible Post-Training Verification Script for Physel-3D v0.5 (Astra P1-D).
+"""Standalone Reproducible Post-Training Verification Script for Nuxel v0.5 (Astra P1-D).
 
 Verifies on saved artifacts:
 1. Exact token-by-token prefix masking equality of single-pass `_encode_mm_training_example` vs

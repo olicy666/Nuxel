@@ -1,9 +1,9 @@
-"""Deterministic canonicalization for Physel-3D worlds, bodies, and superquadric poses.
+"""Deterministic canonicalization for Nuxel worlds, bodies, and superquadric poses.
 
 Guarantees:
 1. Exact geometric invariance: max |sdf(C(W)) - sdf(W)| < 1e-8 m.
 2. Deterministic canonical uniqueness (up to exact continuous floating-point tie/symmetry equality)
-   across body permutations, physel permutations, quaternion sign flips (q -> -q), chiral
+   across body permutations, nuxel permutations, quaternion sign flips (q -> -q), chiral
    octahedral/dihedral superquadric symmetries, and axisymmetric cylinder yaw spins, and strict
    1-round idempotence under decimal codec quantization.
 3. Cycle-safe support-graph topological ordering via Tarjan SCC condensation + Morton 3D key.
@@ -17,8 +17,8 @@ from itertools import permutations, product
 import numpy as np
 
 from .interactions import BondEdge, ContactEdge, JointEdge
-from .primitives import ComplianceMode, Physel, PhyselBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
-from .world import PhyselWorld
+from .primitives import ComplianceMode, Nuxel, NuxelBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
+from .world import NuxelWorld
 
 
 REGIME_ORDER = {
@@ -95,8 +95,8 @@ def _canonicalize_axisymmetric_rot(R: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return R_canon, P_rel
 
 
-def canonicalize_physel(physel: Physel, mode: str = "closest_identity") -> Physel:
-    """Canonicalize a single Physel's local orientation and axis ordering without changing its SDF.
+def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
+    """Canonicalize a single Nuxel's local orientation and axis ordering without changing its SDF.
 
     Modes:
       - 'closest_identity' (v0.4 default): size-independent closest-to-identity geodesic selection over
@@ -104,7 +104,7 @@ def canonicalize_physel(physel: Physel, mode: str = "closest_identity") -> Physe
         Preserves upright world-aligned boxes/tables at q=[1,0,0,0] while maintaining exact O_24/D4 invariance.
       - 'size_sorted' (v0.3 legacy): sorts semi-axes sx >= sy >= sz (retained for controlled ablation).
     """
-    p = copy.deepcopy(physel)
+    p = copy.deepcopy(nuxel)
     R = quat_to_rotmat(p.quat)
     size = p.size.copy()
     e1, e2 = float(p.eps[0]), float(p.eps[1])
@@ -220,18 +220,18 @@ def morton3d(pos: np.ndarray, scale_ref: float = 0.1, bound: float = 12.0) -> in
 
 
 def canonicalize_body(
-    body: PhyselBody,
+    body: NuxelBody,
     scale_ref: float = 0.1,
-    rename_physels: bool = True,
+    rename_nuxels: bool = True,
     mode: str = "closest_identity",
-) -> tuple[PhyselBody, dict[str, str]]:
-    """Canonicalize all physels within a body and sort them deterministically (coarse-to-fine)."""
+) -> tuple[NuxelBody, dict[str, str]]:
+    """Canonicalize all nuxels within a body and sort them deterministically (coarse-to-fine)."""
     b = copy.deepcopy(body)
-    canon_physels = [canonicalize_physel(p, mode=mode) for p in b.physels]
+    canon_nuxels = [canonicalize_nuxel(p, mode=mode) for p in b.nuxels]
 
-    pid_to_p = {p.pid: p for p in canon_physels}
+    pid_to_p = {p.pid: p for p in canon_nuxels}
 
-    def _physel_base_key(p: Physel):
+    def _nuxel_base_key(p: Nuxel):
         vol = round(p.volume_estimate(), 7)
         qpos = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.pos)
         qsize = tuple(int(np.floor((v / max(scale_ref, 1e-6)) * 200.0 + 0.5)) for v in p.size)
@@ -259,7 +259,7 @@ def canonicalize_body(
         )
         return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, exact_geom, qmat)
 
-    def _physel_key(p: Physel):
+    def _nuxel_key(p: Nuxel):
         # Resolve full structural parent lineage independent of input pid names (cycle-guarded)
         lineage = []
         seen = {p.pid}
@@ -267,30 +267,30 @@ def canonicalize_body(
         while cur_pid is not None and cur_pid in pid_to_p and cur_pid not in seen:
             seen.add(cur_pid)
             parent_p = pid_to_p[cur_pid]
-            lineage.append(_physel_base_key(parent_p))
+            lineage.append(_nuxel_base_key(parent_p))
             cur_pid = parent_p.parent_pid
-        return (_physel_base_key(p), len(lineage), tuple(lineage))
+        return (_nuxel_base_key(p), len(lineage), tuple(lineage))
 
-    canon_physels.sort(key=_physel_key)
+    canon_nuxels.sort(key=_nuxel_key)
     pid_remap: dict[str, str] = {}
-    if rename_physels:
-        for idx, p in enumerate(canon_physels):
+    if rename_nuxels:
+        for idx, p in enumerate(canon_nuxels):
             new_pid = f"p{idx}"
             pid_remap[p.pid] = new_pid
             p.pid = new_pid
-        for p in canon_physels:
+        for p in canon_nuxels:
             if p.parent_pid is not None:
                 p.parent_pid = pid_remap.get(p.parent_pid, p.parent_pid)
     else:
-        for p in canon_physels:
+        for p in canon_nuxels:
             pid_remap[p.pid] = p.pid
-    b.physels = canon_physels
+    b.nuxels = canon_nuxels
     return b, pid_remap
 
 
-def _body_bounds_z(body: PhyselBody) -> tuple[float, float, np.ndarray, np.ndarray]:
-    """Conservative AABB min/max XY and Z bounds over solid physels."""
-    solids = [p for p in body.physels if p.sign >= 0] or body.physels
+def _body_bounds_z(body: NuxelBody) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """Conservative AABB min/max XY and Z bounds over solid nuxels."""
+    solids = [p for p in body.nuxels if p.sign >= 0] or body.nuxels
     mins, maxs = [], []
     for p in solids:
         R = np.abs(quat_to_rotmat(p.quat))
@@ -341,16 +341,16 @@ def _tarjan_scc(nodes: list[int], adj: dict[int, set[int]]) -> list[list[int]]:
 
 
 def canonicalize_world(
-    world: PhyselWorld,
+    world: NuxelWorld,
     rename_bodies: bool = False,
-    rename_physels: bool = True,
+    rename_nuxels: bool = True,
     compute_diag: bool = False,
     mode: str = "closest_identity",
-) -> PhyselWorld:
-    """Return a strictly canonicalized deep copy of a PhyselWorld.
+) -> NuxelWorld:
+    """Return a strictly canonicalized deep copy of a NuxelWorld.
 
     Steps:
-      1. Canonicalize each body's physels & poses (preserving SDF < 1e-8 m).
+      1. Canonicalize each body's nuxels & poses (preserving SDF < 1e-8 m).
       2. Build support + container + joint dependency graph; condense cycles via Tarjan SCCs.
       3. Deterministically sort SCCs (Kahn + tie-breaking by regime, Morton 3D, volume, size, full material/uncertainty).
       4. Centrally remap all (body_id, pid) references across container_id, parent_pid, interactions.
@@ -361,10 +361,10 @@ def canonicalize_world(
     if n_bodies == 0:
         return w
 
-    canon_bodies: list[PhyselBody] = []
+    canon_bodies: list[NuxelBody] = []
     pid_maps: dict[str, dict[str, str]] = {}
     for body in w.bodies:
-        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_physels=rename_physels, mode=mode)
+        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_nuxels=rename_nuxels, mode=mode)
         canon_bodies.append(cb)
         pid_maps[cb.id] = pmap
 
@@ -378,7 +378,7 @@ def canonicalize_world(
         vol = round(b.net_volume_estimate(), 6)
         mass = round(b.total_mass_belief().mean, 4)
         qcom = tuple(int(np.floor((v / scale_ref) * 200.0 + 0.5)) for v in com)
-        pid_rank = {p.pid: k for k, p in enumerate(b.physels)}
+        pid_rank = {p.pid: k for k, p in enumerate(b.nuxels)}
         p_sig = tuple(
             (
                 p.level,
@@ -405,7 +405,7 @@ def canonicalize_world(
                 round(float(p.belief.yield_force_n.mean), 12),
                 round(float(p.belief.yield_force_n.std), 12),
             )
-            for p in b.physels
+            for p in b.nuxels
         )
         fill_val = round(float(b.fill_ratio_belief.mean), 12) if b.fill_ratio_belief is not None else 0.0
         has_cont = 0 if b.container_id is None else 1

@@ -1,4 +1,4 @@
-# Physel-3D v0.6 Design Specification (Rev 2 — Post Astra-High Pre-Execution Audit)
+# Nuxel v0.6 Design Specification (Rev 2 — Post Astra-High Pre-Execution Audit)
 
 **Status**: Hardened after `gpt-6.3-astra --effort high` pre-execution audit (`P0-1`..`P0-19` + `P1-1`..`P1-14` + `G01`..`G08` all incorporated)  
 **Hardware Discipline (`G08`)**:
@@ -13,9 +13,9 @@
 ## 0. Phase 0 Mandatory Hard Gates (`G01`–`G08`)
 
 Every benchmark suite runs its Phase 0 gate script BEFORE formal evaluation and persists candidate/rejection statistics (`P1-14`):
-- **G01 (Geometry)**: Zero unsigned-distance IO degeneracy; unified input budget (same surface points + oriented normals + multi-view ray free-space) across representations; primary Physel-3D fitting uses unknown-`K` Auto-LOD (`max_physels=3`), with GT-`K` oracle only as secondary diagnostic.
+- **G01 (Geometry)**: Zero unsigned-distance IO degeneracy; unified input budget (same surface points + oriented normals + multi-view ray free-space) across representations; primary Nuxel fitting uses unknown-`K` Auto-LOD (`max_nuxels=3`), with GT-`K` oracle only as secondary diagnostic.
 - **G02 (Physics)**: Real `MuJoCo 4.1.0` on Linux x86_64 (`assert mujoco.__version__ == "4.1.0"`, zero silent analytical fallback); feasible non-crushing action windows verified upfront; no illegal initial states.
-- **G03 (Fairness)**: Unified `KnownInfoManifest` generates `Static_URDF`, `Blender_Code`, and `PhysIR` with field-by-field round-trip verification; byte-identical pre-interaction prompt check under hidden-truth swap; full **2×2 closed-loop factorial** isolating Representation vs Physics-Tooling.
+- **G03 (Fairness)**: Unified `KnownInfoManifest` generates `Static_URDF`, `Blender_Code`, and `NuxIR` with field-by-field round-trip verification; byte-identical pre-interaction prompt check under hidden-truth swap; full **2×2 closed-loop factorial** isolating Representation vs Physics-Tooling.
 - **G04 (LLM Protocol)**: Frozen prompt templates, greedy decoding (`do_sample=False`, `max_new_tokens=512`), exact model/tokenizer revision + chat template logged, strict single-JSON schema parser (no silent repair), unified `set_pose` patch whitelist, immediate termination on crush, full raw failure logs preserved.
 - **G05 (Leakage)**: Layered overlap audit against actual frozen training files:
   - `results_v04/corpus_train.jsonl` (1,200 rows, `sha256=3a0b2dcb2139...`)
@@ -34,18 +34,18 @@ Every benchmark suite runs its Phase 0 gate script BEFORE formal evaluation and 
 - **Scene Families (`seed = 60100`, 5 × 20 = 100 independent scenes)**:
   1. `rotated_rounded_box` (20): random extents `[0.04, 0.16] m`, `eps ∈ [0.15, 0.35]`, random 3D rotation.
   2. `rotated_cylinder` (20): random radius/height, `e1 ∈ [0.15, 0.30], e2 = 1.0`, random tilt `≤ 35°`.
-  3. `two_part_union` (20): randomized L-brackets & T-blocks (`K = 2` positive physels, random arm ratios & yaw).
+  3. `two_part_union` (20): randomized L-brackets & T-blocks (`K = 2` positive nuxels, random arm ratios & yaw).
   4. `multi_body_tabletop` (20): fixed table + 2–4 randomized dynamic/articulated bodies (target body evaluated on held-out split; all 20 worlds evaluated for full-scene compactness).
   5. **`non_superquadric_out_of_family` (20, closes `P0-2`)**: genuinely **non-superquadric** watertight meshes (`trimesh` tapered frustums / truncated pyramids and chamfered hexagonal prisms — cannot be represented with zero error by a single superquadric!), evaluated via exact `trimesh` signed distance & face normals so Bench 1 tests out-of-family approximation rather than purely native shapes!
 - **Eliminating Unsigned-Distance IO Degeneracy (`P0-1`)**:
   - **`PointCloud (Unoriented)`**: surface Euclidean RMSE & unsigned normal error `acos(|n_pred · n_gt|)` reported; IO Accuracy explicitly marked **`N/A`** (cannot define sign without normals).
-  - **`PointCloud (Oriented Normals)`**: genuine local signed-distance reconstruction `s(q) = sign(dot(q - p_nn, n_nn)) * ||q - p_nn||` using the exact same oriented surface normals provided to Physel-3D! Reports full IO Accuracy, Euclidean RMSE, and signed + unsigned normal error.
+  - **`PointCloud (Oriented Normals)`**: genuine local signed-distance reconstruction `s(q) = sign(dot(q - p_nn, n_nn)) * ||q - p_nn||` using the exact same oriented surface normals provided to Nuxel! Reports full IO Accuracy, Euclidean RMSE, and signed + unsigned normal error.
   - **`Voxel (1.5 cm)`**: signed volumetric occupancy grid (`-d` inside, `+d` outside) + Euclidean surface distance.
   - **`Mesh (ConvexHull)`**: exact watertight mesh signed distance & face normals.
   - **`Surface-Initialized Gaussian Splat Proxy (1,200 splats)`** (explicitly named as a surface-initialized proxy, NOT multi-view trained 3DGS; plus rate-distortion sweep at `{300, 1200}` splats per `P1-1`):
     - **Signed occupancy**: Gaussian density field `ρ(q) = sum_i exp(-0.5 * d_Maha^2)` with density threshold `τ` calibrated on a disjoint validation split (`seed = 60099`, 10 scenes) AND an oriented-splat signed projection variant; reports IO Accuracy, **true Euclidean surface distance RMSE** (nearest Gaussian surface/center Euclidean distance, NEVER raw Mahalanobis distance!), **5 mm Euclidean false-contact rate**, and signed + unsigned normal error!
-  - **`Physel-3D (Auto-LOD Primary, unknown K)`**: fits `K ∈ {1, 2, 3}` automatically WITHOUT knowing GT primitive count! (GT-`K` oracle fit logged separately as secondary diagnostic.)
-- **Strict Shared 3% Outlier Stress (`P0-2`)**: On all `N = 100` scenes, exact `n_outliers = round(0.03 * N_surface)` off-surface points (`d_gt > 0.03 m`, exact ratio logged) are injected into the **identical** observation set fed to BOTH `Gaussian Splat Proxy` and `Physel-3D (Auto-LOD)` (both with identical free-space points / normals).
+  - **`Nuxel (Auto-LOD Primary, unknown K)`**: fits `K ∈ {1, 2, 3}` automatically WITHOUT knowing GT primitive count! (GT-`K` oracle fit logged separately as secondary diagnostic.)
+- **Strict Shared 3% Outlier Stress (`P0-2`)**: On all `N = 100` scenes, exact `n_outliers = round(0.03 * N_surface)` off-surface points (`d_gt > 0.03 m`, exact ratio logged) are injected into the **identical** observation set fed to BOTH `Gaussian Splat Proxy` and `Nuxel (Auto-LOD)` (both with identical free-space points / normals).
 - **Resampling Unit**: Scene (`N = 100`), stratified by the 5 families (`B = 10,000`).
 
 ### 1.2 Bench 2-v2 (`N = 100`: 30 Twin Pairs + 20 Stratified SWAP + 20 Ultra-Fragile, `P0-3`, `P1-2`)
@@ -63,7 +63,7 @@ Every benchmark suite runs its Phase 0 gate script BEFORE formal evaluation and 
   3. `LCB-Simple-Safe (1-sigma LCB force cap, Uncalibrated-EKF)` (`P1-2`)
   4. `Uncalibrated-EKF (CBF Prober, w/o Robust Gating)`
   5. `Physical-Range + Chi2-Gated EKF (exact D² > χ²_{d,0.999}, CBF Prober)` (exact dimension-dependent Chi-square gate + physical range check!)
-  6. `Physel-3D (Full: CBF + Hierarchical SWAP Local Patch)`
+  6. `Nuxel (Full: CBF + Hierarchical SWAP Local Patch)`
 - **Metrics**: Cluster-level (`30` twin pairs) MAE reduction, `fragile_crush_rate_pct`, **safe task completion rate**, abstention rate, **risk–coverage curve**, **true SWAP friction drift (`|μ_post_anomaly - μ_pre_anomaly|`)** separate from final error, anomaly detection **Precision / Recall / F1** (over the 15 anomaly vs 5 genuine-global-change cases!), and `swap_patch_logged_pct` strictly labeled as mechanism diagnostic.
 
 ### 1.3 Bench 3-v2 (`N = 100`: 60 Cross-Gravity + 40 Split Cross-Scale in Real MuJoCo `4.1.0`, `P0-4`, `P1-3`, `P1-4`)
@@ -73,13 +73,13 @@ Every benchmark suite runs its Phase 0 gate script BEFORE formal evaluation and 
   - **20 Material-Preserving Physical Scaling cases (`P0-4`)**: `s ∈ [0.5, 2.0]` with `m'=s³m, k'=sk, F_y'=s²F_y` (explicitly evaluating physical robustness when gravity breaks geometric similarity!).
 - **Independent Code Paths (`P0-4`, `R2-P0-2`)**:
   - `SI-Units Analytical`: independently computes dimensional force from SI `(m_est, g_est, μ)`.
-  - `Dimensionless-Physel3D`: independently executes `m_hat = world.field.nondimensionalize(m_est, "mass") -> F_hat_lift = 1.40 * m_hat, F_hat_push = (mu + 0.45) * m_hat -> world.field.redimensionalize(F_hat, "force")` (valid for ANY `mass_ref_kg`, not only `mass_ref_kg == m`, and using the exact same public noisy estimate under 15% noise!). Asserted independent via unit test + numerical parity margin `|F_physel - F_si| < 1e-9 N` and trajectory equivalence within `±1.0 mm`.
+  - `Dimensionless-Nuxel`: independently executes `m_hat = world.field.nondimensionalize(m_est, "mass") -> F_hat_lift = 1.40 * m_hat, F_hat_push = (mu + 0.45) * m_hat -> world.field.redimensionalize(F_hat, "force")` (valid for ANY `mass_ref_kg`, not only `mass_ref_kg == m`, and using the exact same public noisy estimate under 15% noise!). Asserted independent via unit test + numerical parity margin `|F_nuxel - F_si| < 1e-9 N` and trajectory equivalence within `±1.0 mm`.
   - Plus `Earth-Hardcoded` & `No-Gravity-Field-Update`, AND fixed-seed **±15% multiplicative mass/gravity noise stress** shared identically across policies (`P1-3`).
 
 ### 1.4 Bench 5-v2 (`N = 100` Worlds × 20 Legal Symmetry Perturbations = `2,000` Trials, `P1-7`, `P1-8`)
 - **5 World Families × 20 = `100` Independent Worlds (`seed = 60500`)**: 20 single rotated superquadrics, 20 two-part unions, 20 hollow CSG cup/bowl worlds, 20 stacked + articulated drawer worlds, 20 bidirectional cyclic Tarjan-SCC worlds.
-- **Mathematically Legal Symmetries Only (`P1-8`)**: restrict axis permutations strictly to physically exact superquadric symmetry subgroups (e.g., full 24-element octahedral group when `e1 == e2`, Z-axial/180° flips when `e1 != e2`), PLUS body/physel ordering permutations and `q ↔ -q` sign flips!
-- **Multi-Level Verification (`P1-7`)**: verify exact canonical token string uniqueness, per-body/per-physel/per-edge reference integrity, AND worst union-SDF invariance error, with **World (`N = 100`)** as the bootstrap unit (`P0-18`).
+- **Mathematically Legal Symmetries Only (`P1-8`)**: restrict axis permutations strictly to physically exact superquadric symmetry subgroups (e.g., full 24-element octahedral group when `e1 == e2`, Z-axial/180° flips when `e1 != e2`), PLUS body/nuxel ordering permutations and `q ↔ -q` sign flips!
+- **Multi-Level Verification (`P1-7`)**: verify exact canonical token string uniqueness, per-body/per-nuxel/per-edge reference integrity, AND worst union-SDF invariance error, with **World (`N = 100`)** as the bootstrap unit (`P0-18`).
 
 ### 1.5 Bench 6-v2 (`N = 200` Procedural Worlds + Quaternion Boundary Stress in Real MuJoCo `4.1.0`, `P1-9`, `P1-10`)
 - **200 Stratified Procedural Worlds (`seed = 60600`)** + separate **40-world Quaternion/Boundary Stress Subset** (`180°`, `179.9°`, equal-max-component ties `[0.5,0.5,0.5,0.5]`, `q ↔ -q` flips, codec range edges).
@@ -94,7 +94,7 @@ Every benchmark suite runs its Phase 0 gate script BEFORE formal evaluation and 
     - Ray hit points + numerical surface normals = `surface_points`, `surface_normals` (fixed ray budget & identical surface tolerance).
     - Points sampled strictly along each ray *before* the hit (`t ∈ [0.15·t_hit, t_hit - 0.008 m]`) = `free_space_points` (naturally penetrates into real open cavities and bounces off solid lids without any GT label!).
 - **Baselines & Metrics (`P0-16`, `P1-11`)**:
-  - Compare **`Physel-3D Auto-LOD`**, **`Mesh (ConvexHull)`**, AND a **CPU Non-Convex `Multi-View Ray-Carved TSDF / Voxel Occupancy` baseline** built from the exact same depth rays!
+  - Compare **`Nuxel Auto-LOD`**, **`Mesh (ConvexHull)`**, AND a **CPU Non-Convex `Multi-View Ray-Carved TSDF / Voxel Occupancy` baseline** built from the exact same depth rays!
   - Evaluate **held-out surface RMSE** (disjoint surface points, never fitting residuals), **held-out IO accuracy**, **cavity discovery TP/FP/F1**, **cavity free-space recall** AND **wall occupancy specificity** (preventing empty-space cheating!), and **GT-rim open SDF** (queried at GT rim coordinates, never predicted coordinates).
   - Explicitly note (`P1-11`) that Bench 7 evaluates **CSG geometric cavity reconstruction** (not MuJoCo inner-cavity collision, since `mujoco_bridge.py` currently uses outer collision envelopes with cavity-carved inertia).
 
@@ -127,20 +127,20 @@ All full-information representations are generated deterministically from one **
 - **Equal-Information Open-Loop Comparison (1 round, NO `include_diagnostics` leak!)**:
   3. `Static_URDF` (complete URDF XML with exact gravity, pose/rpy, size, mass, friction, yield, joint limits/damping/friction, and prior `std` XML comments)
   4. `Blender_Code` (complete procedural Blender Python script with exact same gravity, pose, size, mass, friction, yield, joint, and prior `std` parameters)
-  5. `Physel3D_OpenLoop` (clean `PhysIR` YAML without diagnostic hints)
+  5. `Nuxel_OpenLoop` (clean `NuxIR` YAML without diagnostic hints)
 - **Strict 2×2 Closed-Loop Factorial (4 rounds, identical `remaining_rounds` notice, final-round no-probe rule, immediate termination on crush!)**:
   6. `Blender_Code_ClosedLoop_Raw` (`enable_calibration=False, enable_cbf=False, feedback_mode='raw'`)
-  7. `Physel3D_ClosedLoop_Raw` (`enable_calibration=False, enable_cbf=False, feedback_mode='raw'`)
+  7. `Nuxel_ClosedLoop_Raw` (`enable_calibration=False, enable_cbf=False, feedback_mode='raw'`)
   8. `Blender_Code_ClosedLoop_Full` (`enable_calibration=True, enable_cbf=True, enable_probe_recommendation=True, enable_dynamic_representation=True`)
-  9. `Physel3D_ClosedLoop_Full` (`enable_calibration=True, enable_cbf=True, enable_probe_recommendation=True, enable_dynamic_representation=True`)
+  9. `Nuxel_ClosedLoop_Full` (`enable_calibration=True, enable_cbf=True, enable_probe_recommendation=True, enable_dynamic_representation=True`)
 
 ### 2.3 Phase 0 Three-Layer Oracles & Pre-Registered Confirmatory Statistics (`P0-8B`, `P0-9`, `P0-19`)
 - **Three-Layer Phase 0 Oracles**: (1) `Hidden-GT Oracle` (`100/100` target verifying every task is physically solvable), (2) `Public-Info + Probe Oracle` (verifying safe MuJoCo probing solves uncertain tasks within 4 rounds), (3) `Constant / Prior-Only Policy` (verifying uncertain tasks are NOT trivially solved by fixed actions or prior mean).
 - **Pre-Registered Primary Confirmatory Comparisons (3 Comparisons, Holm–Bonferroni FWER `α = 0.05`)**:
-  1. `Physel3D_OpenLoop` vs `Blender_Code` (open-loop representation effect)
-  2. `Physel3D_OpenLoop` vs `Static_URDF` (open-loop representation effect vs robotics standard)
-  3. `Physel3D_ClosedLoop_Full` vs `Blender_Code_ClosedLoop_Full` (tool-matched closed-loop representation effect)
-- **Secondary / Exploratory Comparisons** (clearly labeled as secondary): `Physel3D_ClosedLoop_Raw` vs `Blender_Code_ClosedLoop_Raw`, tool-effect `Full` vs `Raw`, and vs geometry-only controls `PointCloud_Summary` / `3DGS_Summary`.
+  1. `Nuxel_OpenLoop` vs `Blender_Code` (open-loop representation effect)
+  2. `Nuxel_OpenLoop` vs `Static_URDF` (open-loop representation effect vs robotics standard)
+  3. `Nuxel_ClosedLoop_Full` vs `Blender_Code_ClosedLoop_Full` (tool-matched closed-loop representation effect)
+- **Secondary / Exploratory Comparisons** (clearly labeled as secondary): `Nuxel_ClosedLoop_Raw` vs `Blender_Code_ClosedLoop_Raw`, tool-effect `Full` vs `Raw`, and vs geometry-only controls `PointCloud_Summary` / `3DGS_Summary`.
 - **Full Diagnostics**: per-family (`25/25/25/13/12`) breakdown, exact McNemar discordant counts `(b, c)`, raw + Holm-adjusted `p`, paired 95% Bootstrap CI (plus boundary-safe Wilson/Newcombe intervals), `first_try_crush_rate`, `ever_crushed_rate`, `schema_valid_rate`, `last_round_probe_rate`, `no_execution_rate`, `repeated_action_rate`, `cbf_rejection_rate`, real Qwen3-VL BPE token counts (rep-only, full prompt, cumulative multi-round, output), and separated prefill/gen/MuJoCo latency.
 
 ---

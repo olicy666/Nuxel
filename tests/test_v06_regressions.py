@@ -1,4 +1,4 @@
-"""Regression test suite for Physel-3D v0.6 scale-up rigor gates, statistics,
+"""Regression test suite for Nuxel v0.6 scale-up rigor gates, statistics,
 zero-leakage Bench 4-v2 manifests/enforcement, non-superquadric MeshRep safety,
 Bench 7-v2 conservative ray-marching & RayCarvedTSDF, and Bench 11-v2 bounded non-divisible sampling."""
 
@@ -30,12 +30,12 @@ from experiments.run_v06_bench1_7_geom import (
     _unified_multiview_raycast,
 )
 from experiments.run_v06_bench2_3_5_6_phys import run_bench2_v06
-from physel3d.baselines.representations import MeshRep
-from physel3d.bridges.llm_loop import parse_strict_llm_json
-from physel3d.factory import make_hollow_vessel
-from physel3d.primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_to_rotmat
-from physel3d.v05_stress import check_obs_non_divisible
-from physel3d.v06_bench4 import (
+from nuxel.baselines.representations import MeshRep
+from nuxel.bridges.llm_loop import parse_strict_llm_json
+from nuxel.factory import make_hollow_vessel
+from nuxel.primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_to_rotmat
+from nuxel.v05_stress import check_obs_non_divisible
+from nuxel.v06_bench4 import (
     BENCH4_CONDITION_SPECS,
     build_bench4_prompts,
     build_known_manifest,
@@ -44,18 +44,18 @@ from physel3d.v06_bench4 import (
     generate_bench4_v06_tasks,
     manifest_to_3dgs_summary,
     manifest_to_blender_code,
-    manifest_to_physir,
+    manifest_to_nuxir,
     manifest_to_urdf,
     manifest_to_pointcloud_summary,
     mujoco_real_probe,
     parse_blender_to_manifest,
-    parse_physir_to_manifest,
+    parse_nuxir_to_manifest,
     parse_urdf_to_manifest,
     quat_from_axis_angle_deg,
     render_bench4_rep,
     verify_manifest_roundtrip,
 )
-from physel3d.v06_stats import (
+from nuxel.v06_stats import (
     chi2_threshold,
     cluster_bootstrap_mean_ci95,
     exact_mcnemar,
@@ -129,7 +129,7 @@ def test_bench4_half_angle_quat_manifest_and_swap_invariance():
         t2 = copy.deepcopy(t)
         t2["true_params"] = {"mass_kg": 8.88, "friction": 0.95, "stiffness_npm": 7777.0, "yield_force_n": 88.8}
         m2 = build_known_manifest(t2["world"])
-        for ser in (manifest_to_physir, manifest_to_urdf, manifest_to_blender_code, manifest_to_pointcloud_summary, manifest_to_3dgs_summary):
+        for ser in (manifest_to_nuxir, manifest_to_urdf, manifest_to_blender_code, manifest_to_pointcloud_summary, manifest_to_3dgs_summary):
             assert sha256_text(ser(m1)) == sha256_text(ser(m2)), f"Hidden-truth swap leaked in {ser.__name__}"
 
 
@@ -218,7 +218,7 @@ def test_strict_nondiv_noisy_str_enforces_bounds():
 def test_v06_1_bench2_swap_equal_3probe_budget_and_cluster_ci(tmp_path):
     res = run_bench2_v06(tmp_path)
     assert res["swap_equal_3probe_budget_verified"] is True
-    p3d = "Physel-3D (Full: CBF + Hierarchical SWAP)"
+    p3d = "Nuxel (Full: CBF + Hierarchical SWAP)"
     assert res["aggregate"][p3d]["swap_probes_used_unique"] == [3]
     assert res["aggregate"][p3d]["swap_detection_f1"] >= 0.85
     assert "twin_safe_calibration_cluster_ci95" in res["aggregate"][p3d]
@@ -235,7 +235,7 @@ def test_v06_1_bench4_structured_3way_roundtrip_900_swap_and_strict_json():
     for t in tasks:
         m = t["manifest"]
         assert verify_manifest_roundtrip(m), f"3-way structured roundtrip failed on {t['task_id']}"
-        assert parse_physir_to_manifest(manifest_to_physir(m))["target"]["eps"] == m["target"]["eps"]
+        assert parse_nuxir_to_manifest(manifest_to_nuxir(m))["target"]["eps"] == m["target"]["eps"]
         assert parse_urdf_to_manifest(manifest_to_urdf(m))["target"]["pid"] == m["target"]["pid"]
         assert parse_blender_to_manifest(manifest_to_blender_code(m))["target"]["regime"] == m["target"]["regime"]
 
@@ -287,8 +287,8 @@ def test_v06_1_bench7_exact_matched_clone_and_independent_per_ray_ref():
                          stiffness_npm=GaussianParam(1500.0, 50.0), damping_ratio=GaussianParam(0.6, 0.05),
                          yield_force_n=GaussianParam(15.0, 1.0))
     bowl = make_hollow_vessel("bowl", "rigid", (0.0, 0.0), 0.065, 0.050, 0.010, bel, is_bowl=True)
-    matched_solid = PhyselBody("solid_bowl", "rigid", [copy.deepcopy(p) for p in bowl.physels if p.sign >= 0])
-    assert np.allclose(matched_solid.physels[0].eps, bowl.physels[0].eps)
+    matched_solid = NuxelBody("solid_bowl", "rigid", [copy.deepcopy(p) for p in bowl.nuxels if p.sign >= 0])
+    assert np.allclose(matched_solid.nuxels[0].eps, bowl.nuxels[0].eps)
     obs = _unified_multiview_raycast(bowl, seed=60705, dt=0.0015)
     rv = _independent_reference_ray_check(bowl, obs["ray_records"], obs["center"], obs["radius"], dt_ref=0.00025)
     assert rv["n_rays"] == len(obs["ray_records"])
@@ -300,12 +300,12 @@ def test_v06_1_bench12_strict_bijective_rgb_shuffle():
     dummy_te100 = []
     for i in range(52):
         dummy_te100.append({
-            "id": f"s_{i:02d}", "physir_json": f"ps_{i}", "prompt_mm_si": f"si_{i}", "prompt_mm_hard": f"h_{i}",
+            "id": f"s_{i:02d}", "nuxir_json": f"ps_{i}", "prompt_mm_si": f"si_{i}", "prompt_mm_hard": f"h_{i}",
             "meta": {"objects": [{"id": 0}]},
         })
     for i in range(48):
         dummy_te100.append({
-            "id": f"t_{i:02d}", "physir_json": f"pt_{i}", "prompt_mm_si": f"sit_{i}", "prompt_mm_hard": f"ht_{i}",
+            "id": f"t_{i:02d}", "nuxir_json": f"pt_{i}", "prompt_mm_si": f"sit_{i}", "prompt_mm_hard": f"ht_{i}",
             "meta": {"objects": [{"id": 0}, {"id": 1}]},
         })
     shuf = build_bijective_rgb_shuffle_100(dummy_te100)
@@ -333,8 +333,8 @@ def test_v06_1_exact_kkt_ellipsoid_closest_point_and_composite():
         return float(np.linalg.norm(np.array([px, py, pz]) - x))
 
     # 1. Exact Astra Round-2 anisotropic ellipsoid counterexamples (including 4.9049 mm < 5 mm threshold point!)
-    p = Physel("p0", [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.100, 0.050, 0.025], [1.0, 1.0])
-    ad = SignedRepAdapter(PhyselBody("ell", "rigid", [p]), is_body=True)
+    p = Nuxel("p0", [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.100, 0.050, 0.025], [1.0, 1.0])
+    ad = SignedRepAdapter(NuxelBody("ell", "rigid", [p]), is_body=True)
     ce_pts = np.array([
         [0.090, 0.0270, 0.010],
         [0.083, 0.0360, 0.011],
@@ -349,8 +349,8 @@ def test_v06_1_exact_kkt_ellipsoid_closest_point_and_composite():
     rng = np.random.default_rng(123)
     qrot = rng.normal(size=4)
     qrot /= np.linalg.norm(qrot)
-    p_rot = Physel("p1", [0.02, -0.01, 0.03], qrot.tolist(), [0.100, 0.050, 0.025], [1.0, 1.0])
-    ad_rot = SignedRepAdapter(PhyselBody("ell_rot", "rigid", [p_rot]), is_body=True)
+    p_rot = Nuxel("p1", [0.02, -0.01, 0.03], qrot.tolist(), [0.100, 0.050, 0.025], [1.0, 1.0])
+    ad_rot = SignedRepAdapter(NuxelBody("ell_rot", "rigid", [p_rot]), is_body=True)
     R = quat_to_rotmat(p_rot.quat)
     q_loc = rng.uniform([-0.12, -0.07, -0.04], [0.12, 0.07, 0.04], size=(120, 3))
     q_w = q_loc @ R.T + p_rot.pos

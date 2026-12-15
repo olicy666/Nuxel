@@ -1,4 +1,4 @@
-"""Benchmark 8 (Stage A): Single-RTX-4090 direct zero-Blender LLM-to-Physel-3D token scaling (LoRA).
+"""Benchmark 8 (Stage A): Single-RTX-4090 direct zero-Blender LLM-to-Nuxel token scaling (LoRA).
 
 Runs in the server Python environment with torch bf16 + transformers + peft.
 Evaluates:
@@ -26,8 +26,8 @@ import torch
 
 
 SYSTEM_PROMPT = (
-    "You are a direct Physel-3D world generator. Given a natural-language physical scene specification, "
-    "directly output the discrete Physel-3D world token sequence enclosed in <W> and </W> without using "
+    "You are a direct Nuxel world generator. Given a natural-language physical scene specification, "
+    "directly output the discrete Nuxel world token sequence enclosed in <W> and </W> without using "
     "Blender or external code. Every F line has 6 bin integers, every B line has regime container fill, "
     "every P line has 20 bin integers, and every EJ line has 7 bin integers."
 )

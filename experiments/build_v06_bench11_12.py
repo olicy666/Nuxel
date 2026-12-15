@@ -1,4 +1,4 @@
-"""Physel-3D v0.6 Tier C Builder & Phase 0 Auditor:
+"""Nuxel v0.6 Tier C Builder & Phase 0 Auditor:
 - Bench 11-v2: N=100 brand-new OOD worlds (Clean4-Elastic-100, Noisy1.5%-100, UnseenIrregDx-100)
   + Stress-CF80-WideNoisy (20/subtype, 12 fwd + 8 rev stiffness tiers -> certified exact <=25.0% bound!)
 - Bench 12-v2: N=100 stratified OOD worlds (13/13/13/13/24/24 -> 48 2-object worlds!)
@@ -21,18 +21,18 @@ from typing import Any
 
 import numpy as np
 
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.canonical import canonicalize_world
-from physel3d.factory import (
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.canonical import canonicalize_world
+from nuxel.factory import (
     MATERIAL_BANDS,
     V04_GRAVITY_BANDS,
     V04_NORMAL_LOAD_BANDS,
     generate_v04_corpus,
 )
-from physel3d.field import PhysicsField
-from physel3d.primitives import GaussianParam, MaterialBelief, Physel, PhyselBody
-from physel3d.tokenizer import decode_world_codec, encode_world_codec
-from physel3d.v05_multimodal import (
+from nuxel.field import PhysicsField
+from nuxel.primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody
+from nuxel.tokenizer import decode_world_codec, encode_world_codec
+from nuxel.v05_multimodal import (
     MM_COLOR_NAMES,
     MM_FAMILIES,
     _make_belief,
@@ -48,7 +48,7 @@ from physel3d.v05_multimodal import (
     render_mm_world_views_bpy,
     sample_decorrelated_mm_world,
 )
-from physel3d.v05_stress import (
+from nuxel.v05_stress import (
     V05_STIFF_CF_FORWARD,
     V05_STIFF_CF_REVERSE,
     V05_STRESS_IRREG_DX_MM,
@@ -61,8 +61,8 @@ from physel3d.v05_stress import (
     is_probe_strictly_elastic,
     repair_v04_elastic_probes,
 )
-from physel3d.v06_stats import runtime_metadata, sha256_file, sha256_text
-from physel3d.world import PhyselWorld
+from nuxel.v06_stats import runtime_metadata, sha256_file, sha256_text
+from nuxel.world import NuxelWorld
 
 
 def _load_jsonl(path: Path) -> list[dict]:
@@ -307,8 +307,8 @@ def build_bijective_rgb_shuffle_100(te100: list[dict]) -> list[dict]:
             "prompt_mm_hard": r["prompt_mm_hard"],
             "prompt_mm_si_sha256": sha256_text(r["prompt_mm_si"]),
             "prompt_mm_hard_sha256": sha256_text(r["prompt_mm_hard"]),
-            "image_gt_physir": src["physir_json"],
-            "text_gt_physir": r["physir_json"],
+            "image_gt_nuxir": (src.get("nuxir_json") or src["physir_json"]),
+            "text_gt_nuxir": (r.get("nuxir_json") or r["physir_json"]),
             "image_meta": src["meta"],
             "text_meta": r["meta"],
         }
@@ -339,7 +339,7 @@ def _build_cf80_wide_noisy(seed: int, verify_mj: bool, exclude_hashes: set[str])
 
     def _build_rigid_w(g_mag, tx, ty, x, y, sx, sy, sz, m, mu, k, yf, rel_m, n_ld, dx_mm):
         tz = 0.05
-        table = PhyselBody("table", "fixed", [Physel("top", [0, 0, -tz], [1, 0, 0, 0], [tx, ty, tz], [0.12, 0.12])])
+        table = NuxelBody("table", "fixed", [Nuxel("top", [0, 0, -tz], [1, 0, 0, 0], [tx, ty, tz], [0.12, 0.12])])
         bel = MaterialBelief(
             mass_kg=GaussianParam(m, round(m * rel_m, 4)),
             friction=GaussianParam(mu, round(mu * 0.15, 4)),
@@ -347,9 +347,9 @@ def _build_cf80_wide_noisy(seed: int, verify_mj: bool, exclude_hashes: set[str])
             damping_ratio=GaussianParam(0.6, 0.05),
             yield_force_n=GaussianParam(yf, round(yf * 0.12, 2)),
         )
-        obj = PhyselBody("block", "rigid", [Physel("p0", [x, y, round(sz + 0.001, 4)], [1, 0, 0, 0], [sx, sy, sz], [0.2, 0.2], belief=bel)])
+        obj = NuxelBody("block", "rigid", [Nuxel("p0", [x, y, round(sz + 0.001, 4)], [1, 0, 0, 0], [sx, sy, sz], [0.2, 0.2], belief=bel)])
         g_band = "test_interp" if g_mag < 9.0 else "test_extrap"
-        w = PhyselWorld(field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0, 0, -g_mag)), bodies=[table, obj])
+        w = NuxelWorld(field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0, 0, -g_mag)), bodies=[table, obj])
         meta = {
             "archetype": "planetary_lift_scene", "gravity_key": g_band, "gravity_band": g_band,
             "gravity_name": f"World(g={g_mag:.2f})", "gravity_z": -g_mag, "scale_ref_m": 0.10,
@@ -363,8 +363,8 @@ def _build_cf80_wide_noisy(seed: int, verify_mj: bool, exclude_hashes: set[str])
         return w, meta
 
     def _pack(rec_id, pair_id, cf_type, role, slot, hi_slot, w, meta, obs_obj, extra=None):
-        cw = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-        pj = cw.to_physir("json", include_diagnostics=False)
+        cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+        pj = cw.to_nuxir("json", include_diagnostics=False)
         wh = hashlib.sha256(pj.encode("utf-8")).hexdigest()[:16]
         w_q, _, oq = build_observed_quotient_world_and_calc(cw, meta, [obs_obj])
         targets = {c: encode_world_codec(cw, c, canonicalize=True, canon_mode="closest_identity")
@@ -373,7 +373,7 @@ def _build_cf80_wide_noisy(seed: int, verify_mj: bool, exclude_hashes: set[str])
             "id": rec_id, "split": "counterfactual_v06", "suite": "stress_cf80",
             "world_hash": wh, "archetype": "planetary_lift_scene", "gravity_band": meta["gravity_band"],
             "cf_pair_id": pair_id, "cf_type": cf_type, "cf_arm": role, "cf_disp_slot": slot,
-            "cf_expected_high_slot": hi_slot, "physir_json": pj, "meta": meta,
+            "cf_expected_high_slot": hi_slot, "nuxir_json": pj, "meta": meta,
             "obs_measurements": [obs_obj], "obs_quotients": oq,
             "obs_oracle_full_decimal": encode_world_codec(w_q, "full_decimal", canonicalize=True),
             "prompt_derived_hard": describe_derived_hard_from_obs(meta, [obs_obj], style=2),
@@ -671,8 +671,8 @@ def build_bench11_v06(out_dir: Path, verify_mj: bool = True) -> dict:
 # ==============================================================================
 
 def _render_mm_worker(task):
-    rec_id, physir_json, meta, rgb_root_str, samples = task
-    w = PhyselWorld.from_physir(physir_json, fmt="json")
+    rec_id, nuxir_json, meta, rgb_root_str, samples = task
+    w = NuxelWorld.from_nuxir(nuxir_json, fmt="json")
     out_paths = {v: str(Path(rgb_root_str) / f"{rec_id}_{v}.png") for v in ("oblique_full", "topdown_zoom")}
     if all(Path(p).exists() and Path(p).stat().st_size > 2000 for p in out_paths.values()):
         return rec_id, out_paths
@@ -723,8 +723,8 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
                 if any(not all(is_probe_strictly_elastic(o["stiffness"], o["yield_f"], o["probe_normal_n"], o["probe_dx_mm"])) for o in meta["objects"]):
                     rejected += 1
                     continue
-                cw = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-                wh = hashlib.sha256(cw.to_physir("json", include_diagnostics=False).encode("utf-8")).hexdigest()[:16]
+                cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+                wh = hashlib.sha256(cw.to_nuxir("json", include_diagnostics=False).encode("utf-8")).hexdigest()[:16]
                 if wh in seen_hashes:
                     rejected += 1
                     continue
@@ -765,12 +765,12 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
             fobj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0, 0, -g_mag))
             b_hol, m_hol = _make_hollow_obj("obj0", reg, shape_h, (x, y), r, h, wall, mat, color)
             eps_s = [0.85, 1.00] if is_bowl else [0.20, 1.00]
-            b_sol = PhyselBody("obj0", reg, [Physel("p0", [x, y, round(h + 0.001, 4)], [1, 0, 0, 0], [r, r, h], eps_s,
+            b_sol = NuxelBody("obj0", reg, [Nuxel("p0", [x, y, round(h + 0.001, 4)], [1, 0, 0, 0], [r, r, h], eps_s,
                                                     belief=_make_belief(mat["mass"], mat["friction"], mat["stiffness"], mat["yield_f"], rel_m=mat["rel_m"]))])
             m_sol = {**m_hol, "kind": "solid_cyl", "hollow": False}
             m_sol.pop("wall", None)
-            w_hol = PhyselWorld(field=fobj, bodies=[_table_body(tx, ty, tz), b_hol])
-            w_sol = PhyselWorld(field=copy.deepcopy(fobj), bodies=[_table_body(tx, ty, tz), b_sol])
+            w_hol = NuxelWorld(field=fobj, bodies=[_table_body(tx, ty, tz), b_hol])
+            w_sol = NuxelWorld(field=copy.deepcopy(fobj), bodies=[_table_body(tx, ty, tz), b_sol])
             if verifier is not None:
                 ra, rb = verifier.verify_rollout(w_hol, duration_s=0.30), verifier.verify_rollout(w_sol, duration_s=0.30)
                 if not (ra["passed"] and ra.get("rest_stable", True) and rb["passed"] and rb.get("rest_stable", True)):
@@ -813,8 +813,8 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
             m2s["stacked_on"] = "obj0"
             b1p, m1p = _make_solid_obj("obj0", reg1, "solid_box", (x1, y1), 0.0, (sx1, sy1, sz1), mat1, str(cols[0]))
             b2p, m2p = _make_solid_obj("obj1", reg2, "solid_box", (x2_s, y2_s), 0.0, (sx2, sy2, sz2), mat2, str(cols[1]))
-            w_st = PhyselWorld(field=fobj, bodies=[_table_body(tx, ty, tz), b1s, b2s])
-            w_sd = PhyselWorld(field=copy.deepcopy(fobj), bodies=[_table_body(tx, ty, tz), b1p, b2p])
+            w_st = NuxelWorld(field=fobj, bodies=[_table_body(tx, ty, tz), b1s, b2s])
+            w_sd = NuxelWorld(field=copy.deepcopy(fobj), bodies=[_table_body(tx, ty, tz), b1p, b2p])
             if verifier is not None:
                 ra, rb = verifier.verify_rollout(w_st, duration_s=0.30), verifier.verify_rollout(w_sd, duration_s=0.30)
                 if not (ra["passed"] and ra.get("rest_stable", True) and rb["passed"] and rb.get("rest_stable", True)):
@@ -853,8 +853,8 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
             fobj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0, 0, -g_mag))
             b_th, m_th = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thin, mat, color)
             b_tk, m_tk = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thick, mat, color)
-            w_th = PhyselWorld(field=fobj, bodies=[_table_body(tx, ty, tz), b_th])
-            w_tk = PhyselWorld(field=copy.deepcopy(fobj), bodies=[_table_body(tx, ty, tz), b_tk])
+            w_th = NuxelWorld(field=fobj, bodies=[_table_body(tx, ty, tz), b_th])
+            w_tk = NuxelWorld(field=copy.deepcopy(fobj), bodies=[_table_body(tx, ty, tz), b_tk])
             if verifier is not None:
                 ra, rb = verifier.verify_rollout(w_th, duration_s=0.30), verifier.verify_rollout(w_tk, duration_s=0.30)
                 if not (ra["passed"] and ra.get("rest_stable", True) and rb["passed"] and rb.get("rest_stable", True)):
@@ -903,29 +903,29 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
         o0, o1 = m_sw["objects"][0], m_sw["objects"][1]
         for key in ("regime", "mass", "rel_m", "friction", "stiffness", "yield_f", "probe_normal_n", "probe_dx_mm"):
             o0[key], o1[key] = o1[key], o0[key]
-        # Build swapped GT PhyselWorld (match canonicalized dyn bodies to original meta objects by 3D pos!)
-        w_orig = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        # Build swapped GT NuxelWorld (match canonicalized dyn bodies to original meta objects by 3D pos!)
+        w_orig = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
         dyn = [b for b in w_orig.bodies if b.regime != "fixed"]
         for b in dyn:
-            p0 = next(p for p in b.physels if p.sign >= 0)
+            p0 = next(p for p in b.nuxels if p.sign >= 0)
             dists = [np.linalg.norm(p0.pos - np.array([o["x"], o["y"], o["z"]])) for o in r["meta"]["objects"]]
             oi = int(np.argmin(dists))
             o_new = m_sw["objects"][oi]
             b.regime = o_new["regime"]
-            for p in b.physels:
+            for p in b.nuxels:
                 if p.sign >= 0:
                     p.belief = _make_belief(o_new["mass"], o_new["friction"], o_new["stiffness"], o_new["yield_f"], rel_m=o_new["rel_m"])
                 else:
                     p.belief = _make_belief(0.0, o_new["friction"], o_new["stiffness"], o_new["yield_f"], rel_m=0.0)
-        cw_sw = canonicalize_world(w_orig, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
+        cw_sw = canonicalize_world(w_orig, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
         binding_swap.append({
             "id": f"gnd6_bswap_{r['id']}", "archetype": r["archetype"], "intervention": "binding_swap",
             "image_source_id": r["id"], "source_id": r["id"],
             "prompt_mm_si": describe_mm_prompt(m_sw, mode="mm_si"),
             "prompt_mm_hard": describe_mm_prompt(m_sw, mode="mm_hard"),
-            "physir_json": cw_sw.to_physir("json", include_diagnostics=False),
-            "swapped_gt_physir": cw_sw.to_physir("json", include_diagnostics=False),
-            "orig_gt_physir": r["physir_json"],
+            "nuxir_json": cw_sw.to_nuxir("json", include_diagnostics=False),
+            "swapped_gt_nuxir": cw_sw.to_nuxir("json", include_diagnostics=False),
+            "orig_gt_nuxir": (r.get("nuxir_json") or r["physir_json"]),
             "swapped_meta": m_sw,
             "orig_meta": r["meta"],
         })
@@ -954,7 +954,7 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
     render_time_s = 0.0
     if not skip_render:
         t0 = time.perf_counter()
-        rtasks = [(r["id"], r["physir_json"], r["meta"], str(rgb_dir), samples) for r in te100 + vcf60 + color_perm]
+        rtasks = [(r["id"], (r.get("nuxir_json") or r["physir_json"]), r["meta"], str(rgb_dir), samples) for r in te100 + vcf60 + color_perm]
         print(f"[Bench 12-v2] Rendering {len(rtasks)} worlds ({len(rtasks)*2} 448x448 Cycles CPU PNGs) across {workers} workers...", flush=True)
         pmap = {}
         with cf.ProcessPoolExecutor(max_workers=workers) as ex:

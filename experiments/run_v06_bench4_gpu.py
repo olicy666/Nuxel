@@ -1,4 +1,4 @@
-"""Physel-3D v0.6 Tier B Runner: N=100 Stratified Zero-Leakage Bench 4-v2 (9 Conditions,
+"""Nuxel v0.6 Tier B Runner: N=100 Stratified Zero-Leakage Bench 4-v2 (9 Conditions,
 Strict 2x2 Closed-Loop Factorial) using Batched Frozen Qwen3-VL-4B-Instruct on 1 Single Free GPU."""
 
 from __future__ import annotations
@@ -15,9 +15,9 @@ from typing import Any
 
 import numpy as np
 
-from physel3d.bridges.llm_loop import parse_strict_llm_json
-from physel3d.dynamics import HierarchicalBayesianCalibrator
-from physel3d.v06_bench4 import (
+from nuxel.bridges.llm_loop import parse_strict_llm_json
+from nuxel.dynamics import HierarchicalBayesianCalibrator
+from nuxel.v06_bench4 import (
     BENCH4_CONDITION_SPECS as CONDITION_SPECS,
     build_bench4_prompts,
     compute_bench4_tasks_sha256,
@@ -28,7 +28,7 @@ from physel3d.v06_bench4 import (
     render_bench4_rep as _render_rep,
     run_bench4_phase0_gates,
 )
-from physel3d.v06_stats import (
+from nuxel.v06_stats import (
     exact_mcnemar,
     holm_bonferroni,
     paired_bootstrap_ci,
@@ -187,7 +187,7 @@ class MuJoCoWorkerClient:
             return mujoco_real_probe(world, truth, probe_action, task_id, call_idx)
         req = {
             "cmd": "probe",
-            "world_physir": world.to_physir("json", include_diagnostics=False),
+            "world_nuxir": world.to_nuxir("json", include_diagnostics=False),
             "truth": truth, "probe_action": probe_action, "task_id": task_id, "call_idx": int(call_idx),
         }
         self.proc.stdin.write(json.dumps(req) + "\n")
@@ -201,7 +201,7 @@ class MuJoCoWorkerClient:
             return evaluate_bench4_action(task, world, kind, payload)
         req = {
             "cmd": "eval",
-            "world_physir": world.to_physir("json", include_diagnostics=False),
+            "world_nuxir": world.to_nuxir("json", include_diagnostics=False),
             "subtype": task["subtype"], "truth": task["true_params"],
             "init_xy": task["init_xy"], "table_top_z": task["table_top_z"],
             "kind": kind, "payload": payload,
@@ -327,7 +327,7 @@ def run_condition(llm: BatchedFrozenQwen, tasks: list[dict], cond_name: str, spe
                     st["history"].append({"round": r_idx + 1, "raw": raw_txt, "error": "bad_probe_fields"})
                     continue
                 f_n = float(f_raw)
-                p0 = st["world"].get_physel("target", "target_p")
+                p0 = st["world"].get_nuxel("target", "target_p")
                 safe_lim = float(p0.belief.yield_force_n.lower_bound(2.0))
                 if en_cbf and f_n > safe_lim:
                     st["cbf_rejections"] += 1
@@ -355,7 +355,7 @@ def run_condition(llm: BatchedFrozenQwen, tasks: list[dict], cond_name: str, spe
 
                 if en_cal:
                     calibrator.update(st["world"], "target", "target_p", {"probe_type": ptype, "force_n": f_n}, p_res["observation"])
-                    b = st["world"].get_physel("target", "target_p").belief
+                    b = st["world"].get_nuxel("target", "target_p").belief
                     fb_str = (
                         f"Round {r_idx+1}: Probe {ptype}({f_n:.2f}N) obs={obs_list} "
                         f"-> calibrated mass_kg={b.mass_kg.to_list()}, friction={b.friction.to_list()}."
@@ -505,12 +505,12 @@ def main():
     tasks = generate_bench4_v06_tasks(seed=60400)
     tasks_sha = compute_bench4_tasks_sha256(tasks)
     code_deps = [
-        Path("physel3d/v06_bench4.py"),
+        Path("nuxel/v06_bench4.py"),
         Path("experiments/run_v06_bench4_gpu.py"),
-        Path("physel3d/bridges/mujoco_bridge.py"),
-        Path("physel3d/bridges/llm_loop.py"),
-        Path("physel3d/dynamics.py"),
-        Path("physel3d/v06_stats.py"),
+        Path("nuxel/bridges/mujoco_bridge.py"),
+        Path("nuxel/bridges/llm_loop.py"),
+        Path("nuxel/dynamics.py"),
+        Path("nuxel/v06_stats.py"),
         Path("experiments/bench4_mj_worker.py"),
     ]
     code_dep_map = {str(p): sha256_file(p) for p in code_deps if p.exists()}
@@ -618,9 +618,9 @@ def main():
         return {"a": a_name, "b": b_name, **mc, "bootstrap_ci95_pp": boot["ci95"], "bootstrap_excludes_zero": boot["excludes_zero"]}
 
     primary_pairs = [
-        ("Physel3D_OpenLoop", "Blender_Code", "b4_p1"),
-        ("Physel3D_OpenLoop", "Static_URDF", "b4_p2"),
-        ("Physel3D_ClosedLoop_Full", "Blender_Code_ClosedLoop_Full", "b4_p3"),
+        ("Nuxel_OpenLoop", "Blender_Code", "b4_p1"),
+        ("Nuxel_OpenLoop", "Static_URDF", "b4_p2"),
+        ("Nuxel_ClosedLoop_Full", "Blender_Code_ClosedLoop_Full", "b4_p3"),
     ]
     primary_res = [_compare(a, b, tag) for a, b, tag in primary_pairs]
     adj_ps = holm_bonferroni([r["mcnemar_exact_p"] for r in primary_res])
@@ -629,12 +629,12 @@ def main():
         r["holm_significant_005"] = bool(ap < 0.05)
 
     secondary_pairs = [
-        ("Physel3D_ClosedLoop_Raw", "Blender_Code_ClosedLoop_Raw", "b4_s1"),
-        ("Physel3D_ClosedLoop_Full", "Physel3D_ClosedLoop_Raw", "b4_s2"),
+        ("Nuxel_ClosedLoop_Raw", "Blender_Code_ClosedLoop_Raw", "b4_s1"),
+        ("Nuxel_ClosedLoop_Full", "Nuxel_ClosedLoop_Raw", "b4_s2"),
         ("Blender_Code_ClosedLoop_Full", "Blender_Code_ClosedLoop_Raw", "b4_s3"),
-        ("Physel3D_ClosedLoop_Full", "Physel3D_OpenLoop", "b4_s4"),
-        ("Physel3D_OpenLoop", "3DGS_Summary", "b4_s5"),
-        ("Physel3D_OpenLoop", "PointCloud_Summary", "b4_s6"),
+        ("Nuxel_ClosedLoop_Full", "Nuxel_OpenLoop", "b4_s4"),
+        ("Nuxel_OpenLoop", "3DGS_Summary", "b4_s5"),
+        ("Nuxel_OpenLoop", "PointCloud_Summary", "b4_s6"),
     ]
     secondary_res = [_compare(a, b, tag) for a, b, tag in secondary_pairs]
 
@@ -663,7 +663,7 @@ def main():
 
     # Crisp Markdown summary table
     md = [
-        "# Physel-3D v0.6.1 — Bench 4-v2 (N=100 Stratified Zero-Leakage 9-Condition Summary, Amended Protocol)",
+        "# Nuxel v0.6.1 — Bench 4-v2 (N=100 Stratified Zero-Leakage 9-Condition Summary, Amended Protocol)",
         f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Model: `Qwen/Qwen3-VL-4B-Instruct` (frozen, greedy `do_sample=False`, `parse_strict_llm_json`).",
         f"- **Phase 0**: Hidden-GT Oracle=`{p0['layer1_hidden_gt_oracle_pass']}/100`, Structured 3-Way Manifest Round-Trip=`{p0['manifest_roundtrip_pass']}`, 9-Cond Swap-Invariance=`{p0['hidden_truth_swap_all9conds_byte_identical']}` (tokenized=`{p0['hidden_truth_swap_all9conds_tokenized']}`), Generator N=1000 AUC=`lift {g1000['lift_loo_auc']} / push {g1000['push_loo_auc']}`, Drawer Const-Force Empty=`{c_best['drawer_constant_intersection_empty']}`.",
         "",

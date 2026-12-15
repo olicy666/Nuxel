@@ -2,7 +2,7 @@ import ast
 
 import numpy as np
 
-from physel3d.baselines import (
+from nuxel.baselines import (
     BlenderCodeRep,
     Gaussian3DRep,
     MeshRep,
@@ -68,7 +68,7 @@ def test_benchmark_factories():
             continue
         for right in bench2:
             if right["twin_group"] == left["twin_group"]:
-                assert left["world_prior"].to_physir("json") == right["world_prior"].to_physir("json")
+                assert left["world_prior"].to_nuxir("json") == right["world_prior"].to_nuxir("json")
     bench3 = make_bench3_cross_physics_cases()
     assert len(bench3) == 18
     assert {case["gravity_mps2"] for case in bench3[:9]} == {-9.81, -3.72, -1.62}

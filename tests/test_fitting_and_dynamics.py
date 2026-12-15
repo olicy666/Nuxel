@@ -1,19 +1,19 @@
 import numpy as np
 import pytest
 
-from physel3d import (
+from nuxel import (
     ComplianceMode,
     FitConfig,
     GaussianParam,
     HierarchicalBayesianCalibrator,
     JointEdge,
     MaterialBelief,
-    Physel,
-    PhyselBody,
-    PhyselWorld,
+    Nuxel,
+    NuxelBody,
+    NuxelWorld,
     PhysicsField,
     SafeActiveProber,
-    fit_physel_body,
+    fit_nuxel_body,
     quat_normalize,
     sample_free_space_along_rays,
     step_world,
@@ -40,19 +40,19 @@ def _visible_camera_per_point(points, normals):
 
 def test_numpy_fit_solid_rounded_box_anti_floater():
     q = quat_normalize([0.9659, 0.0, 0.0, 0.2588])
-    gt = Physel("gt", [0.1, -0.05, 0.2], q, [0.22, 0.14, 0.10], [0.25, 0.25])
+    gt = Nuxel("gt", [0.1, -0.05, 0.2], q, [0.22, 0.14, 0.10], [0.25, 0.25])
     points, normals = gt.sample_surface(160, seed=4)
     cam_per_pt = _visible_camera_per_point(points, normals)
     free = sample_free_space_along_rays(cam_per_pt, points, n_per_ray=2, margin=0.02, seed=1)
     assert np.mean(gt.sdf(free) < -1e-4) == 0.0  # ground truth obeys visibility rays
 
     belief = MaterialBelief(mass_kg=GaussianParam(0.4, 0.2))
-    res = fit_physel_body(
+    res = fit_nuxel_body(
         points,
         body_id="box",
         surface_normals=normals,
         free_space_points=free,
-        config=FitConfig(n_physels=1, n_iters=60, seed=0),
+        config=FitConfig(n_nuxels=1, n_iters=60, seed=0),
         backend="numpy",
         initial_belief=belief,
     )
@@ -60,22 +60,22 @@ def test_numpy_fit_solid_rounded_box_anti_floater():
     assert res.surface_rmse < 0.015
     assert res.normal_error_deg < 12.0
     assert res.free_space_violation_rate < 0.02
-    assert res.body.physels[0].belief.mass_kg.mean == pytest.approx(0.4)
+    assert res.body.nuxels[0].belief.mass_kg.mean == pytest.approx(0.4)
 
 
 def test_torch_fit_solid_and_normals():
     pytest.importorskip("torch")
-    gt = Physel("gt", [0.0, 0.0, 0.15], [1, 0, 0, 0], [0.18, 0.12, 0.10], [0.3, 0.8])
+    gt = Nuxel("gt", [0.0, 0.0, 0.15], [1, 0, 0, 0], [0.18, 0.12, 0.10], [0.3, 0.8])
     points, normals = gt.sample_surface(200, seed=11)
     cam_per_pt = _visible_camera_per_point(points, normals)
     free = sample_free_space_along_rays(cam_per_pt, points, n_per_ray=2, margin=0.02, seed=2)
 
-    res = fit_physel_body(
+    res = fit_nuxel_body(
         points,
         body_id="torch_cup",
         surface_normals=normals,
         free_space_points=free,
-        config=FitConfig(n_physels=1, n_iters=180, lr=0.03, seed=0),
+        config=FitConfig(n_nuxels=1, n_iters=180, lr=0.03, seed=0),
         backend="torch",
     )
     assert res.backend == "torch"
@@ -86,13 +86,13 @@ def test_torch_fit_solid_and_normals():
 
 def test_dimensionless_free_fall_earth_moon_and_scale_equivalence():
     def run_drop(field, z0, n_steps):
-        body = PhyselBody("b", "rigid", [Physel("p", [0, 0, z0], [1, 0, 0, 0], [0.05] * 3, [1, 1])])
-        body.physels[0].belief.mass_kg = GaussianParam(1.0, 0.0)
-        w = PhyselWorld(field=field, bodies=[body])
+        body = NuxelBody("b", "rigid", [Nuxel("p", [0, 0, z0], [1, 0, 0, 0], [0.05] * 3, [1, 1])])
+        body.nuxels[0].belief.mass_kg = GaussianParam(1.0, 0.0)
+        w = NuxelWorld(field=field, bodies=[body])
         dt = 0.05 * field.characteristic_time_s
         for _ in range(n_steps):
             w, _ = step_world(w, dt=dt)
-        return w.get_physel("b", "p").pos[2], n_steps * dt
+        return w.get_nuxel("b", "p").pos[2], n_steps * dt
 
     earth = PhysicsField(scale_ref_m=0.1, mass_ref_kg=1.0, gravity_mps2=(0, 0, -9.81), env_damping=0.0)
     moon = PhysicsField(scale_ref_m=0.1, mass_ref_kg=1.0, gravity_mps2=(0, 0, -1.62), env_damping=0.0)
@@ -113,12 +113,12 @@ def test_dimensionless_free_fall_earth_moon_and_scale_equivalence():
 
 
 def test_contact_crush_and_prismatic_joint_limits():
-    table = PhyselBody("table", "fixed", [Physel("top", [0, 0, -0.05], [1, 0, 0, 0], [1.0, 1.0, 0.05], [0.1, 0.1])])
-    fragile = PhyselBody(
+    table = NuxelBody("table", "fixed", [Nuxel("top", [0, 0, -0.05], [1, 0, 0, 0], [1.0, 1.0, 0.05], [0.1, 0.1])])
+    fragile = NuxelBody(
         "cup",
         "elastoplastic",
         [
-            Physel(
+            Nuxel(
                 "wall",
                 [0, 0, 0.04],
                 [1, 0, 0, 0],
@@ -132,18 +132,18 @@ def test_contact_crush_and_prismatic_joint_limits():
             )
         ],
     )
-    _, telem = step_world(PhyselWorld(bodies=[table, fragile]), dt=0.005)
+    _, telem = step_world(NuxelWorld(bodies=[table, fragile]), dt=0.005)
     assert len(telem["crush_events"]) >= 1
 
     # Prismatic drawer clamped at upper limit 0.25m
-    cab = PhyselBody("cab", "fixed", [Physel("frame", [0, 0, 0.5], [1, 0, 0, 0], [0.2, 0.2, 0.2], [0.1, 0.1])])
-    drw = PhyselBody("drw", "articulated", [Physel("box", [0.24, 0, 0.5], [1, 0, 0, 0], [0.1, 0.1, 0.05], [0.1, 0.1])])
+    cab = NuxelBody("cab", "fixed", [Nuxel("frame", [0, 0, 0.5], [1, 0, 0, 0], [0.2, 0.2, 0.2], [0.1, 0.1])])
+    drw = NuxelBody("drw", "articulated", [Nuxel("box", [0.24, 0, 0.5], [1, 0, 0, 0], [0.1, 0.1, 0.05], [0.1, 0.1])])
     joint = JointEdge("j", ("cab.frame", "drw.box"), "prismatic", np.array([1.0, 0.0, 0.0]),
                       np.array([0.0, 0.0, 0.0]), (0.0, 0.25), GaussianParam(0.5, 0.1), GaussianParam(0.1, 0.05))
-    w = PhyselWorld(field=PhysicsField.microgravity(), bodies=[cab, drw], interactions=[joint])
+    w = NuxelWorld(field=PhysicsField.microgravity(), bodies=[cab, drw], interactions=[joint])
     for _ in range(10):
         w, _ = step_world(w, actions={"drw": np.array([15.0, 0.0, 0.0])}, dt=0.01)
-    assert w.get_physel("drw", "box").pos[0] <= 0.25 + 1e-6
+    assert w.get_nuxel("drw", "box").pos[0] <= 0.25 + 1e-6
 
 
 def test_hierarchical_bayesian_calibration_and_swap_outlier_robustness():
@@ -156,13 +156,13 @@ def test_hierarchical_bayesian_calibration_and_swap_outlier_robustness():
         stiffness_npm=GaussianParam(1200.0, 700.0),
         yield_force_n=GaussianParam(12.0, 2.0),
     )
-    cup = PhyselBody(
+    cup = NuxelBody(
         "cup",
         "elastoplastic",
-        [Physel("wall", [0, 0, 0.06], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0],
+        [Nuxel("wall", [0, 0, 0.06], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0],
                 belief=prior, compliance_modes=[ComplianceMode("radial", GaussianParam(1 / 1200.0, 0.0005))])],
     )
-    world = PhyselWorld(field=PhysicsField.earth(), bodies=[cup])
+    world = NuxelWorld(field=PhysicsField.earth(), bodies=[cup])
     cal = HierarchicalBayesianCalibrator()
 
     err_m0 = abs(prior.mass_kg.mean - true_m)
@@ -187,7 +187,7 @@ def test_hierarchical_bayesian_calibration_and_swap_outlier_robustness():
     u3 = cal.update(world, "cup", "wall", {"probe_type": "micro_push", "force_n": f_push}, obs_push)
     assert u3["info_gain_nats"] > 0.2
 
-    b = world.get_physel("cup", "wall").belief
+    b = world.get_nuxel("cup", "wall").belief
     assert abs(b.mass_kg.mean - true_m) < 0.35 * err_m0
     assert abs(b.stiffness_npm.mean - true_k) < 0.35 * err_k0
     assert abs(b.friction.mean - true_mu) < 0.40 * err_mu0
@@ -207,7 +207,7 @@ def test_safe_active_prober_cbf_and_modality_selection():
         stiffness_npm=GaussianParam(800.0, 600.0),
         yield_force_n=GaussianParam(6.0, 1.5),  # 2-sigma lower bound = 3.0 N
     )
-    w1 = PhyselWorld(bodies=[PhyselBody("c", "elastoplastic", [Physel("p", [0, 0, 0.06], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0], belief=b_stiff)])])
+    w1 = NuxelWorld(bodies=[NuxelBody("c", "elastoplastic", [Nuxel("p", [0, 0, 0.06], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0], belief=b_stiff)])])
     prober = SafeActiveProber()
     assert prober.needs_probing(w1, "c")
     res1 = prober.select_safe_probe(w1, "c", candidate_forces=[0.5, 1.5, 2.5, 5.0, 10.0])
@@ -222,7 +222,7 @@ def test_safe_active_prober_cbf_and_modality_selection():
         stiffness_npm=GaussianParam(800.0, 10.0),
         yield_force_n=GaussianParam(10.0, 1.0),  # 2-sigma lower bound = 8.0 N
     )
-    w2 = PhyselWorld(bodies=[PhyselBody("c", "rigid", [Physel("p", [0, 0, 0.06], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0], belief=b_mass)])])
+    w2 = NuxelWorld(bodies=[NuxelBody("c", "rigid", [Nuxel("p", [0, 0, 0.06], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0], belief=b_mass)])])
     res2 = prober.select_safe_probe(w2, "c", candidate_forces=[1.0, 3.0, 6.0, 12.0])
     assert res2["probe_action"]["force_n"] <= 8.0
     assert res2["probe_action"]["probe_type"] == "micro_lift"

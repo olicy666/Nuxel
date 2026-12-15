@@ -1,4 +1,4 @@
-"""Differentiable perception-to-Physel fitting utilities."""
+"""Differentiable perception-to-Nuxel fitting utilities."""
 from __future__ import annotations
 
 import copy
@@ -9,12 +9,12 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize
 
-from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, rotmat_to_quat
+from .primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, rotmat_to_quat
 
 
 @dataclass
 class FitConfig:
-    n_physels: int = 4
+    n_nuxels: int = 4
     n_iters: int = 200
     lr: float = 0.03
     lambda_normal: float = 0.1
@@ -26,7 +26,7 @@ class FitConfig:
 
 @dataclass
 class FitResult:
-    body: PhyselBody
+    body: NuxelBody
     surface_rmse: float
     normal_error_deg: float
     free_space_violation_rate: float
@@ -35,12 +35,12 @@ class FitResult:
     history: list[float]
 
 
-def _initialise(surface_points, n_physels, seed):
+def _initialise(surface_points, n_nuxels, seed):
     points = np.asarray(surface_points, dtype=float)
     if points.ndim != 2 or points.shape[1] != 3 or len(points) == 0:
         raise ValueError("surface_points must have shape (N, 3) and be nonempty")
     rng = np.random.default_rng(seed)
-    n = min(int(n_physels), len(points))
+    n = min(int(n_nuxels), len(points))
     centers = [points[rng.integers(len(points))]]
     for _ in range(1, n):
         dist = np.min(((points[:, None, :] - np.asarray(centers)[None, :, :]) ** 2).sum(-1), axis=1)
@@ -67,21 +67,21 @@ def _initialise(surface_points, n_physels, seed):
         size = np.maximum(np.max(np.abs(local), axis=0) * 1.03, 1e-3)
         # world_to_local computes (p - pos) @ R, so R must equal the PCA column basis.
         result.append((mean, rotmat_to_quat(rotation), size))
-    while len(result) < n_physels:
+    while len(result) < n_nuxels:
         result.append(result[-1])
     return result
 
 
-def _make_body(params, n_physels, body_id, regime, smooth_min_k, initial_belief=None):
-    physels = []
+def _make_body(params, n_nuxels, body_id, regime, smooth_min_k, initial_belief=None):
+    nuxels = []
     stride = 13
-    for i in range(n_physels):
+    for i in range(n_nuxels):
         p = params[i * stride:(i + 1) * stride]
         pos, quat, log_size = p[:3], p[3:7], p[7:10]
         eps = 0.12 + 1.83 / (1.0 + np.exp(-p[10:12]))
         belief = copy.deepcopy(initial_belief) if initial_belief is not None else MaterialBelief()
-        physels.append(Physel(f"p{i}", pos, quat, np.exp(log_size), eps, belief=belief))
-    return PhyselBody(body_id, regime, physels, smooth_min_k=smooth_min_k)
+        nuxels.append(Nuxel(f"p{i}", pos, quat, np.exp(log_size), eps, belief=belief))
+    return NuxelBody(body_id, regime, nuxels, smooth_min_k=smooth_min_k)
 
 
 def _pack_initial(initial, n):
@@ -101,7 +101,7 @@ def _point_scale_sq(points: np.ndarray) -> float:
 
 
 def _loss(params, points, normals, free, cfg, body_id, regime, scale_sq: float = 1.0):
-    body = _make_body(params, cfg.n_physels, body_id, regime, cfg.smooth_min_k)
+    body = _make_body(params, cfg.n_nuxels, body_id, regime, cfg.smooth_min_k)
     d, n = body.sdf_and_normal(points)
     value = float(np.mean(d ** 2))
     if normals is not None:
@@ -112,7 +112,7 @@ def _loss(params, points, normals, free, cfg, body_id, regime, scale_sq: float =
     return value
 
 
-def fit_physels_numpy(surface_points, surface_normals=None, free_space_points=None,
+def fit_nuxels_numpy(surface_points, surface_normals=None, free_space_points=None,
                       body_id="fitted_body", regime="rigid", config=None,
                       initial_belief=None):
     cfg = config or FitConfig()
@@ -120,9 +120,9 @@ def fit_physels_numpy(surface_points, surface_normals=None, free_space_points=No
     normals = None if surface_normals is None else np.asarray(surface_normals, dtype=float)
     free = None if free_space_points is None else np.asarray(free_space_points, dtype=float)
     scale_sq = _point_scale_sq(points)
-    x0 = _pack_initial(_initialise(points, cfg.n_physels, cfg.seed), cfg.n_physels)
+    x0 = _pack_initial(_initialise(points, cfg.n_nuxels, cfg.seed), cfg.n_nuxels)
     bounds = []
-    for _ in range(cfg.n_physels):
+    for _ in range(cfg.n_nuxels):
         bounds.extend([(None, None)] * 7 + [(-5.0, 1.0)] * 3 + [(-8.0, 8.0), (-8.0, 8.0), (None, None)])
     history = []
     def objective(x):
@@ -135,7 +135,7 @@ def fit_physels_numpy(surface_points, surface_normals=None, free_space_points=No
                                "numpy", history, initial_belief=initial_belief)
 
 
-def fit_physels_torch(surface_points, surface_normals=None, free_space_points=None,
+def fit_nuxels_torch(surface_points, surface_normals=None, free_space_points=None,
                       body_id="fitted_body", regime="rigid", config=None,
                       device="auto", initial_belief=None):
     import torch
@@ -145,14 +145,14 @@ def fit_physels_torch(surface_points, surface_normals=None, free_space_points=No
     points = torch.as_tensor(surface_points, dtype=torch.float64, device=device)
     normals = None if surface_normals is None else torch.as_tensor(surface_normals, dtype=torch.float64, device=device)
     free = None if free_space_points is None else torch.as_tensor(free_space_points, dtype=torch.float64, device=device)
-    init = _pack_initial(_initialise(np.asarray(surface_points), cfg.n_physels, cfg.seed), cfg.n_physels)
+    init = _pack_initial(_initialise(np.asarray(surface_points), cfg.n_nuxels, cfg.seed), cfg.n_nuxels)
     raw = torch.nn.Parameter(torch.as_tensor(init, dtype=torch.float64, device=device))
     opt = torch.optim.Adam([raw], lr=cfg.lr)
     history = []
 
     def sdf_all(x):
         vals = []
-        for i in range(cfg.n_physels):
+        for i in range(cfg.n_nuxels):
             p = raw[i * 13:(i + 1) * 13]
             pos = p[:3]
             quat = p[3:7] / torch.linalg.vector_norm(p[3:7]).clamp_min(1e-12)
@@ -171,7 +171,7 @@ def fit_physels_torch(surface_points, surface_normals=None, free_space_points=No
             ux = (torch.abs(u[:, 0]) / size[0]).clamp_min(1e-12)
             uy = (torch.abs(u[:, 1]) / size[1]).clamp_min(1e-12)
             uz = (torch.abs(u[:, 2]) / size[2]).clamp_min(1e-12)
-            # Exact homogeneous log-domain superquadric radial SDF (matches NumPy Physel.sdf < 1e-12)
+            # Exact homogeneous log-domain superquadric radial SDF (matches NumPy Nuxel.sdf < 1e-12)
             log_xy = torch.logaddexp((2.0 / eps[1]) * torch.log(ux), (2.0 / eps[1]) * torch.log(uy))
             log_F = torch.logaddexp((eps[1] / eps[0]) * log_xy, (2.0 / eps[0]) * torch.log(uz))
             rho = torch.exp(-0.5 * eps[0] * log_F)
@@ -212,14 +212,14 @@ def fit_physels_torch(surface_points, surface_normals=None, free_space_points=No
 
 
 def _result_from_params(params, points, normals, free, cfg, body_id, regime, backend, history, initial_belief=None):
-    body = _make_body(params, cfg.n_physels, body_id, regime, cfg.smooth_min_k, initial_belief=initial_belief)
+    body = _make_body(params, cfg.n_nuxels, body_id, regime, cfg.smooth_min_k, initial_belief=initial_belief)
     d, n = body.sdf_and_normal(points)
     normal_error = 0.0 if normals is None else np.degrees(np.arccos(np.clip(np.sum(n * normals, axis=1), -1, 1))).mean()
     violation = 0.0 if free is None or len(free) == 0 else float(np.mean(body.sdf(free) < -1e-4))
     return FitResult(body, float(np.sqrt(np.mean(d ** 2))), float(normal_error), violation, 0.0, backend, history)
 
 
-def fit_physel_body(surface_points, body_id="fitted_body", regime="rigid", surface_normals=None,
+def fit_nuxel_body(surface_points, body_id="fitted_body", regime="rigid", surface_normals=None,
                     free_space_points=None, config=None, backend="auto", device="auto", initial_belief=None):
     cfg = config or FitConfig()
     start = time.perf_counter()
@@ -232,9 +232,9 @@ def fit_physel_body(surface_points, body_id="fitted_body", regime="rigid", surfa
     kwargs = dict(surface_points=surface_points, surface_normals=surface_normals, free_space_points=free_space_points,
                   body_id=body_id, regime=regime, config=cfg, initial_belief=initial_belief)
     if backend == "torch":
-        result = fit_physels_torch(device=device, **kwargs)
+        result = fit_nuxels_torch(device=device, **kwargs)
     elif backend == "numpy":
-        result = fit_physels_numpy(**kwargs)
+        result = fit_nuxels_numpy(**kwargs)
     else:
         raise ValueError("backend must be auto, numpy, or torch")
     result.fit_time_s = time.perf_counter() - start
@@ -261,7 +261,7 @@ def sample_free_space_along_rays(camera_origins, surface_points, n_per_ray=3, ma
     return np.asarray(out, dtype=float).reshape(-1, 3)
 
 
-def _pack_physel(p: Physel) -> list[float]:
+def _pack_nuxel(p: Nuxel) -> list[float]:
     e = np.clip((np.asarray(p.eps, dtype=float) - 0.12) / 1.83, 1e-4, 1.0 - 1e-4)
     logit_e = np.log(e / (1.0 - e))
     return (
@@ -273,21 +273,21 @@ def _pack_physel(p: Physel) -> list[float]:
 
 
 def _unpack_csg_pair(params, body_id: str, regime: str, smooth_min_k: float,
-                     out_belief: MaterialBelief, cav_belief: MaterialBelief) -> PhyselBody:
+                     out_belief: MaterialBelief, cav_belief: MaterialBelief) -> NuxelBody:
     def _one(arr, pid, sign, level, parent_pid, belief):
         pos = arr[:3]
         quat = arr[3:7]
         size = np.exp(np.clip(arr[7:10], -5.0, 1.0))
         eps = 0.12 + 1.83 / (1.0 + np.exp(-np.clip(arr[10:12], -8.0, 8.0)))
-        return Physel(pid, pos, quat, size, eps, belief=copy.deepcopy(belief), sign=sign, level=level, parent_pid=parent_pid)
+        return Nuxel(pid, pos, quat, size, eps, belief=copy.deepcopy(belief), sign=sign, level=level, parent_pid=parent_pid)
 
     p_out = _one(params[:13], "p0", 1, 0, None, out_belief)
     p_cav = _one(params[13:26], "p1", -1, 1, "p0", cav_belief)
-    return PhyselBody(body_id, regime, [p_out, p_cav], smooth_min_k=smooth_min_k)
+    return NuxelBody(body_id, regime, [p_out, p_cav], smooth_min_k=smooth_min_k)
 
 
-def _init_open_cavity_from_outer(p_out: Physel, cav_pts: np.ndarray, free: np.ndarray | None,
-                                 cav_belief: MaterialBelief) -> Physel:
+def _init_open_cavity_from_outer(p_out: Nuxel, cav_pts: np.ndarray, free: np.ndarray | None,
+                                 cav_belief: MaterialBelief) -> Nuxel:
     """Initialize an open-mouth subtractive cavity aligned with p_out's principal frame."""
     from .primitives import local_to_world, world_to_local
 
@@ -345,7 +345,7 @@ def _init_open_cavity_from_outer(p_out: Physel, cav_pts: np.ndarray, free: np.nd
             cav_size[ax] = min(float(cav_size[ax]), max(0.006, float(out_sz[ax]) - 0.002))
 
     cav_pos_world = local_to_world(cav_center_loc[None, :], p_out.pos, p_out.quat)[0]
-    return Physel(
+    return Nuxel(
         "p1",
         cav_pos_world,
         p_out.quat.copy(),
@@ -359,8 +359,8 @@ def _init_open_cavity_from_outer(p_out: Physel, cav_pts: np.ndarray, free: np.nd
 
 
 def _refine_csg_pair(
-    p_out_init: Physel,
-    p_cav_init: Physel,
+    p_out_init: Nuxel,
+    p_cav_init: Nuxel,
     pts: np.ndarray,
     norms: np.ndarray | None,
     free: np.ndarray | None,
@@ -370,13 +370,13 @@ def _refine_csg_pair(
     n_iters: int,
     backend: str,
     device: str,
-) -> tuple[PhyselBody, list[float]]:
+) -> tuple[NuxelBody, list[float]]:
     """Jointly optimize outer solid (sign=+1) and subtractive cavity (sign=-1) under combined CSG SDF."""
     out_belief = copy.deepcopy(p_out_init.belief)
     cav_belief = copy.deepcopy(p_cav_init.belief)
     cav_belief.mass_kg = GaussianParam(0.0, 0.0)
     scale_sq = _point_scale_sq(pts)
-    x0 = np.asarray(_pack_physel(p_out_init) + _pack_physel(p_cav_init), dtype=float)
+    x0 = np.asarray(_pack_nuxel(p_out_init) + _pack_nuxel(p_cav_init), dtype=float)
     use_torch = False
     if backend == "torch":
         use_torch = True
@@ -439,7 +439,7 @@ def _refine_csg_pair(
             p0, p1 = _assemble()
             d_pos = _sq_sdf(x, p0)
             d_neg = _sq_sdf(x, p1)
-            # Exact zero-bias CSG difference matching PhyselBody.sdf: max(d_pos, -d_neg)
+            # Exact zero-bias CSG difference matching NuxelBody.sdf: max(d_pos, -d_neg)
             return torch.maximum(d_pos, -d_neg)
 
         best_loss = float("inf")
@@ -488,13 +488,13 @@ def _refine_csg_pair(
     return _unpack_csg_pair(x_opt, body_id, regime, smooth_min_k, out_belief, cav_belief), history
 
 
-def fit_physel_body_adaptive(
+def fit_nuxel_body_adaptive(
     surface_points,
     body_id: str = "fitted_body",
     regime: str = "rigid",
     surface_normals=None,
     free_space_points=None,
-    max_physels: int = 4,
+    max_nuxels: int = 4,
     rmse_tol: float = 0.005,
     n_iters: int = 180,
     backend: str = "auto",
@@ -512,14 +512,14 @@ def fit_physel_body_adaptive(
     norms = None if surface_normals is None else np.asarray(surface_normals, dtype=float)
     free = None if free_space_points is None else np.asarray(free_space_points, dtype=float)
 
-    # Stage 0: coarse Level-0 single-physel envelope
-    best = fit_physel_body(
+    # Stage 0: coarse Level-0 single-nuxel envelope
+    best = fit_nuxel_body(
         pts,
         body_id=body_id,
         regime=regime,
         surface_normals=norms,
         free_space_points=free,
-        config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed),
+        config=FitConfig(n_nuxels=1, n_iters=n_iters, seed=seed),
         backend=backend,
         device=device,
         initial_belief=initial_belief,
@@ -531,7 +531,7 @@ def fit_physel_body_adaptive(
             float(res.surface_rmse)
             + 0.040 * float(res.free_space_violation_rate)
             + 0.004 * (float(res.normal_error_deg) / 90.0)
-            + 0.0008 * max(0, len(res.body.physels) - 1)
+            + 0.0008 * max(0, len(res.body.nuxels) - 1)
         )
 
     # Trigger refinement whenever surface RMSE, normal error, or free-space violation indicates complex geometry
@@ -543,7 +543,7 @@ def fit_physel_body_adaptive(
     candidates: list[FitResult] = [best]
 
     # Hypothesis A: Subtractive CSG cavity (inward-facing inner-wall points inside outer point envelope)
-    if allow_cavities and needs_refine and int(max_physels) >= 2:
+    if allow_cavities and needs_refine and int(max_nuxels) >= 2:
         centroid = np.mean(pts, axis=0)
         if norms is not None:
             radial = pts - centroid
@@ -568,18 +568,18 @@ def fit_physel_body_adaptive(
                 outside_bbox = np.any((free < o_lo - 0.005) | (free > o_hi + 0.005), axis=1)
                 outer_free = free[outside_bbox] if np.any(outside_bbox) else None
 
-            fit_out = fit_physel_body(
+            fit_out = fit_nuxel_body(
                 outer_pts,
                 body_id=body_id,
                 regime=regime,
                 surface_normals=outer_norms,
                 free_space_points=outer_free,
-                config=FitConfig(n_physels=1, n_iters=n_iters, seed=seed),
+                config=FitConfig(n_nuxels=1, n_iters=n_iters, seed=seed),
                 backend=backend,
                 device=device,
                 initial_belief=initial_belief,
             )
-            p_out_init = copy.deepcopy(fit_out.body.physels[0])
+            p_out_init = copy.deepcopy(fit_out.body.nuxels[0])
             p_out_init.pid = "p0"
             p_out_init.sign = 1
             p_out_init.level = 0
@@ -623,24 +623,24 @@ def fit_physel_body_adaptive(
             )
 
     # Hypothesis B: Additive Auto-LOD splitting (competes fairly against CSG via unified _model_score!)
-    if needs_refine and int(max_physels) >= 2:
+    if needs_refine and int(max_nuxels) >= 2:
         add_best = best
-        for n_p in range(2, int(max_physels) + 1):
-            cand = fit_physel_body(
+        for n_p in range(2, int(max_nuxels) + 1):
+            cand = fit_nuxel_body(
                 pts,
                 body_id=body_id,
                 regime=regime,
                 surface_normals=norms,
                 free_space_points=free,
-                config=FitConfig(n_physels=n_p, n_iters=n_iters, seed=seed + n_p),
+                config=FitConfig(n_nuxels=n_p, n_iters=n_iters, seed=seed + n_p),
                 backend=backend,
                 device=device,
                 initial_belief=initial_belief,
             )
-            vols = [p.volume_estimate() for p in cand.body.physels]
+            vols = [p.volume_estimate() for p in cand.body.nuxels]
             root_idx = int(np.argmax(vols))
-            root_pid = cand.body.physels[root_idx].pid
-            for idx, p in enumerate(cand.body.physels):
+            root_pid = cand.body.nuxels[root_idx].pid
+            for idx, p in enumerate(cand.body.nuxels):
                 if idx == root_idx:
                     p.level = 0
                     p.parent_pid = None
@@ -658,7 +658,7 @@ def fit_physel_body_adaptive(
     best = min(candidates, key=_model_score)
 
     if canonicalize:
-        best.body, _ = canonicalize_body(best.body, rename_physels=True)
+        best.body, _ = canonicalize_body(best.body, rename_nuxels=True)
         d_f, n_f = best.body.sdf_and_normal(pts)
         best.surface_rmse = float(np.sqrt(np.mean(d_f ** 2)))
         best.normal_error_deg = (

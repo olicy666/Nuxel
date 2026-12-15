@@ -13,13 +13,13 @@ from pathlib import Path
 import numpy as np
 
 from experiments.eval_bench9 import evaluate_all_codec_gt_references
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.factory import (
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.factory import (
     audit_prompt_leakage,
     generate_counterfactual_pairs,
     generate_v03_corpus,
 )
-from physel3d.tokenizer import SUPPORTED_CODECS, decode_world_codec, encode_world_codec
+from nuxel.tokenizer import SUPPORTED_CODECS, decode_world_codec, encode_world_codec
 
 
 def _write_jsonl(path: Path, records: list[dict]) -> None:

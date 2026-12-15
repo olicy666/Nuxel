@@ -8,20 +8,20 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.baselines.representations import MeshRep
-from physel3d.bridges.blender_bridge import render_with_bpy
-from physel3d.factory import generate_verified_corpus, make_hollow_vessel
-from physel3d.fitting import fit_physel_body_adaptive
-from physel3d.primitives import GaussianParam, MaterialBelief, Physel, PhyselBody
-from physel3d.world import PhyselWorld
+from nuxel.baselines.representations import MeshRep
+from nuxel.bridges.blender_bridge import render_with_bpy
+from nuxel.factory import generate_verified_corpus, make_hollow_vessel
+from nuxel.fitting import fit_nuxel_body_adaptive
+from nuxel.primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody
+from nuxel.world import NuxelWorld
 
 
-def _sample_csg_body(body: PhyselBody, seed: int = 0) -> dict:
+def _sample_csg_body(body: NuxelBody, seed: int = 0) -> dict:
     """Sample clean zero-level CSG surface points, overhead free-space rays, and held-out eval queries."""
     rng = np.random.default_rng(seed + 19)
-    raw = np.vstack([p.sample_surface(260, seed=seed + 13 * i)[0] for i, p in enumerate(body.physels)])
+    raw = np.vstack([p.sample_surface(260, seed=seed + 13 * i)[0] for i, p in enumerate(body.nuxels)])
     d_raw, n_raw = body.sdf_and_normal(raw)
-    cav = next((p for p in body.physels if p.sign < 0), None)
+    cav = next((p for p in body.nuxels if p.sign < 0), None)
     # Exact zero-level filter for CSG cavities (drops carved-away lid); allow smooth-min fillet for additive unions
     surf_tol = 0.001 if cav is not None else 0.012
     surf_mask = np.abs(d_raw) < surf_tol
@@ -30,7 +30,7 @@ def _sample_csg_body(body: PhyselBody, seed: int = 0) -> dict:
 
     center, radius = body.bounding_sphere()
     free_train = []
-    solid0 = next((p for p in body.physels if p.sign >= 0), body.physels[0])
+    solid0 = next((p for p in body.nuxels if p.sign >= 0), body.nuxels[0])
     attempts = 0
     while len(free_train) < 220 and attempts < 6000:
         attempts += 1
@@ -69,15 +69,15 @@ def _sample_csg_body(body: PhyselBody, seed: int = 0) -> dict:
     }
 
 
-def _auto_lod_shapes() -> list[tuple[str, PhyselBody]]:
-    box = PhyselBody("rounded_box", "rigid", [Physel("p0", [0, 0, 0.08], [1, 0, 0, 0], [0.12, 0.09, 0.07], [0.22, 0.22])])
-    l_br = PhyselBody("l_bracket", "rigid", [
-        Physel("p0", [-0.07, 0.0, 0.11], [1, 0, 0, 0], [0.045, 0.055, 0.11], [0.2, 0.2]),
-        Physel("p1", [0.04, 0.0, 0.04], [1, 0, 0, 0], [0.11, 0.055, 0.04], [0.2, 0.2]),
+def _auto_lod_shapes() -> list[tuple[str, NuxelBody]]:
+    box = NuxelBody("rounded_box", "rigid", [Nuxel("p0", [0, 0, 0.08], [1, 0, 0, 0], [0.12, 0.09, 0.07], [0.22, 0.22])])
+    l_br = NuxelBody("l_bracket", "rigid", [
+        Nuxel("p0", [-0.07, 0.0, 0.11], [1, 0, 0, 0], [0.045, 0.055, 0.11], [0.2, 0.2]),
+        Nuxel("p1", [0.04, 0.0, 0.04], [1, 0, 0, 0], [0.11, 0.055, 0.04], [0.2, 0.2]),
     ])
-    t_blk = PhyselBody("t_block", "rigid", [
-        Physel("p0", [0.0, 0.0, 0.12], [1, 0, 0, 0], [0.12, 0.045, 0.035], [0.2, 0.2]),
-        Physel("p1", [0.0, 0.0, 0.05], [1, 0, 0, 0], [0.04, 0.045, 0.07], [0.2, 0.2]),
+    t_blk = NuxelBody("t_block", "rigid", [
+        Nuxel("p0", [0.0, 0.0, 0.12], [1, 0, 0, 0], [0.12, 0.045, 0.035], [0.2, 0.2]),
+        Nuxel("p1", [0.0, 0.0, 0.05], [1, 0, 0, 0], [0.04, 0.045, 0.07], [0.2, 0.2]),
     ])
     cup = make_hollow_vessel(
         "hollow_cup", "elastoplastic", (0.0, 0.0), 0.052, 0.062, 0.011,
@@ -107,13 +107,13 @@ def run(
     shape_rows = []
     for idx, (name, gt_body) in enumerate(_auto_lod_shapes()):
         obs = _sample_csg_body(gt_body, seed=10 + idx)
-        res = fit_physel_body_adaptive(
+        res = fit_nuxel_body_adaptive(
             obs["surface_points"],
             body_id=name,
             regime=gt_body.regime,
             surface_normals=obs["surface_normals"],
             free_space_points=obs["free_space_points"],
-            max_physels=3,
+            max_nuxels=3,
             rmse_tol=0.005,
             n_iters=int(n_iters),
             backend=backend,
@@ -133,15 +133,15 @@ def run(
             cav_acc = float(100.0 * np.mean(res.body.sdf(obs["cavity_points"]) > 0.0))
             hull = MeshRep.from_surface(obs["surface_points"])
             hull_cav_acc = float(100.0 * np.mean(hull.sdf(obs["cavity_points"]) > 0.0))
-            p_out = next((p for p in res.body.physels if p.sign >= 0), res.body.physels[0])
+            p_out = next((p for p in res.body.nuxels if p.sign >= 0), res.body.nuxels[0])
             rim_probe = np.array([p_out.pos[0], p_out.pos[1], p_out.pos[2] + p_out.size[2]], dtype=float)
             rim_open_sdf_mm = float(1000.0 * res.body.sdf(rim_probe))
 
         blender_info = None
         if name in ("hollow_cup", "hollow_bowl"):
             try:
-                table = PhyselBody("table", "fixed", [Physel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.4, 0.4, 0.05], [0.12, 0.12])])
-                w_ren = PhyselWorld(bodies=[table, res.body])
+                table = NuxelBody("table", "fixed", [Nuxel("p0", [0, 0, -0.05], [1, 0, 0, 0], [0.4, 0.4, 0.05], [0.12, 0.12])])
+                w_ren = NuxelWorld(bodies=[table, res.body])
                 blender_info = render_with_bpy(
                     w_ren,
                     str(render_dir / f"blender_csg_{name}.png"),
@@ -154,10 +154,10 @@ def run(
 
         shape_rows.append({
             "shape_id": name,
-            "gt_physels": len(gt_body.physels),
-            "gt_has_cavity": any(p.sign < 0 for p in gt_body.physels),
-            "discovered_physels": len(res.body.physels),
-            "discovered_cavity": any(p.sign < 0 for p in res.body.physels),
+            "gt_nuxels": len(gt_body.nuxels),
+            "gt_has_cavity": any(p.sign < 0 for p in gt_body.nuxels),
+            "discovered_nuxels": len(res.body.nuxels),
+            "discovered_cavity": any(p.sign < 0 for p in res.body.nuxels),
             "inside_outside_acc_pct": io_acc,
             "cavity_interior_acc_pct": cav_acc,
             "rim_open_sdf_mm": rim_open_sdf_mm,

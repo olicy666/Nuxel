@@ -1,4 +1,4 @@
-# Physel-3D v0.3 Design Specification: Hybrid Physical-Decimal Codecs & Anti-Copying Derived-Physics Generalization
+# Nuxel v0.3 Design Specification: Hybrid Physical-Decimal Codecs & Anti-Copying Derived-Physics Generalization
 
 **Status**: Approved after adversarial design review with `gpt-6.3-astra --effort high`  
 **Baseline Commit**: `027f93b` (v0.2 + full P0/P1 audit closure, 32/32 tests green)
@@ -19,12 +19,12 @@ Our v0.2 post-audit Bench 8 experiments uncovered two decisive empirical finding
 
 ## 2. Unified Canonical Multi-Codec Architecture
 
-All codecs share a **single canonicalization entry point** (`canonicalize_world`) operating strictly on **original continuous `PhyselWorld` instances** (never re-decoded from 8-bit streams):
+All codecs share a **single canonicalization entry point** (`canonicalize_world`) operating strictly on **original continuous `NuxelWorld` instances** (never re-decoded from 8-bit streams):
 
 ```text
-PhyselWorld (Continuous)
+NuxelWorld (Continuous)
     │
-    ▼ canonicalize_world(rename_bodies=True, rename_physels=True)
+    ▼ canonicalize_world(rename_bodies=True, rename_nuxels=True)
 Canonical World Graph
     ├── Mode A: Opaque-10bit Discrete (`n_bins=1024`)         [Native IDs + compact bin text]
     ├── Mode B: Full-Decimal Canonical (`full_decimal`)       [Fixed 21-slot SI decimal grammar]
@@ -33,7 +33,7 @@ Canonical World Graph
 ```
 
 ### 2.1 Representation Guarantees (Honest Three-Layer Contract)
-- **Layer 1 (`PhysIR` YAML/JSON)**: Lossless serialization of full continuous `PhyselWorld` (including velocities, compliance modes, arbitrary anchors, `smooth_min_k`).
+- **Layer 1 (`NuxIR` YAML/JSON)**: Lossless serialization of full continuous `NuxelWorld` (including velocities, compliance modes, arbitrary anchors, `smooth_min_k`).
 - **Layer 2 (`Full-Decimal` / `Material-Decimal` / `Compact-JSON`)**: Deterministic, bounded-error, **string-idempotent** (`E(D(E(W))) == E(W)`) fixed-slot serialization of the supported generative subset.
 - **Layer 3 (`Opaque-8bit` / `Opaque-10bit`)**: Controllable rate-distortion discrete token stream for native Transformer pretraining from scratch.
 
@@ -69,7 +69,7 @@ Exact 21-slot `P` line preserved verbatim (`P meta parent x y z qa qb qc sx sy s
 
 ### 3.1 Frozen Continuous Corpus + Fresh Confirmatory Test Split
 - Freeze `1,200` MuJoCo-verified training worlds + `48` brand-new **unseen confirmatory test worlds** (new seed `202609`, strictly `0` canonical-hash overlap and `0` overlap across all 4 material properties in both raw values and all codec encodings) + `24` **Counterfactual Pairs** (gravity-swap weight test, breakaway-force swap, wall-thickness cavity swap).
-- Store lossless `physir_json` and codec-independent `world_hash` per record, then emit all 5 target encodings directly from each continuous world.
+- Store lossless `nuxir_json` and codec-independent `world_hash` per record, then emit all 5 target encodings directly from each continuous world.
 
 ### 3.2 Paired Prompt Suites (Eliminating String-Copying Confounders)
 1. **Bench 9A (`prompt_si`)**: Neutral direct SI specification (exact continuity with Bench 8).

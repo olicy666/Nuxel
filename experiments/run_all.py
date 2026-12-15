@@ -135,7 +135,7 @@ def _save_figures(out: Path, b1: dict, b2: dict, b3: dict, b4: dict) -> None:
 
 def _tables(out: Path, b1: dict, b2: dict, b3: dict, b4: dict) -> None:
     lines = [
-        "# Physel-3D Benchmark Summary",
+        "# Nuxel Benchmark Summary",
         "",
         f"## Bench 1: Geometry Fidelity (backend={b1['backend']}, n_iters={b1['n_iters']})",
         "",

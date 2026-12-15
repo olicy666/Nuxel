@@ -1,7 +1,7 @@
-# Physel-3D v0.5 Design Specification (Revised Post-Astra-High Review): Noisy Non-Divisible Arithmetic Stress Testing (Bench 11) & Decorrelated End-to-End Multimodal RGB → Physel-3D Compilation (Bench 12)
+# Nuxel v0.5 Design Specification (Revised Post-Astra-High Review): Noisy Non-Divisible Arithmetic Stress Testing (Bench 11) & Decorrelated End-to-End Multimodal RGB → Nuxel Compilation (Bench 12)
 
 **Status**: Revised (`GO AFTER REVISION` — 100% of `gpt-6.3-astra --effort high` P0-1..P0-7 & P1-1..P1-7 findings incorporated)  
-**Baseline Commit**: `a534f45` (Physel-3D v0.4 accepted+done, 41/41 server tests green, MuJoCo `4.1.0`, Blender `5.0.1`)  
+**Baseline Commit**: `a534f45` (Nuxel v0.4 accepted+done, 41/41 server tests green, MuJoCo `4.1.0`, Blender `5.0.1`)  
 **Hardware Reality (`hznu-server`)**:
 - Available GPUs: **3× RTX 4090 (GPUs 0, 1, 3)** (`16 MiB` used / `24.5 GiB` total each; GPU 2 belongs to another lab user — NEVER touch GPU 2).
 - Blender `5.0.1` headless `CYCLES` CPU (`48` CPU cores, `samples=16`, `max_bounces=2`, `448×448` RGB) across 12 workers.
@@ -67,7 +67,7 @@ All noisy observations enforce **post-serialization exact integer non-divisibili
 
 ---
 
-## Part II — Bench 12: Decorrelated End-to-End Multimodal RGB → Physel-3D Compilation
+## Part II — Bench 12: Decorrelated End-to-End Multimodal RGB → Nuxel Compilation
 
 ### 2.1 Redesigning for Zero Explicit Text-Geometry Fields & Byte-Identical Visual CF (P0-4)
 Reusing v0.4's fixed-archetype scenes leaked `88.9%` Hollow F1 from text alone (because `elastoplastic` was always a hollow cup and `2 rigid` was always stacked). Bench 12 therefore builds a **geometry-free-prompt multimodal dataset (`N=1200` train + `N=48` OOD test + `24` Byte-Identical-Text Visual Counterfactual pairs)** using the exact same strictly disjoint v0.4 material & gravity bands:
@@ -86,7 +86,7 @@ Reusing v0.4's fixed-archetype scenes leaked `88.9%` Hollow F1 from text alone (
    - **Under deterministic decoding on byte-identical text inputs without side channels, a text-only blind model is mathematically capped at `0.0%` on all 24 Visual CF pairs** (empirically verified: all `72/72` blind arm-pairs produce identical outputs across all 3 seeds).
 6. **Three Inference-Only Visual Grounding Interventions (P1-5)**:
    - `RGB-Shuffle` (swap test images with a different world's images — predicted geometry must track the image!).
-   - `Color-Permutation` (re-render with permuted colors & matching permuted text color tags — predicted `PhyselWorld` must remain invariant!).
+   - `Color-Permutation` (re-render with permuted colors & matching permuted text color tags — predicted `NuxelWorld` must remain invariant!).
    - `Binding-Swap` (keep 2-object RGB fixed, swap the physical measurements between the two color tags — predicted geometry stays fixed while materials swap between bodies!).
 
 ### 2.2 Zero-Clipping Calibrated Dual-View Blender `5.0.1` Cameras (`448×448`, P0-5)
@@ -117,7 +117,7 @@ Explicit fixed Blender camera invariants: `sensor_fit='HORIZONTAL'`, `sensor_wid
 - **Type-Safe Clustered Bootstrap (`B=10,000`, P1-6)**:
   - Exact seed set validation `seeds == {42, 123, 2026}`.
   - Binary metrics -> paired cluster mean diffs; continuous MAE -> real float diffs; medians & Hollow F1 -> recomputed inside each resample; CF pairs -> pair-level clusters.
-- **Qualitative Gallery (`fig14_v05_multimodal_gallery.png`)**: Pre-registered fixed scene IDs (`mm_test_0002..0005`, covering both successes and failures!) showing `Input View 1 | Input View 2 | Re-Rendered Predicted Physel-3D (Fixed View 1 + Novel 3rd View; object visualization colors assigned from GT metadata) | MuJoCo Metrics`.
+- **Qualitative Gallery (`fig14_v05_multimodal_gallery.png`)**: Pre-registered fixed scene IDs (`mm_test_0002..0005`, covering both successes and failures!) showing `Input View 1 | Input View 2 | Re-Rendered Predicted Nuxel (Fixed View 1 + Novel 3rd View; object visualization colors assigned from GT metadata) | MuJoCo Metrics`.
 
 ---
 

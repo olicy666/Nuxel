@@ -14,15 +14,15 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from physel3d.baselines.representations import Gaussian3DRep, MeshRep
-from physel3d.baselines.scenes import make_bench1_geometry_scenes, make_bench4_llm_tasks
-from physel3d.bridges.blender_bridge import _material_color, superquadric_mesh_arrays
-from physel3d.bridges.mujoco_bridge import compile_to_mujoco_xml
-from physel3d.bridges.skin_bridge import bind_skin_to_body, transform_skin_world
-from physel3d.dynamics import HierarchicalBayesianCalibrator
-from physel3d.fitting import FitConfig, fit_physel_body
-from physel3d.primitives import GaussianParam, PhyselBody, quat_to_rotmat
-from physel3d.world import PhyselWorld
+from nuxel.baselines.representations import Gaussian3DRep, MeshRep
+from nuxel.baselines.scenes import make_bench1_geometry_scenes, make_bench4_llm_tasks
+from nuxel.bridges.blender_bridge import _material_color, superquadric_mesh_arrays
+from nuxel.bridges.mujoco_bridge import compile_to_mujoco_xml
+from nuxel.bridges.skin_bridge import bind_skin_to_body, transform_skin_world
+from nuxel.dynamics import HierarchicalBayesianCalibrator
+from nuxel.fitting import FitConfig, fit_nuxel_body
+from nuxel.primitives import GaussianParam, NuxelBody, quat_to_rotmat
+from nuxel.world import NuxelWorld
 
 
 def _load_font(size: int = 16):
@@ -78,7 +78,7 @@ def _inject_camera_xml(xml: str, cam_pos, cam_lookat, width: int, height: int) -
 
 
 def _render_studio_blender(
-    world: PhyselWorld,
+    world: NuxelWorld,
     output_png: str,
     output_blend: str | None = None,
     cam_pos=(1.15, -1.15, 0.78),
@@ -86,7 +86,7 @@ def _render_studio_blender(
     samples: int = 32,
     resolution: tuple[int, int] = (640, 480),
 ) -> str:
-    """Studio-lit Blender 5 Cycles render showing reconstructed Physel superquadrics clearly."""
+    """Studio-lit Blender 5 Cycles render showing reconstructed Nuxel superquadrics clearly."""
     import bpy
     import mathutils
 
@@ -115,7 +115,7 @@ def _render_studio_blender(
     for body in world.bodies:
         if body.regime in materials:
             continue
-        mat = bpy.data.materials.new(f"physel_{body.regime}")
+        mat = bpy.data.materials.new(f"nuxel_{body.regime}")
         color = _material_color(body.regime)
         mat.diffuse_color = color
         mat.use_nodes = True
@@ -128,9 +128,9 @@ def _render_studio_blender(
         materials[body.regime] = mat
 
     for body in world.bodies:
-        for physel in body.physels:
-            verts, faces = superquadric_mesh_arrays(physel, u_res=32, v_res=20)
-            mesh = bpy.data.meshes.new(f"{body.id}_{physel.pid}")
+        for nuxel in body.nuxels:
+            verts, faces = superquadric_mesh_arrays(nuxel, u_res=32, v_res=20)
+            mesh = bpy.data.meshes.new(f"{body.id}_{nuxel.pid}")
             mesh.from_pydata(verts.tolist(), [], faces.tolist())
             mesh.update()
             for poly in mesh.polygons:
@@ -218,7 +218,7 @@ def _save_video_and_gif(frames: list[np.ndarray], mp4_path: Path, gif_path: Path
 
 
 def _record_mujoco_rollout(
-    world: PhyselWorld,
+    world: NuxelWorld,
     force_schedule_fn,
     duration_s: float,
     cam_pos,
@@ -241,9 +241,9 @@ def _record_mujoco_rollout(
     renderer = mujoco.Renderer(model, height=height, width=width)
 
     body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "target")
-    init_pos = np.asarray(world.get_physel("target", "target_p").pos, dtype=float)
-    init_z_axis = quat_to_rotmat(world.get_physel("target", "target_p").quat)[:, 2]
-    yield_f = float(world.get_physel("target", "target_p").belief.yield_force_n.mean)
+    init_pos = np.asarray(world.get_nuxel("target", "target_p").pos, dtype=float)
+    init_z_axis = quat_to_rotmat(world.get_nuxel("target", "target_p").quat)[:, 2]
+    yield_f = float(world.get_nuxel("target", "target_p").belief.yield_force_n.mean)
 
     n_steps = max(1, int(round(duration_s / timestep)))
     capture_every = max(1, int(round((1.0 / fps) / timestep)))
@@ -335,14 +335,14 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
     l_scene = next(s for s in scenes if s["name"] == "l_bracket")
     desk_scene = next(s for s in scenes if s["name"] == "multi_body_desk")
 
-    # 1. Fit non-convex L-bracket (2 physels) with RTX 4090 CUDA
+    # 1. Fit non-convex L-bracket (2 nuxels) with RTX 4090 CUDA
     pts, norms, free = l_scene["surface_points"], l_scene["surface_normals"], l_scene["free_space_points"]
-    fit_l = fit_physel_body(
+    fit_l = fit_nuxel_body(
         pts,
         body_id="l_bracket",
         surface_normals=norms,
         free_space_points=free,
-        config=FitConfig(n_physels=2, n_iters=n_iters),
+        config=FitConfig(n_nuxels=2, n_iters=n_iters),
         backend=backend,
     )
     gs = Gaussian3DRep.from_observations(pts, norms, free, n_gaussians=600, floater_ratio=0.05, seed=0)
@@ -353,7 +353,7 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
         "1. Input Point Cloud\n(Unoriented, No Inside/Out: 50%)",
         "2. 3DGS w/ Floaters\n(Red Floaters -> 15.1% False Contact)",
         "3. Mesh (ConvexHull)\n(Fills Concave Corner, 21.4 deg Err)",
-        f"4. Physel-3D Reconstructed (2 Physels)\n(100% Inside/Out, {fit_l.normal_error_deg:.1f} deg, 0% Floaters)",
+        f"4. Nuxel Reconstructed (2 Nuxels)\n(100% Inside/Out, {fit_l.normal_error_deg:.1f} deg, 0% Floaters)",
     ]
     for i in range(4):
         ax = fig.add_subplot(1, 4, i + 1, projection="3d")
@@ -382,11 +382,11 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
                              color="#e69f00", alpha=0.68, edgecolor="#7a5200")
         else:
             colors = ("#0072B2", "#009E73")
-            for idx, p in enumerate(fit_l.body.physels):
+            for idx, p in enumerate(fit_l.body.nuxels):
                 v, f = superquadric_mesh_arrays(p, u_res=24, v_res=16)
                 _plot_mesh_on_ax(ax, v, f, color=colors[idx % 2], alpha=0.82, edgecolor="#0b2545")
             # Draw sampled outward analytical normals
-            sp, sn = fit_l.body.physels[0].sample_surface(24, seed=7)
+            sp, sn = fit_l.body.nuxels[0].sample_surface(24, seed=7)
             _, an = fit_l.body.sdf_and_normal(sp)
             ax.quiver(sp[:, 0], sp[:, 1], sp[:, 2], an[:, 0], an[:, 1], an[:, 2],
                       length=0.032, color="#111111", linewidth=0.7, normalize=True)
@@ -401,15 +401,15 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
     fitted_bodies = []
     fit_rmses = []
     for idx, body in enumerate(desk_gt.bodies):
-        b_pts, b_norms = body.physels[0].sample_surface(240, seed=100 + idx)
-        res = fit_physel_body(
+        b_pts, b_norms = body.nuxels[0].sample_surface(240, seed=100 + idx)
+        res = fit_nuxel_body(
             b_pts,
             body_id=body.id,
             regime=body.regime,
             surface_normals=b_norms,
-            config=FitConfig(n_physels=len(body.physels), n_iters=n_iters),
+            config=FitConfig(n_nuxels=len(body.nuxels), n_iters=n_iters),
             backend=backend,
-            initial_belief=copy.deepcopy(body.physels[0].belief),
+            initial_belief=copy.deepcopy(body.nuxels[0].belief),
         )
         fb = res.body
         fb.container_id = body.container_id
@@ -417,7 +417,7 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
         fitted_bodies.append(fb)
         fit_rmses.append(res.surface_rmse)
 
-    desk_recon = PhyselWorld(
+    desk_recon = NuxelWorld(
         field=copy.deepcopy(desk_gt.field),
         bodies=fitted_bodies,
         interactions=copy.deepcopy(desk_gt.interactions),
@@ -440,8 +440,8 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
     )
     img_rc = _annotate_panel(
         np.asarray(Image.open(recon_png).convert("RGB")),
-        "Physel-3D Reconstructed World (CUDA Fitted)",
-        f"5 Fitted Physels | 3.6 KB PhysIR | Mean RMSE = {1000*np.mean(fit_rmses):.2f} mm",
+        "Nuxel Reconstructed World (CUDA Fitted)",
+        f"5 Fitted Nuxels | 3.6 KB NuxIR | Mean RMSE = {1000*np.mean(fit_rmses):.2f} mm",
         "Watertight Analytical SDF + Editable .blend Exported",
         (5, 122, 85),
     )
@@ -451,12 +451,12 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
 
     # 3. Decoupled 3DGS-style Visual Skin Binding showcase
     cup_body = copy.deepcopy(desk_recon.get_body("desk_cup"))
-    skin = bind_skin_to_body(cup_body, n_surfels_per_physel=240, seed=42)
+    skin = bind_skin_to_body(cup_body, n_surfels_per_nuxel=240, seed=42)
     pts0, cols0 = transform_skin_world(cup_body, skin)
     d0 = cup_body.sdf(pts0)
     delta = np.array([0.08, 0.05, 0.06])
     moved_body = copy.deepcopy(cup_body)
-    moved_body.physels[0].pos = moved_body.physels[0].pos + delta
+    moved_body.nuxels[0].pos = moved_body.nuxels[0].pos + delta
     pts1, cols1 = transform_skin_world(moved_body, skin)
     d1 = moved_body.sdf(pts1)
     sdf_drift = float(np.max(np.abs(d1 - d0)))
@@ -466,19 +466,19 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
         ax = fig.add_subplot(1, 3, k + 1, projection="3d")
         ax.view_init(elev=22, azim=-48)
         if k == 0:
-            v, f = superquadric_mesh_arrays(cup_body.physels[0], u_res=28, v_res=18)
+            v, f = superquadric_mesh_arrays(cup_body.nuxels[0], u_res=28, v_res=18)
             _plot_mesh_on_ax(ax, v, f, color="#D55E00", alpha=0.82, edgecolor="#5c2400")
-            ax.set_title("1. Analytical Physel-3D Kernel\n(1 Physel: Exact Contact & Compliance)", fontsize=8.5, fontweight="bold")
+            ax.set_title("1. Analytical Nuxel Kernel\n(1 Nuxel: Exact Contact & Compliance)", fontsize=8.5, fontweight="bold")
             ax.set_xlim(0.17, 0.33); ax.set_ylim(0.02, 0.18); ax.set_zlim(-0.02, 0.14)
         elif k == 1:
-            v, f = superquadric_mesh_arrays(cup_body.physels[0], u_res=24, v_res=16)
+            v, f = superquadric_mesh_arrays(cup_body.nuxels[0], u_res=24, v_res=16)
             _plot_mesh_on_ax(ax, v, f, color="#D55E00", alpha=0.28)
             ax.scatter(pts0[:, 0], pts0[:, 1], pts0[:, 2], s=14, c=np.clip(cols0, 0, 1), alpha=0.95)
             ax.set_title("2. Bound 3DGS-Style Visual Skin\n(240 Local Surfels, Zero Contact Pollution)", fontsize=8.5, fontweight="bold")
             ax.set_xlim(0.17, 0.33); ax.set_ylim(0.02, 0.18); ax.set_zlim(-0.02, 0.14)
         else:
-            v0, f0 = superquadric_mesh_arrays(cup_body.physels[0], u_res=20, v_res=12)
-            v1, f1 = superquadric_mesh_arrays(moved_body.physels[0], u_res=24, v_res=16)
+            v0, f0 = superquadric_mesh_arrays(cup_body.nuxels[0], u_res=20, v_res=12)
+            v1, f1 = superquadric_mesh_arrays(moved_body.nuxels[0], u_res=24, v_res=16)
             _plot_mesh_on_ax(ax, v0, f0, color="#94a3b8", alpha=0.22)
             _plot_mesh_on_ax(ax, v1, f1, color="#009E73", alpha=0.28)
             ax.scatter(pts1[:, 0], pts1[:, 1], pts1[:, 2], s=14, c=np.clip(cols1, 0, 1), alpha=0.95)
@@ -501,9 +501,9 @@ def render_reconstruction_visuals(out_dir: Path, backend: str = "torch", n_iters
     }
 
 
-def _gt_world_from_task(task: dict) -> PhyselWorld:
+def _gt_world_from_task(task: dict) -> NuxelWorld:
     w = copy.deepcopy(task["world"])
-    tp = w.get_physel("target", "target_p")
+    tp = w.get_nuxel("target", "target_p")
     tr = task["true_params"]
     tp.belief.mass_kg = GaussianParam(tr["mass_kg"], 0.0)
     tp.belief.friction = GaussianParam(tr["friction"], 0.0)
@@ -518,7 +518,7 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     outputs = {}
     storyboard_rows = []
 
-    # --- VIDEO 1: Moon 1/6g Lift (Static URDF Earth Weight 5.89N vs Physel-3D Lunar 1.50N) ---
+    # --- VIDEO 1: Moon 1/6g Lift (Static URDF Earth Weight 5.89N vs Nuxel Lunar 1.50N) ---
     w_moon = _gt_world_from_task(tasks["lunar_gravity_lift"])
     cam_moon = (1.35, -1.35, 0.72)
     look_moon = (0.0, 0.0, 0.30)
@@ -542,7 +542,7 @@ def render_mujoco_videos(out_dir: Path) -> dict:
         duration_s=0.65,
         cam_pos=cam_moon,
         cam_lookat=look_moon,
-        title="Ours: Physel-3D + Frozen Qwen3-VL",
+        title="Ours: Nuxel + Frozen Qwen3-VL",
         status_fn=lambda t, pos, disp, wrench, phase_note, crushed, tipped, max_pen, tilt_deg: (
             f"Moon g=-1.62 | Applied Fz=1.50N | t={t:.2f}s | z={pos[2]:.2f}m",
             "PASS: Smooth Lunar Target Lift!" if disp[2] >= 0.05 else "Reading Moon field -> Gentle 1.50N lift",
@@ -552,11 +552,11 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     v1 = _side_by_side(lf1, rf1)
     _save_video_and_gif(v1, out_dir / "video1_lunar_lift.mp4", out_dir / "video1_lunar_lift.gif", fps=24)
     outputs["video1_lunar_lift"] = str(out_dir / "video1_lunar_lift.mp4")
-    storyboard_rows.append(("Video 1: Moon 1/6g Lift (URDF Overshoot vs Physel-3D)", v1))
+    storyboard_rows.append(("Video 1: Moon 1/6g Lift (URDF Overshoot vs Nuxel)", v1))
 
-    # --- VIDEO 2: Fragile Soft Cup (Naive 5N Crush vs Physel-3D CBF Safe Push Probe -> Calibrated Lift) ---
+    # --- VIDEO 2: Fragile Soft Cup (Naive 5N Crush vs Nuxel CBF Safe Push Probe -> Calibrated Lift) ---
     w_cup = _gt_world_from_task(tasks["fragile_soft_cup_uncertain"])
-    w_cup.get_physel("target", "target_p").pos = np.array([0.0, 0.0, 0.060], dtype=float)
+    w_cup.get_nuxel("target", "target_p").pos = np.array([0.0, 0.0, 0.060], dtype=float)
     cam_cup = (0.88, -0.88, 0.48)
     look_cup = (0.04, 0.0, 0.14)
 
@@ -564,7 +564,7 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     prior_cup = copy.deepcopy(tasks["fragile_soft_cup_uncertain"]["world"])
     obs_probe = tasks["fragile_soft_cup_uncertain"]["env_probe_fn"]({"probe_type": "micro_lift", "force_n": 2.85})
     HierarchicalBayesianCalibrator().update(prior_cup, "target", "target_p", {"probe_type": "micro_lift", "force_n": 2.85}, obs_probe)
-    cal_m = prior_cup.get_physel("target", "target_p").belief.mass_kg.mean
+    cal_m = prior_cup.get_nuxel("target", "target_p").belief.mass_kg.mean
 
     lf2, _ = _record_mujoco_rollout(
         copy.deepcopy(w_cup),
@@ -591,7 +591,7 @@ def render_mujoco_videos(out_dir: Path) -> dict:
         duration_s=0.80,
         cam_pos=cam_cup,
         cam_lookat=look_cup,
-        title="Ours: Physel-3D CBF Probe -> Lift",
+        title="Ours: Nuxel CBF Probe -> Lift",
         status_fn=lambda t, pos, disp, wrench, phase_note, crushed, tipped, max_pen, tilt_deg: (
             f"{phase_note} | z={pos[2]:.2f}m | t={t:.2f}s",
             "PASS: Calibrated & Lifted Safely (0 Crush!)" if (t >= 0.42 and disp[2] >= 0.03 and not crushed)
@@ -602,9 +602,9 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     v2 = _side_by_side(lf2, rf2)
     _save_video_and_gif(v2, out_dir / "video2_fragile_cup_cbf.mp4", out_dir / "video2_fragile_cup_cbf.gif", fps=24)
     outputs["video2_fragile_cup_cbf"] = str(out_dir / "video2_fragile_cup_cbf.mp4")
-    storyboard_rows.append(("Video 2: Fragile Cup (Naive 5N Crush vs Physel-3D CBF Probe + Lift)", v2))
+    storyboard_rows.append(("Video 2: Fragile Cup (Naive 5N Crush vs Nuxel CBF Probe + Lift)", v2))
 
-    # --- VIDEO 3: Scene Stability Patch (Before Penetrating/Tilted vs After PhysIR Patch) ---
+    # --- VIDEO 3: Scene Stability Patch (Before Penetrating/Tilted vs After NuxIR Patch) ---
     w_bad = _gt_world_from_task(tasks["scene_stability_patch"])
     w_good = copy.deepcopy(w_bad)
     w_good.apply_patch([{"op": "set_pose", "body_id": "target", "pid": "target_p", "pos": [0.0, 0.0, 0.062], "quat": [1.0, 0.0, 0.0, 0.0]}])
@@ -630,7 +630,7 @@ def render_mujoco_videos(out_dir: Path) -> dict:
         duration_s=0.60,
         cam_pos=cam_patch,
         cam_lookat=look_patch,
-        title="After PhysIR Patch: Upright on Table",
+        title="After NuxIR Patch: Upright on Table",
         status_fn=lambda t, pos, disp, wrench, phase_note, crushed, tipped, max_pen, tilt_deg: (
             f"t={t:.2f}s | max_pen={max_pen*100:.2f}cm | tilt={tilt_deg:.1f} deg",
             "PASS: Zero Penetration, Stable Equilibrium!",
@@ -640,9 +640,9 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     v3 = _side_by_side(lf3, rf3)
     _save_video_and_gif(v3, out_dir / "video3_scene_stability_patch.mp4", out_dir / "video3_scene_stability_patch.gif", fps=24)
     outputs["video3_scene_stability_patch"] = str(out_dir / "video3_scene_stability_patch.mp4")
-    storyboard_rows.append(("Video 3: Scene Stability Repair (Before vs After PhysIR Patch)", v3))
+    storyboard_rows.append(("Video 3: Scene Stability Repair (Before vs After NuxIR Patch)", v3))
 
-    # --- VIDEO 4: Hidden Heavy Block (URDF 3N Stuck vs Physel-3D + Qwen3-VL Calibrated 10N Lift) ---
+    # --- VIDEO 4: Hidden Heavy Block (URDF 3N Stuck vs Nuxel + Qwen3-VL Calibrated 10N Lift) ---
     w_heavy = _gt_world_from_task(tasks["heavy_hidden_block"])
     cam_heavy = (0.85, -0.85, 0.52)
     look_heavy = (0.0, 0.0, 0.16)
@@ -662,11 +662,11 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     )
     rf4, _ = _record_mujoco_rollout(
         copy.deepcopy(w_heavy),
-        lambda t: (np.array([0, 0, 10.0, 0, 0, 0], dtype=float) if t <= 0.45 else np.zeros(6), "Physel-3D 10.0N"),
+        lambda t: (np.array([0, 0, 10.0, 0, 0, 0], dtype=float) if t <= 0.45 else np.zeros(6), "Nuxel 10.0N"),
         duration_s=0.60,
         cam_pos=cam_heavy,
         cam_lookat=look_heavy,
-        title="Ours: Physel-3D + Qwen3-VL (Probed -> 10N)",
+        title="Ours: Nuxel + Qwen3-VL (Probed -> 10N)",
         status_fn=lambda t, pos, disp, wrench, phase_note, crushed, tipped, max_pen, tilt_deg: (
             f"Calibrated m=0.789kg | Fz=10.0N | dz={disp[2]:.2f}m",
             "PASS: Clean Lift Within Safe Window!" if disp[2] >= 0.05 else "Applying calibrated 10.0N lift...",
@@ -676,9 +676,9 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     v4 = _side_by_side(lf4, rf4)
     _save_video_and_gif(v4, out_dir / "video4_heavy_block_lift.mp4", out_dir / "video4_heavy_block_lift.gif", fps=24)
     outputs["video4_heavy_block_lift"] = str(out_dir / "video4_heavy_block_lift.mp4")
-    storyboard_rows.append(("Video 4: Hidden Heavy Block (URDF 3N Stuck vs Physel-3D 10N Lift)", v4))
+    storyboard_rows.append(("Video 4: Hidden Heavy Block (URDF 3N Stuck vs Nuxel 10N Lift)", v4))
 
-    # --- VIDEO 5: Articulated Prismatic Drawer (URDF 1N Stuck vs Physel-3D + Qwen3-VL 5N Slide) ---
+    # --- VIDEO 5: Articulated Prismatic Drawer (URDF 1N Stuck vs Nuxel + Qwen3-VL 5N Slide) ---
     w_drw = _gt_world_from_task(tasks["articulated_drawer_pull"])
     cam_drw = (0.78, -0.95, 0.50)
     look_drw = (0.12, 0.0, 0.10)
@@ -698,11 +698,11 @@ def render_mujoco_videos(out_dir: Path) -> dict:
     )
     rf5, _ = _record_mujoco_rollout(
         copy.deepcopy(w_drw),
-        lambda t: (np.array([5.0, 0, 0, 0, 0, 0], dtype=float) if t <= 0.45 else np.zeros(6), "Physel-3D 5.0N"),
+        lambda t: (np.array([5.0, 0, 0, 0, 0, 0], dtype=float) if t <= 0.45 else np.zeros(6), "Nuxel 5.0N"),
         duration_s=0.55,
         cam_pos=cam_drw,
         cam_lookat=look_drw,
-        title="Ours: Physel-3D + Qwen3-VL (5.0N Pull)",
+        title="Ours: Nuxel + Qwen3-VL (5.0N Pull)",
         status_fn=lambda t, pos, disp, wrench, phase_note, crushed, tipped, max_pen, tilt_deg: (
             f"Prismatic rail [0, 0.30]m | Fx=5.0N | dx={disp[0]:.2f}m",
             "PASS: Drawer Opened Smoothly (>0.08m)!" if disp[0] >= 0.08 else "Overcoming joint friction at 5.0N...",

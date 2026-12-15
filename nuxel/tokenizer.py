@@ -1,7 +1,7 @@
-"""Fixed-slot discrete tokenizer for Canonical Physel-3D Worlds.
+"""Fixed-slot discrete tokenizer for Canonical Nuxel Worlds.
 
 Key design properties:
-  - Fixed arity: 7 tokens/Field, 4 tokens/Body, 21 tokens/Physel (explicit parent_idx), 8 tokens/Edge.
+  - Fixed arity: 7 tokens/Field, 4 tokens/Body, 21 tokens/Nuxel (explicit parent_idx), 8 tokens/Edge.
   - Exact-zero symmetric quantization: symmetric ranges (gravity, pos_hat, quat_s3) use an odd
     effective grid (0..n_bins-2 when n_bins is even) so exact 0.0 maps to the center bin with zero bias.
   - Structural zero mass for CSG cavities (sign == -1): avoids artificial clipping on 0 kg cavities.
@@ -22,11 +22,11 @@ from decimal import Decimal, ROUND_HALF_EVEN
 
 import numpy as np
 
-from .canonical import canonicalize_physel, canonicalize_quat, canonicalize_world
+from .canonical import canonicalize_nuxel, canonicalize_quat, canonicalize_world
 from .field import PhysicsField
 from .interactions import BondEdge, JointEdge
-from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize
-from .world import PhyselWorld
+from .primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_normalize
+from .world import NuxelWorld
 
 
 REGIMES = ("fixed", "rigid", "articulated", "elastoplastic", "granular", "fluid")
@@ -48,7 +48,7 @@ TOK_EOS = 1
 TOK_FIELD = 2
 TOK_BODY = 3
 TOK_END_BODY = 4
-TOK_PHYSEL = 5
+TOK_NUXEL = 5
 TOK_EDGE_JOINT = 6
 TOK_EDGE_BOND = 7
 TOK_NONE = 8
@@ -181,7 +181,7 @@ RANGES = {
 
 
 @dataclass
-class PhyselTokenizer:
+class NuxelTokenizer:
     n_bins: int = 256
     strict_bounds: bool = False
     last_encode_stats: dict = field(default_factory=dict)
@@ -292,10 +292,10 @@ class PhyselTokenizer:
         dots = [float(np.dot(v, a)) for a in AXES]
         return int(np.argmax(dots))
 
-    def encode(self, world: PhyselWorld, canonicalize: bool = True) -> list[int]:
-        """Encode a PhyselWorld into a fixed-slot discrete integer token sequence."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
-        stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_physels": w.primitive_count(), "n_edges": 0}
+    def encode(self, world: NuxelWorld, canonicalize: bool = True) -> list[int]:
+        """Encode a NuxelWorld into a fixed-slot discrete integer token sequence."""
+        w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False) if canonicalize else world
+        stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_nuxels": w.primitive_count(), "n_edges": 0}
         tokens: list[int] = [TOK_BOS]
 
         # Field block: 7 tokens
@@ -320,9 +320,9 @@ class PhyselTokenizer:
             fill_b = self._quant(b.fill_ratio_belief.mean, "fill_ratio", stats) if b.fill_ratio_belief is not None else 0
             tokens.extend([TOK_BODY, self._bin_tok(r_id), c_tok, self._bin_tok(fill_b)])
 
-            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
-            for p in b.physels:
-                # Physel fixed 21-token slot (explicit parent_idx preserves full LOD & multi-root CSG trees)
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.nuxels)}
+            for p in b.nuxels:
+                # Nuxel fixed 21-token slot (explicit parent_idx preserves full LOD & multi-root CSG trees)
                 lq, (qa, qb, qc) = self._encode_quat_s3(p.quat)
                 meta = self._pack_meta(p.level, p.sign, lq)
                 parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
@@ -337,7 +337,7 @@ class PhyselTokenizer:
                     mass_bin = self._quant(math.log10(max(mb.mass_kg.mean, 1e-12)), "log_mass", stats)
                     rel_m_bin = self._quant(mb.mass_kg.relative_uncertainty(), "rel_std", stats)
                 tokens.extend([
-                    TOK_PHYSEL,
+                    TOK_NUXEL,
                     self._bin_tok(meta),
                     self._bin_tok(parent_code),
                     self._bin_tok(self._quant(pos_hat[0], "pos_hat", stats)),
@@ -403,11 +403,11 @@ class PhyselTokenizer:
         self.last_encode_stats = stats
         return tokens
 
-    def decode(self, token_ids: list[int], strict: bool = True) -> PhyselWorld:
-        """Decode a discrete integer token stream back into a valid PhyselWorld.
+    def decode(self, token_ids: list[int], strict: bool = True) -> NuxelWorld:
+        """Decode a discrete integer token stream back into a valid NuxelWorld.
 
         When strict=True (default), enforces closed /B and EOS delimiters, valid bin bounds,
-        non-empty bodies with at least one positive physel, and valid container/edge references.
+        non-empty bodies with at least one positive nuxel, and valid container/edge references.
         """
         toks = [int(t) for t in token_ids]
         i = 0
@@ -426,7 +426,7 @@ class PhyselTokenizer:
         field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damping)
         i += 7
 
-        bodies: list[PhyselBody] = []
+        bodies: list[NuxelBody] = []
         interactions: list = []
 
         while i < n and toks[i] != TOK_EOS:
@@ -442,13 +442,13 @@ class PhyselTokenizer:
                 container_id = None if c_raw == TOK_NONE else f"b{self._tok_bin(c_raw, strict=strict)}"
                 fill_val = self._dequant(self._tok_bin(toks[i + 3], strict=strict), "fill_ratio", strict=strict)
                 i += 4
-                physels: list[Physel] = []
-                while i < n and toks[i] == TOK_PHYSEL:
+                nuxels: list[Nuxel] = []
+                while i < n and toks[i] == TOK_NUXEL:
                     if i + 21 > n:
-                        raise ValueError("truncated PHYSEL 21-token slot")
+                        raise ValueError("truncated NUXEL 21-token slot")
                     meta_raw = self._tok_bin(toks[i + 1], strict=strict)
                     if strict and (meta_raw < 0 or meta_raw > 31):
-                        raise ValueError(f"invalid physel meta code {meta_raw}")
+                        raise ValueError(f"invalid nuxel meta code {meta_raw}")
                     lv, sg, lq = self._unpack_meta(meta_raw)
                     parent_code = self._tok_bin(toks[i + 2], strict=strict)
                     px = self._dequant(self._tok_bin(toks[i + 3], strict=strict), "pos_hat", strict=strict) * l_ref
@@ -490,13 +490,13 @@ class PhyselTokenizer:
                     )
                     if parent_code == 0:
                         parent_pid = None
-                    elif 1 <= parent_code <= len(physels):
+                    elif 1 <= parent_code <= len(nuxels):
                         parent_pid = f"p{parent_code - 1}"
                     else:
-                        raise ValueError(f"invalid parent_code {parent_code} for physel p{len(physels)}")
-                    physels.append(
-                        Physel(
-                            f"p{len(physels)}",
+                        raise ValueError(f"invalid parent_code {parent_code} for nuxel p{len(nuxels)}")
+                    nuxels.append(
+                        Nuxel(
+                            f"p{len(nuxels)}",
                             [px, py, pz],
                             quat,
                             [sx, sy, sz],
@@ -512,14 +512,14 @@ class PhyselTokenizer:
                     i += 1
                 elif strict:
                     raise ValueError(f"body b{len(bodies)} missing closing TOK_END_BODY (/B)")
-                if strict and (len(physels) == 0 or not any(p.sign >= 0 for p in physels)):
-                    raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+                if strict and (len(nuxels) == 0 or not any(p.sign >= 0 for p in nuxels)):
+                    raise ValueError(f"body b{len(bodies)} must contain at least one positive nuxel")
                 fill_belief = GaussianParam(fill_val, 0.15) if (regime == "fluid" and container_id is not None) else None
                 bodies.append(
-                    PhyselBody(
+                    NuxelBody(
                         id=f"b{len(bodies)}",
                         regime=regime,
-                        physels=physels,
+                        nuxels=nuxels,
                         container_id=container_id,
                         fill_ratio_belief=fill_belief,
                     )
@@ -596,10 +596,10 @@ class PhyselTokenizer:
                     raise ValueError(f"edge {e.eid} has invalid endpoint pair {e.pair}")
                 continue
             valid_interactions.append(e)
-        world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
+        world = NuxelWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
         return world
 
-    def encode_to_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+    def encode_to_str(self, world: NuxelWorld, canonicalize: bool = True) -> str:
         """Compact, BPE-clean, 1-to-1 grammar string representation of the fixed-slot token stream."""
         toks = self.encode(world, canonicalize=canonicalize)
         parts: list[str] = []
@@ -626,7 +626,7 @@ class PhyselTokenizer:
             elif t == TOK_END_BODY:
                 parts.append("/B")
                 i += 1
-            elif t == TOK_PHYSEL:
+            elif t == TOK_NUXEL:
                 vals = [str(self._tok_bin(toks[i + k])) for k in range(1, 21)]
                 parts.append("P " + " ".join(vals))
                 i += 21
@@ -642,8 +642,8 @@ class PhyselTokenizer:
                 raise ValueError(f"cannot stringify token {t}")
         return "\n".join(parts)
 
-    def decode_from_str(self, text: str, strict: bool = True) -> PhyselWorld:
-        """Parse a compact grammar string back to PhyselWorld.
+    def decode_from_str(self, text: str, strict: bool = True) -> NuxelWorld:
+        """Parse a compact grammar string back to NuxelWorld.
 
         When strict=True (default), rejects surrounding prose or duplicate <W> blocks;
         pass strict=False to extract the first <W>...</W> block from free-form text.
@@ -652,7 +652,7 @@ class PhyselTokenizer:
         start = s.find("<W>")
         end = s.find("</W>", start + 3) if start >= 0 else -1
         if start < 0 or end < 0 or end <= start:
-            raise ValueError("missing <W> ... </W> Physel-3D world token block")
+            raise ValueError("missing <W> ... </W> Nuxel world token block")
         if strict:
             if start != 0 or (end + 4) != len(s) or s.count("<W>") != 1 or s.count("</W>") != 1:
                 raise ValueError("strict mode rejects extra text or multiple <W>...</W> blocks")
@@ -702,7 +702,7 @@ class PhyselTokenizer:
             elif head == "P":
                 if len(cols) != 21:
                     raise ValueError(f"P expects 20 bins, got {len(cols) - 1}")
-                toks.append(TOK_PHYSEL)
+                toks.append(TOK_NUXEL)
                 toks.extend(_parse_bin(v) for v in cols[1:])
             elif head == "EJ":
                 if len(cols) != 8:
@@ -719,24 +719,24 @@ class PhyselTokenizer:
         return self.decode(toks, strict=strict)
 
     # ------------------------------------------------------------------
-    # Physel-3D v0.3 Hybrid & Physical-Decimal Codecs
+    # Nuxel v0.3 Hybrid & Physical-Decimal Codecs
     # ------------------------------------------------------------------
 
     @staticmethod
     def _encode_quat_s3_dec(
         q: np.ndarray,
         decimals: int = 4,
-        physel_for_canon_check: Physel | None = None,
+        nuxel_for_canon_check: Nuxel | None = None,
         canon_mode: str = "closest_identity",
     ) -> tuple[int, tuple[float, float, float]]:
         """Smallest-3 decimal quaternion encoder guaranteeing exact string idempotence E(D(E(q))) == E(q).
 
-        When `physel_for_canon_check` is provided (canonical encoding), enforces quantization-aware
+        When `nuxel_for_canon_check` is provided (canonical encoding), enforces quantization-aware
         canonical cell invariance so boundary rotations like 45 deg (sin(22.5)=0.38268 -> 0.3826 instead
         of 0.3827) never cross Voronoi boundaries into a 2-cycle upon re-canonicalization.
         """
         qn = canonicalize_quat(q)
-        largest, (a, b, c) = PhyselTokenizer._encode_quat_s3(qn)
+        largest, (a, b, c) = NuxelTokenizer._encode_quat_s3(qn)
         if qn[largest] < 0.0:
             qn = -qn
         scale = 10 ** decimals
@@ -744,12 +744,12 @@ class PhyselTokenizer:
         other_idx = [idx for idx in range(4) if idx != largest]
 
         q_size_dec = (
-            np.array([float(_quant_decimal(v, decimals)) for v in physel_for_canon_check.size], dtype=float)
-            if physel_for_canon_check is not None else None
+            np.array([float(_quant_decimal(v, decimals)) for v in nuxel_for_canon_check.size], dtype=float)
+            if nuxel_for_canon_check is not None else None
         )
         q_eps_dec = (
-            np.array([float(_quant_decimal(v, 2)) for v in physel_for_canon_check.eps], dtype=float)
-            if physel_for_canon_check is not None else None
+            np.array([float(_quant_decimal(v, 2)) for v in nuxel_for_canon_check.eps], dtype=float)
+            if nuxel_for_canon_check is not None else None
         )
 
         best_dot = -1.0
@@ -772,24 +772,24 @@ class PhyselTokenizer:
                     if not (q_max >= abs(rv)):
                         return None
             # Verify exact fixed point under decode -> re-encode
-            q_cand = PhyselTokenizer._decode_quat_s3_dec(larg, (ra, rb, rc), strict=True)
-            l2, rem2 = PhyselTokenizer._encode_quat_s3(q_cand)
+            q_cand = NuxelTokenizer._decode_quat_s3_dec(larg, (ra, rb, rc), strict=True)
+            l2, rem2 = NuxelTokenizer._encode_quat_s3(q_cand)
             if l2 != larg:
                 return None
             re_i = tuple(int(_quant_decimal(x, decimals) * scale) for x in rem2)
             if re_i != (ia, ib, ic):
                 return None
             # Quantization-aware canonical cell check (eliminates 45-deg Voronoi boundary 2-cycles!)
-            if require_canon_cell and physel_for_canon_check is not None:
-                p_probe = Physel(
+            if require_canon_cell and nuxel_for_canon_check is not None:
+                p_probe = Nuxel(
                     "probe",
-                    physel_for_canon_check.pos,
+                    nuxel_for_canon_check.pos,
                     q_cand,
                     q_size_dec,
                     q_eps_dec,
                 )
-                p_rec = canonicalize_physel(p_probe, mode=canon_mode)
-                l3, rem3 = PhyselTokenizer._encode_quat_s3(p_rec.quat)
+                p_rec = canonicalize_nuxel(p_probe, mode=canon_mode)
+                l3, rem3 = NuxelTokenizer._encode_quat_s3(p_rec.quat)
                 if l3 != larg:
                     return None
                 re_i3 = tuple(int(_quant_decimal(x, decimals) * scale) for x in rem3)
@@ -801,7 +801,7 @@ class PhyselTokenizer:
             return dot, larg, (ra, rb, rc)
 
         best_larg = largest
-        req_cell = physel_for_canon_check is not None
+        req_cell = nuxel_for_canon_check is not None
         # Search immediate 3x3x3 then 5x5x5 grid strictly enforcing canonical-cell fixed point (never silently relax!)
         for rad in (1, 2):
             offs = range(-rad, rad + 1)
@@ -816,12 +816,12 @@ class PhyselTokenizer:
 
         # If boundary rounding jumped cells under post-quantization re-canonicalization, seed directly from the
         # canonicalized quantized representative so strict 1-round idempotence ALWAYS holds.
-        if best_rem is None and physel_for_canon_check is not None:
-            p_rec0 = canonicalize_physel(
-                Physel("probe", physel_for_canon_check.pos, qn, q_size_dec, q_eps_dec),
+        if best_rem is None and nuxel_for_canon_check is not None:
+            p_rec0 = canonicalize_nuxel(
+                Nuxel("probe", nuxel_for_canon_check.pos, qn, q_size_dec, q_eps_dec),
                 mode=canon_mode,
             )
-            l_alt, rem_alt = PhyselTokenizer._encode_quat_s3(p_rec0.quat)
+            l_alt, rem_alt = NuxelTokenizer._encode_quat_s3(p_rec0.quat)
             alt_i = [int(_quant_decimal(x, decimals) * scale) for x in rem_alt]
             for da in (-1, 0, 1):
                 for db in (-1, 0, 1):
@@ -857,7 +857,7 @@ class PhyselTokenizer:
                 f"illegal smallest-3 quaternion norm: ({a}, {b}, {c}) "
                 f"(||r||^2={norm_sq:.6f}, ||r||^2+max^2={denom_sq:.6f})"
             )
-        return PhyselTokenizer._decode_quat_s3(largest, (a, b, c))
+        return NuxelTokenizer._decode_quat_s3(largest, (a, b, c))
 
     @staticmethod
     def _extract_world_block(text: str, strict: bool = True) -> str:
@@ -865,7 +865,7 @@ class PhyselTokenizer:
         start = s.find("<W>")
         end = s.find("</W>", start + 3) if start >= 0 else -1
         if start < 0 or end < 0 or end <= start:
-            raise ValueError("missing <W> ... </W> Physel-3D world token block")
+            raise ValueError("missing <W> ... </W> Nuxel world token block")
         if strict:
             if start != 0 or (end + 4) != len(s) or s.count("<W>") != 1 or s.count("</W>") != 1:
                 raise ValueError("strict mode rejects extra text or multiple <W>...</W> blocks")
@@ -874,10 +874,10 @@ class PhyselTokenizer:
     @staticmethod
     def _validate_decoded_world(
         field_obj: PhysicsField,
-        bodies: list[PhyselBody],
+        bodies: list[NuxelBody],
         interactions: list,
         strict: bool = True,
-    ) -> PhyselWorld:
+    ) -> NuxelWorld:
         if strict and len(bodies) == 0:
             raise ValueError("world must contain at least one body")
         valid_ids = {b.id for b in bodies}
@@ -895,15 +895,15 @@ class PhyselTokenizer:
                     raise ValueError(f"edge {e.eid} has invalid endpoint pair {e.pair}")
                 continue
             valid_interactions.append(e)
-        world = PhyselWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
+        world = NuxelWorld(field=field_obj, bodies=bodies, interactions=valid_interactions)
         return world
 
     @staticmethod
-    def _canonicalize_decimal_quantized(world: PhyselWorld, canon_mode: str = "closest_identity") -> PhyselWorld:
+    def _canonicalize_decimal_quantized(world: NuxelWorld, canon_mode: str = "closest_identity") -> NuxelWorld:
         """Canonicalize, quantize decimal geometry/material slots, and re-canonicalize so symmetry-group
         promotions (e.g. [0.66001, 0.66002, 0.05] -> SO(2)_Z or eps=[0.20, 0.201] -> O_24) and rounded
         tie-breaks resolve deterministically on pass 1 (strict 1-round idempotence E(D(E(W))) == E(W))."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode)
+        w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode)
         w.field = PhysicsField(
             scale_ref_m=float(_quant_decimal(w.field.scale_ref_m, 2)),
             mass_ref_kg=float(_quant_decimal(w.field.mass_ref_kg, 2)),
@@ -914,7 +914,7 @@ class PhyselTokenizer:
             if b.fill_ratio_belief is not None:
                 fv = float(_quant_decimal(b.fill_ratio_belief.mean, 2))
                 b.fill_ratio_belief = GaussianParam(fv, max(0.05, 0.1 * fv))
-            for p in b.physels:
+            for p in b.nuxels:
                 p.pos = np.array([float(_quant_decimal(v, 4)) for v in p.pos], dtype=float)
                 p.size = np.array([float(_quant_decimal(v, 4)) for v in p.size], dtype=float)
                 p.eps = np.array([float(_quant_decimal(v, 2)) for v in p.eps], dtype=float)
@@ -935,26 +935,26 @@ class PhyselTokenizer:
                     stiffness_npm=GaussianParam(k_q, max(0.0, k_q * rk_q)),
                     yield_force_n=GaussianParam(yf_q, max(0.0, 0.15 * yf_q)),
                 )
-        w = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode)
+        w = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode)
         # Also quantize quaternions and re-canonicalize to fixed point so AABB/support-graph edges
         # computed after quaternion quantization match pass-2 decoding exactly (multi-body 1-round idempotence).
         for _ in range(3):
             changed = False
             for b in w.bodies:
-                for p in b.physels:
-                    lq, rem = PhyselTokenizer._encode_quat_s3_dec(
-                        p.quat, decimals=4, physel_for_canon_check=p, canon_mode=canon_mode,
+                for p in b.nuxels:
+                    lq, rem = NuxelTokenizer._encode_quat_s3_dec(
+                        p.quat, decimals=4, nuxel_for_canon_check=p, canon_mode=canon_mode,
                     )
-                    q_dec = PhyselTokenizer._decode_quat_s3_dec(lq, rem, strict=True)
+                    q_dec = NuxelTokenizer._decode_quat_s3_dec(lq, rem, strict=True)
                     if not np.allclose(p.quat, q_dec, atol=1e-12):
                         p.quat = q_dec
                         changed = True
-            w_next = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode)
+            w_next = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode)
             order_same = [
-                (b.regime, len(b.physels), tuple(tuple(np.round(p.pos, 6)) for p in b.physels), tuple(tuple(np.round(p.quat, 6)) for p in b.physels))
+                (b.regime, len(b.nuxels), tuple(tuple(np.round(p.pos, 6)) for p in b.nuxels), tuple(tuple(np.round(p.quat, 6)) for p in b.nuxels))
                 for b in w.bodies
             ] == [
-                (b.regime, len(b.physels), tuple(tuple(np.round(p.pos, 6)) for p in b.physels), tuple(tuple(np.round(p.quat, 6)) for p in b.physels))
+                (b.regime, len(b.nuxels), tuple(tuple(np.round(p.pos, 6)) for p in b.nuxels), tuple(tuple(np.round(p.quat, 6)) for p in b.nuxels))
                 for b in w_next.bodies
             ]
             w = w_next
@@ -962,7 +962,7 @@ class PhyselTokenizer:
                 break
         return w
 
-    def encode_decimal_str(self, world: PhyselWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
+    def encode_decimal_str(self, world: NuxelWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
         """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent."""
         w = self._canonicalize_decimal_quantized(world, canon_mode=canon_mode) if canonicalize else world
         f = w.field
@@ -982,11 +982,11 @@ class PhyselTokenizer:
             c_str = "-" if (b.container_id not in body_idx) else str(body_idx[b.container_id])
             fl_val = b.fill_ratio_belief.mean if b.fill_ratio_belief is not None else 0.0
             parts.append(f"B {b.regime} {c_str} {_fmt_canon_dec(fl_val, 2)}")
-            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
-            for p in b.physels:
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.nuxels)}
+            for p in b.nuxels:
                 lq, (qa, qb, qc) = self._encode_quat_s3_dec(
                     p.quat, decimals=4,
-                    physel_for_canon_check=(p if canonicalize else None),
+                    nuxel_for_canon_check=(p if canonicalize else None),
                     canon_mode=canon_mode,
                 )
                 meta = self._pack_meta(p.level, p.sign, lq)
@@ -1055,21 +1055,21 @@ class PhyselTokenizer:
         parts.append("</W>")
         return "\n".join(parts)
 
-    def decode_decimal_str(self, text: str, strict: bool = True) -> PhyselWorld:
-        """Strictly parse Mode B (Full-Decimal Canonical) grammar back to PhyselWorld."""
+    def decode_decimal_str(self, text: str, strict: bool = True) -> NuxelWorld:
+        """Strictly parse Mode B (Full-Decimal Canonical) grammar back to NuxelWorld."""
         block = self._extract_world_block(text, strict=strict)
         lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
         if len(lines) < 3 or lines[0] != "<W>" or lines[-1] != "</W>":
             raise ValueError("invalid <W>...</W> framing")
 
         field_obj: PhysicsField | None = None
-        bodies: list[PhyselBody] = []
+        bodies: list[NuxelBody] = []
         interactions: list = []
         in_body = False
         cur_regime = "rigid"
         cur_container: str | None = None
         cur_fill = 0.0
-        cur_physels: list[Physel] = []
+        cur_nuxels: list[Nuxel] = []
 
         for idx_ln, line in enumerate(lines[1:-1], start=1):
             cols = line.split()
@@ -1100,7 +1100,7 @@ class PhyselTokenizer:
                 cur_fill = _parse_canon_dec(cols[3], strict=strict, decimals=2)
                 if strict and not (0.0 <= cur_fill <= 1.0):
                     raise ValueError(f"fill_ratio {cur_fill} outside [0, 1]")
-                cur_physels = []
+                cur_nuxels = []
                 in_body = True
             elif head == "P":
                 if not in_body:
@@ -1109,7 +1109,7 @@ class PhyselTokenizer:
                     raise ValueError(f"P expects 20 fields, got {len(cols) - 1}")
                 meta_raw = _parse_nonneg_int(cols[1], strict=strict)
                 if meta_raw < 0 or meta_raw > 31:
-                    raise ValueError(f"invalid physel meta code {meta_raw}")
+                    raise ValueError(f"invalid nuxel meta code {meta_raw}")
                 lv, sg, lq = self._unpack_meta(meta_raw)
                 parent_code = _parse_nonneg_int(cols[2], strict=strict)
                 px = _parse_canon_dec(cols[3], strict=strict, decimals=4)
@@ -1132,7 +1132,7 @@ class PhyselTokenizer:
                 rel_mu = _parse_canon_dec(cols[19], strict=strict, decimals=2)
                 rel_k = _parse_canon_dec(cols[20], strict=strict, decimals=2)
                 if sx <= 0.0 or sy <= 0.0 or sz <= 0.0:
-                    raise ValueError(f"non-positive physel size: ({sx}, {sy}, {sz})")
+                    raise ValueError(f"non-positive nuxel size: ({sx}, {sy}, {sz})")
                 if e1 <= 0.0 or e2 <= 0.0 or e1 > 4.0 or e2 > 4.0:
                     raise ValueError(f"invalid superquadric exponents: ({e1}, {e2})")
                 if mu <= 0.0 or stiff <= 0.0 or yf <= 0.0 or rel_m < 0.0 or rel_mu < 0.0 or rel_k < 0.0:
@@ -1143,14 +1143,14 @@ class PhyselTokenizer:
                     mass_param = GaussianParam(0.0, 0.0)
                 else:
                     if mass <= 0.0:
-                        raise ValueError(f"positive physel must have mass > 0, got {mass}")
+                        raise ValueError(f"positive nuxel must have mass > 0, got {mass}")
                     mass_param = GaussianParam(mass, rel_m * mass)
                 if parent_code == 0:
                     parent_pid = None
-                elif 1 <= parent_code <= len(cur_physels):
+                elif 1 <= parent_code <= len(cur_nuxels):
                     parent_pid = f"p{parent_code - 1}"
                 else:
-                    raise ValueError(f"invalid parent_code {parent_code} for physel p{len(cur_physels)}")
+                    raise ValueError(f"invalid parent_code {parent_code} for nuxel p{len(cur_nuxels)}")
                 belief = MaterialBelief(
                     mass_kg=mass_param,
                     friction=GaussianParam(mu, rel_mu * mu),
@@ -1158,9 +1158,9 @@ class PhyselTokenizer:
                     damping_ratio=GaussianParam(0.6, 0.05),
                     yield_force_n=GaussianParam(yf, 0.1 * yf),
                 )
-                cur_physels.append(
-                    Physel(
-                        f"p{len(cur_physels)}",
+                cur_nuxels.append(
+                    Nuxel(
+                        f"p{len(cur_nuxels)}",
                         [px, py, pz],
                         quat,
                         [sx, sy, sz],
@@ -1174,14 +1174,14 @@ class PhyselTokenizer:
             elif head == "/B":
                 if not in_body or (strict and len(cols) != 1):
                     raise ValueError("unexpected or malformed /B delimiter")
-                if strict and (len(cur_physels) == 0 or not any(p.sign >= 0 for p in cur_physels)):
-                    raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+                if strict and (len(cur_nuxels) == 0 or not any(p.sign >= 0 for p in cur_nuxels)):
+                    raise ValueError(f"body b{len(bodies)} must contain at least one positive nuxel")
                 fill_belief = GaussianParam(cur_fill, 0.15) if (cur_regime == "fluid" and cur_container is not None) else None
                 bodies.append(
-                    PhyselBody(
+                    NuxelBody(
                         id=f"b{len(bodies)}",
                         regime=cur_regime,
-                        physels=cur_physels,
+                        nuxels=cur_nuxels,
                         container_id=cur_container,
                         fill_ratio_belief=fill_belief,
                     )
@@ -1246,10 +1246,10 @@ class PhyselTokenizer:
             raise ValueError("unclosed B block (missing /B)")
         return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
 
-    def encode_material_decimal_str(self, world: PhyselWorld, canonicalize: bool = True) -> str:
+    def encode_material_decimal_str(self, world: NuxelWorld, canonicalize: bool = True) -> str:
         """Mode C (Material-Decimal Hybrid): discrete bins for Field/Geom/Pose/Joints, SI decimals ONLY for 4 materials."""
-        w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False) if canonicalize else world
-        stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_physels": w.primitive_count(), "n_edges": 0}
+        w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False) if canonicalize else world
+        stats = {"clipped_count": 0, "n_bodies": len(w.bodies), "n_nuxels": w.primitive_count(), "n_edges": 0}
         f = w.field
         l_ref = max(float(f.scale_ref_m), 1e-4)
         parts: list[str] = [
@@ -1268,8 +1268,8 @@ class PhyselTokenizer:
             c_str = "-" if (b.container_id not in body_idx) else str(body_idx[b.container_id])
             fill_b = self._quant(b.fill_ratio_belief.mean, "fill_ratio", stats) if b.fill_ratio_belief is not None else 0
             parts.append(f"B {b.regime} {c_str} {fill_b}")
-            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
-            for p in b.physels:
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.nuxels)}
+            for p in b.nuxels:
                 lq, (qa, qb, qc) = self._encode_quat_s3(p.quat)
                 meta = self._pack_meta(p.level, p.sign, lq)
                 parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
@@ -1342,8 +1342,8 @@ class PhyselTokenizer:
         self.last_encode_stats = stats
         return "\n".join(parts)
 
-    def decode_material_decimal_str(self, text: str, strict: bool = True) -> PhyselWorld:
-        """Strictly parse Mode C (Material-Decimal Hybrid) grammar back to PhyselWorld."""
+    def decode_material_decimal_str(self, text: str, strict: bool = True) -> NuxelWorld:
+        """Strictly parse Mode C (Material-Decimal Hybrid) grammar back to NuxelWorld."""
         block = self._extract_world_block(text, strict=strict)
         lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
         if len(lines) < 3 or lines[0] != "<W>" or lines[-1] != "</W>":
@@ -1357,13 +1357,13 @@ class PhyselTokenizer:
 
         field_obj: PhysicsField | None = None
         l_ref = 0.1
-        bodies: list[PhyselBody] = []
+        bodies: list[NuxelBody] = []
         interactions: list = []
         in_body = False
         cur_regime = "rigid"
         cur_container: str | None = None
         cur_fill = 0.0
-        cur_physels: list[Physel] = []
+        cur_nuxels: list[Nuxel] = []
 
         for idx_ln, line in enumerate(lines[1:-1], start=1):
             cols = line.split()
@@ -1390,7 +1390,7 @@ class PhyselTokenizer:
                 cur_regime = cols[1]
                 cur_container = None if cols[2] == "-" else f"b{_bin(cols[2])}"
                 cur_fill = self._dequant(_bin(cols[3]), "fill_ratio", strict=strict)
-                cur_physels = []
+                cur_nuxels = []
                 in_body = True
             elif head == "P":
                 if not in_body:
@@ -1399,7 +1399,7 @@ class PhyselTokenizer:
                     raise ValueError(f"P expects 20 fields, got {len(cols) - 1}")
                 meta_raw = _bin(cols[1])
                 if strict and meta_raw > 31:
-                    raise ValueError(f"invalid physel meta code {meta_raw}")
+                    raise ValueError(f"invalid nuxel meta code {meta_raw}")
                 lv, sg, lq = self._unpack_meta(meta_raw)
                 parent_code = _bin(cols[2])
                 px = self._dequant(_bin(cols[3]), "pos_hat", strict=strict) * l_ref
@@ -1430,14 +1430,14 @@ class PhyselTokenizer:
                     mass_param = GaussianParam(0.0, 0.0)
                 else:
                     if mass <= 0.0:
-                        raise ValueError(f"positive physel must have mass > 0, got {mass}")
+                        raise ValueError(f"positive nuxel must have mass > 0, got {mass}")
                     mass_param = GaussianParam(mass, rel_m * mass)
                 if parent_code == 0:
                     parent_pid = None
-                elif 1 <= parent_code <= len(cur_physels):
+                elif 1 <= parent_code <= len(cur_nuxels):
                     parent_pid = f"p{parent_code - 1}"
                 else:
-                    raise ValueError(f"invalid parent_code {parent_code} for physel p{len(cur_physels)}")
+                    raise ValueError(f"invalid parent_code {parent_code} for nuxel p{len(cur_nuxels)}")
                 belief = MaterialBelief(
                     mass_kg=mass_param,
                     friction=GaussianParam(mu, rel_mu * mu),
@@ -1445,9 +1445,9 @@ class PhyselTokenizer:
                     damping_ratio=GaussianParam(0.6, 0.05),
                     yield_force_n=GaussianParam(yf, 0.1 * yf),
                 )
-                cur_physels.append(
-                    Physel(
-                        f"p{len(cur_physels)}",
+                cur_nuxels.append(
+                    Nuxel(
+                        f"p{len(cur_nuxels)}",
                         [px, py, pz],
                         quat,
                         [sx, sy, sz],
@@ -1461,14 +1461,14 @@ class PhyselTokenizer:
             elif head == "/B":
                 if not in_body or (strict and len(cols) != 1):
                     raise ValueError("unexpected or malformed /B delimiter")
-                if strict and (len(cur_physels) == 0 or not any(p.sign >= 0 for p in cur_physels)):
-                    raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+                if strict and (len(cur_nuxels) == 0 or not any(p.sign >= 0 for p in cur_nuxels)):
+                    raise ValueError(f"body b{len(bodies)} must contain at least one positive nuxel")
                 fill_belief = GaussianParam(cur_fill, 0.15) if (cur_regime == "fluid" and cur_container is not None) else None
                 bodies.append(
-                    PhyselBody(
+                    NuxelBody(
                         id=f"b{len(bodies)}",
                         regime=cur_regime,
-                        physels=cur_physels,
+                        nuxels=cur_nuxels,
                         container_id=cur_container,
                         fill_ratio_belief=fill_belief,
                     )
@@ -1530,19 +1530,19 @@ class PhyselTokenizer:
             raise ValueError("unclosed B block")
         return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
 
-    def encode_compact_json(self, world: PhyselWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
+    def encode_compact_json(self, world: NuxelWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
         """Mode D (Compact Canonical JSON): equal-info JSON baseline with identical fields & decimal precisions."""
         w = self._canonicalize_decimal_quantized(world, canon_mode=canon_mode) if canonicalize else world
         f = w.field
         body_idx = {b.id: i for i, b in enumerate(w.bodies)}
         bodies_payload = []
         for b in w.bodies:
-            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.physels)}
+            pid_to_idx = {p.pid: idx for idx, p in enumerate(b.nuxels)}
             p_rows = []
-            for p in b.physels:
+            for p in b.nuxels:
                 lq, (qa, qb, qc) = self._encode_quat_s3_dec(
                     p.quat, decimals=4,
-                    physel_for_canon_check=(p if canonicalize else None),
+                    nuxel_for_canon_check=(p if canonicalize else None),
                     canon_mode=canon_mode,
                 )
                 meta = self._pack_meta(p.level, p.sign, lq)
@@ -1628,8 +1628,8 @@ class PhyselTokenizer:
         }
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
-    def decode_compact_json(self, text: str, strict: bool = True) -> PhyselWorld:
-        """Strictly parse Mode D (Compact Canonical JSON) back to PhyselWorld."""
+    def decode_compact_json(self, text: str, strict: bool = True) -> NuxelWorld:
+        """Strictly parse Mode D (Compact Canonical JSON) back to NuxelWorld."""
         s = text.strip()
         if strict:
             if not (s.startswith("{") and s.endswith("}")):
@@ -1698,7 +1698,7 @@ class PhyselTokenizer:
             raise ValueError("invalid JSON field physical constants")
         field_obj = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=m_ref, gravity_mps2=(gx, gy, gz), env_damping=damp)
 
-        bodies: list[PhyselBody] = []
+        bodies: list[NuxelBody] = []
         for b_item in b_arr:
             if not isinstance(b_item, dict):
                 raise ValueError("body entry must be an object")
@@ -1715,13 +1715,13 @@ class PhyselTokenizer:
             p_list = b_item.get("p")
             if not isinstance(p_list, list):
                 raise ValueError("body 'p' must be a list")
-            physels: list[Physel] = []
+            nuxels: list[Nuxel] = []
             for row in p_list:
                 if not isinstance(row, list) or len(row) != 20:
-                    raise ValueError(f"physel row must have 20 values, got {len(row) if isinstance(row, list) else type(row).__name__}")
+                    raise ValueError(f"nuxel row must have 20 values, got {len(row) if isinstance(row, list) else type(row).__name__}")
                 meta_raw = _parse_json_int(row[0], strict=strict)
                 if meta_raw < 0 or meta_raw > 31:
-                    raise ValueError(f"invalid physel meta code {meta_raw}")
+                    raise ValueError(f"invalid nuxel meta code {meta_raw}")
                 lv, sg, lq = self._unpack_meta(meta_raw)
                 parent_code = _parse_json_int(row[1], strict=strict)
                 px = _parse_json_num(row[2], strict=strict)
@@ -1753,11 +1753,11 @@ class PhyselTokenizer:
                     mass_param = GaussianParam(0.0, 0.0)
                 else:
                     if mass <= 0.0:
-                        raise ValueError("positive physel must have mass > 0")
+                        raise ValueError("positive nuxel must have mass > 0")
                     mass_param = GaussianParam(mass, rel_m * mass)
                 if parent_code == 0:
                     parent_pid = None
-                elif 1 <= parent_code <= len(physels):
+                elif 1 <= parent_code <= len(nuxels):
                     parent_pid = f"p{parent_code - 1}"
                 else:
                     raise ValueError(f"invalid parent_code {parent_code}")
@@ -1768,9 +1768,9 @@ class PhyselTokenizer:
                     damping_ratio=GaussianParam(0.6, 0.05),
                     yield_force_n=GaussianParam(yf, 0.1 * yf),
                 )
-                physels.append(
-                    Physel(
-                        f"p{len(physels)}",
+                nuxels.append(
+                    Nuxel(
+                        f"p{len(nuxels)}",
                         [px, py, pz],
                         quat,
                         [sx, sy, sz],
@@ -1781,14 +1781,14 @@ class PhyselTokenizer:
                         parent_pid=parent_pid,
                     )
                 )
-            if strict and (len(physels) == 0 or not any(p.sign >= 0 for p in physels)):
-                raise ValueError(f"body b{len(bodies)} must contain at least one positive physel")
+            if strict and (len(nuxels) == 0 or not any(p.sign >= 0 for p in nuxels)):
+                raise ValueError(f"body b{len(bodies)} must contain at least one positive nuxel")
             fill_belief = GaussianParam(fill_val, 0.15) if (regime == "fluid" and container_id is not None) else None
             bodies.append(
-                PhyselBody(
+                NuxelBody(
                     id=f"b{len(bodies)}",
                     regime=regime,
-                    physels=physels,
+                    nuxels=nuxels,
                     container_id=container_id,
                     fill_ratio_belief=fill_belief,
                 )
@@ -1848,37 +1848,37 @@ class PhyselTokenizer:
 
 
 def encode_world_codec(
-    world: PhyselWorld,
+    world: NuxelWorld,
     codec: str = "full_decimal",
     canonicalize: bool = True,
     strict_bounds: bool = False,
     canon_mode: str = "closest_identity",
 ) -> str:
-    """Unified multi-codec encoder operating directly on continuous PhyselWorld instances."""
-    w = canonicalize_world(world, rename_bodies=True, rename_physels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
+    """Unified multi-codec encoder operating directly on continuous NuxelWorld instances."""
+    w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
     if codec == "opaque_8bit":
-        return PhyselTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
+        return NuxelTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "opaque_10bit":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "material_decimal":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(w, canonicalize=False)
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(w, canonicalize=False)
     if codec == "full_decimal":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False) if not canonicalize else PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode)
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False) if not canonicalize else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode)
     if codec == "compact_json":
-        return PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(w, canonicalize=False) if not canonicalize else PhyselTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=True, canon_mode=canon_mode)
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(w, canonicalize=False) if not canonicalize else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=True, canon_mode=canon_mode)
     raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")
 
 
-def decode_world_codec(text: str, codec: str = "full_decimal", strict: bool = True) -> PhyselWorld:
-    """Unified multi-codec strict decoder returning a PhyselWorld."""
+def decode_world_codec(text: str, codec: str = "full_decimal", strict: bool = True) -> NuxelWorld:
+    """Unified multi-codec strict decoder returning a NuxelWorld."""
     if codec == "opaque_8bit":
-        return PhyselTokenizer(n_bins=256).decode_from_str(text, strict=strict)
+        return NuxelTokenizer(n_bins=256).decode_from_str(text, strict=strict)
     if codec == "opaque_10bit":
-        return PhyselTokenizer(n_bins=1024).decode_from_str(text, strict=strict)
+        return NuxelTokenizer(n_bins=1024).decode_from_str(text, strict=strict)
     if codec == "material_decimal":
-        return PhyselTokenizer(n_bins=1024).decode_material_decimal_str(text, strict=strict)
+        return NuxelTokenizer(n_bins=1024).decode_material_decimal_str(text, strict=strict)
     if codec == "full_decimal":
-        return PhyselTokenizer(n_bins=1024).decode_decimal_str(text, strict=strict)
+        return NuxelTokenizer(n_bins=1024).decode_decimal_str(text, strict=strict)
     if codec == "compact_json":
-        return PhyselTokenizer(n_bins=1024).decode_compact_json(text, strict=strict)
+        return NuxelTokenizer(n_bins=1024).decode_compact_json(text, strict=strict)
     raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")

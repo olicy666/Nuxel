@@ -1,4 +1,4 @@
-"""Phase 0 Builder & Gates 01-06 Auditor for Physel-3D v0.5 Bench 11 (Noisy Arithmetic Stress Test)."""
+"""Phase 0 Builder & Gates 01-06 Auditor for Nuxel v0.5 Bench 11 (Noisy Arithmetic Stress Test)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import argparse
 import json
 from pathlib import Path
 
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.tokenizer import decode_world_codec
-from physel3d.v05_stress import (
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.tokenizer import decode_world_codec
+from nuxel.v05_stress import (
     V05_NOISY_TRAIN_DX_MM,
     build_v05_noisy_train_corpus,
     build_v05_stress_suites,
@@ -18,7 +18,7 @@ from physel3d.v05_stress import (
     repair_v04_elastic_probes,
     run_v05_bench11_shortcut_attacks,
 )
-from physel3d.world import PhyselWorld
+from nuxel.world import NuxelWorld
 
 
 def _load_jsonl(path: Path) -> list[dict]:
@@ -40,7 +40,7 @@ def _extract_codec_materials(records: list[dict], target_key: str, codec: str) -
         for b in w.bodies:
             if b.regime == "fixed":
                 continue
-            p = next(x for x in b.physels if x.sign >= 0)
+            p = next(x for x in b.nuxels if x.sign >= 0)
             out["mass"].add(round(float(b.total_mass_belief().mean), 4))
             out["friction"].add(round(float(p.belief.friction.mean), 4))
             out["stiffness"].add(round(float(p.belief.stiffness_npm.mean), 1))
@@ -148,7 +148,7 @@ def main():
     for k, v in overlap_audit.items():
         assert v == 0, f"Gate 06 FAILED: non-zero overlap on {k} = {v}"
 
-    # Gate 05: Real MuJoCo oracle ceiling check (True Raw PhysIR GT == 100% + FullDecimal GT + Decimal Noisy Quotient Oracle!)
+    # Gate 05: Real MuJoCo oracle ceiling check (True Raw NuxIR GT == 100% + FullDecimal GT + Decimal Noisy Quotient Oracle!)
     oracle_ceilings = {}
     if verify_mj:
         from experiments.eval_bench10 import evaluate_world_against_gt
@@ -159,10 +159,10 @@ def main():
             for r in srecs:
                 r_e = dict(r)
                 r_e["id"] = f"{sname}|{r['id']}|{r['world_hash']}|{r['meta']['gravity_z']}|raw"
-                ev_raw = evaluate_world_against_gt(PhyselWorld.from_physir(r["physir_json"], fmt="json"), gt_record=r_e, verifier=verifier, gt_rollout_cache={})
+                ev_raw = evaluate_world_against_gt(NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json"), gt_record=r_e, verifier=verifier, gt_rollout_cache={})
                 raw_pass += int(bool(ev_raw["s_joint_full"]))
             raw_pct = 100.0 * raw_pass / max(len(srecs), 1)
-            assert raw_pct == 100.0, f"Gate 05 FAILED True Raw PhysIR Original_GT on {sname}: {raw_pass}/{len(srecs)}"
+            assert raw_pct == 100.0, f"Gate 05 FAILED True Raw NuxIR Original_GT on {sname}: {raw_pass}/{len(srecs)}"
 
             gt_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["targets"]["full_decimal"]} for r in srecs]
             ev_gt = evaluate_bench11_suite(gt_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
@@ -170,7 +170,7 @@ def main():
             o_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
             ev = evaluate_bench11_suite(o_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
             oracle_ceilings[sname] = {
-                "raw_physir_gt_s_joint_full_pct": raw_pct,
+                "raw_nuxir_gt_s_joint_full_pct": raw_pct,
                 "full_decimal_gt_s_joint_full_pct": ev_gt["summary"]["s_joint_full_pct"],
                 "noisy_quotient_s_joint_full_pct": ev["summary"]["s_joint_full_pct"],
                 "noisy_quotient_mat_5pct": ev["summary"]["acc_material_5pct"],

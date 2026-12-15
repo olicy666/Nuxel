@@ -13,11 +13,11 @@ import numpy as np
 from PIL import Image
 from scipy.optimize import linear_sum_assignment
 
-from physel3d.bridges.blender_bridge import render_with_bpy
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.factory import GRAVITY_SPECS
-from physel3d.interactions import JointEdge
-from physel3d.tokenizer import PhyselTokenizer
+from nuxel.bridges.blender_bridge import render_with_bpy
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.factory import GRAVITY_SPECS
+from nuxel.interactions import JointEdge
+from nuxel.tokenizer import NuxelTokenizer
 
 
 PALETTE = ("#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9")
@@ -66,18 +66,18 @@ def _hungarian_3d_match(gt_objs: list[dict], pr_dyn: list) -> tuple[list[tuple[d
     cost = np.zeros((n_g, n_p), dtype=float)
     for i, g in enumerate(gt_objs):
         for j, pb in enumerate(pr_dyn):
-            p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+            p_solid = next((p for p in pb.nuxels if p.sign >= 0), pb.nuxels[0])
             d3 = float(np.linalg.norm(pb.com_world() - g["pos"]))
             dsz = float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"])))
             reg_pen = 0.0 if pb.regime == g["regime"] else 0.35
-            cav_pen = 0.0 if any(p.sign < 0 for p in pb.physels) == g["hollow"] else 0.25
+            cav_pen = 0.0 if any(p.sign < 0 for p in pb.nuxels) == g["hollow"] else 0.25
             cost[i, j] = d3 + 0.5 * dsz + reg_pen + cav_pen
     row_ind, col_ind = linear_sum_assignment(cost)
     pairs = [(gt_objs[i], pr_dyn[j]) for i, j in zip(row_ind, col_ind)]
     return pairs, abs(n_g - n_p)
 
 
-def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, verifier: MuJoCoVerifier | None) -> dict:
+def _evaluate_prediction(pred_text: str, gt_record: dict, tok: NuxelTokenizer, verifier: MuJoCoVerifier | None) -> dict:
     gt_world_q = tok.decode_from_str(gt_record["canonical_tokens"], strict=True)
     try:
         pred_world = tok.decode_from_str(pred_text, strict=True)
@@ -100,8 +100,8 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
     # Strict topology: body count, regime multiset, exact cavity count, exact joint count & valid articulated link
     gt_regimes = sorted(b.regime for b in gt_world_q.bodies)
     pr_regimes = sorted(b.regime for b in pred_world.bodies)
-    gt_cav_cnt = sum(1 for b in gt_world_q.bodies for p in b.physels if p.sign < 0)
-    pr_cav_cnt = sum(1 for b in pred_world.bodies for p in b.physels if p.sign < 0)
+    gt_cav_cnt = sum(1 for b in gt_world_q.bodies for p in b.nuxels if p.sign < 0)
+    pr_cav_cnt = sum(1 for b in pred_world.bodies for p in b.nuxels if p.sign < 0)
     gt_jnts = [e for e in gt_world_q.interactions if isinstance(e, JointEdge)]
     pr_jnts = [e for e in pred_world.interactions if isinstance(e, JointEdge)]
     pr_body_map = {b.id: b for b in pred_world.bodies}
@@ -125,7 +125,7 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
 
     pos_errs, size_errs, mass_errs, fric_errs, stiff_errs, yield_errs = [], [], [], [], [], []
     for g, pb in pairs:
-        p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+        p_solid = next((p for p in pb.nuxels if p.sign >= 0), pb.nuxels[0])
         pos_errs.append(float(np.linalg.norm(pb.com_world() - g["pos"])))
         size_errs.append(float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"]))))
         mass_errs.append(abs(pb.total_mass_belief().mean - g["mass"]) / max(g["mass"], 1e-4))
@@ -137,9 +137,9 @@ def _evaluate_prediction(pred_text: str, gt_record: dict, tok: PhyselTokenizer, 
     gt_q_objs = [
         {
             "pos": gb.com_world(),
-            "size": next((p for p in gb.physels if p.sign >= 0), gb.physels[0]).size,
+            "size": next((p for p in gb.nuxels if p.sign >= 0), gb.nuxels[0]).size,
             "regime": gb.regime,
-            "hollow": any(p.sign < 0 for p in gb.physels),
+            "hollow": any(p.sign < 0 for p in gb.nuxels),
         }
         for gb in gt_world_q.bodies if gb.regime != "fixed"
     ]
@@ -270,7 +270,7 @@ def evaluate_bench8(out_dir: Path, preds_jsons: list[Path], test_jsonl: Path) ->
             for r in test_list
         ],
     }
-    tok = PhyselTokenizer(n_bins=256)
+    tok = NuxelTokenizer(n_bins=256)
     try:
         import mujoco  # noqa: F401
         verifier = MuJoCoVerifier()
@@ -353,7 +353,7 @@ def evaluate_bench8(out_dir: Path, preds_jsons: list[Path], test_jsonl: Path) ->
             axes[row_i, 0].set_title(f"GT World ({d['archetype']})", fontsize=9.5, fontweight="bold")
             axes[row_i, 0].axis("off")
             axes[row_i, 1].imshow(np.asarray(Image.open(d["pred_blender"])))
-            axes[row_i, 1].set_title("LLM Direct Physel-3D (Blender 5)", fontsize=9.5, fontweight="bold")
+            axes[row_i, 1].set_title("LLM Direct Nuxel (Blender 5)", fontsize=9.5, fontweight="bold")
             axes[row_i, 1].axis("off")
             if "pred_mujoco" in d and Path(d["pred_mujoco"]).exists():
                 axes[row_i, 2].imshow(np.asarray(Image.open(d["pred_mujoco"])))
@@ -429,13 +429,13 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
     axes[0].set_ylim(0, 110)
     axes[0].set_title("Bench 7: Auto-LOD Inside/Outside Accuracy (%)")
     axes[0].set_ylabel("Accuracy (%)")
-    axes[0].set_xticks(x7, [f"{r['shape_id']}\n({r['discovered_physels']}p{'+cav' if r['discovered_cavity'] else ''})" for r in sh], fontsize=8)
+    axes[0].set_xticks(x7, [f"{r['shape_id']}\n({r['discovered_nuxels']}p{'+cav' if r['discovered_cavity'] else ''})" for r in sh], fontsize=8)
 
     cav_sh = [r for r in sh if r["cavity_interior_acc_pct"] is not None]
     if cav_sh:
         xc = np.arange(len(cav_sh))
         axes[1].bar(xc - 0.18, [r["mesh_convex_hull_cavity_acc_pct"] for r in cav_sh], 0.36, label="Mesh ConvexHull", color="#D55E00")
-        axes[1].bar(xc + 0.18, [r["cavity_interior_acc_pct"] for r in cav_sh], 0.36, label="Physel-3D CSG Cavity (Ours)", color="#009E73")
+        axes[1].bar(xc + 0.18, [r["cavity_interior_acc_pct"] for r in cav_sh], 0.36, label="Nuxel CSG Cavity (Ours)", color="#009E73")
         axes[1].set_ylim(0, 110)
         axes[1].set_title("Hollow Interior Cavity Recognition (%)")
         axes[1].set_ylabel("Interior Cavity Free-Space Acc (%)")
@@ -444,7 +444,7 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
     fig.savefig(out_dir / "fig6_autolod_csg_cavity.png", dpi=300)
     plt.close(fig)
 
-    # Fig 7: Bench 8 Direct LLM-to-Physel-3D Fixed-Step Data Scaling & Matched Canonical Ablation
+    # Fig 7: Bench 8 Direct LLM-to-Nuxel Fixed-Step Data Scaling & Matched Canonical Ablation
     if b8 is not None:
         agg = b8["aggregate"]
         fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.1), constrained_layout=True)
@@ -497,7 +497,7 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
 
     # Exact Markdown summary tables
     lines = [
-        "# Physel-3D v0.2 Regularization & Scaling Benchmark Summary",
+        "# Nuxel v0.2 Regularization & Scaling Benchmark Summary",
         "",
         "## Bench 5: Canonicalization Uniqueness & Symmetry Invariance",
         "",
@@ -528,13 +528,13 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
         "",
         "## Bench 7: Auto-LOD CSG Cavity Discovery & RLVR Factory",
         "",
-        "| Shape | GT Physels (Cavity) | Discovered (Cavity) | Inside/Out (%) | Cavity Acc (%) vs ConvexHull (%) | RMSE (mm) | Normal Err (deg) | Time (s) |",
+        "| Shape | GT Nuxels (Cavity) | Discovered (Cavity) | Inside/Out (%) | Cavity Acc (%) vs ConvexHull (%) | RMSE (mm) | Normal Err (deg) | Time (s) |",
         "|---|---|---|---:|---|---:|---:|---:|",
     ]
     for r in b7["shapes"]:
         cav_col = "-" if r["cavity_interior_acc_pct"] is None else f"{r['cavity_interior_acc_pct']:.1f}% vs {r['mesh_convex_hull_cavity_acc_pct']:.1f}%"
         lines.append(
-            f"| {r['shape_id']} | {r['gt_physels']} ({r['gt_has_cavity']}) | {r['discovered_physels']} ({r['discovered_cavity']}) | "
+            f"| {r['shape_id']} | {r['gt_nuxels']} ({r['gt_has_cavity']}) | {r['discovered_nuxels']} ({r['discovered_cavity']}) | "
             f"{r['inside_outside_acc_pct']:.2f} | {cav_col} | {r['surface_rmse_mm']:.2f} | {r['normal_error_deg']:.2f} | {r['fit_time_s']:.2f} |"
         )
     ft = b7["aggregate"]["factory_train_stats"]
@@ -545,7 +545,7 @@ def plot_v02_figures_and_tables(out_dir: Path) -> None:
     if b8 is not None:
         lines += [
             "",
-            "## Bench 8: De-Confounded Direct Zero-Blender LLM-to-Physel-3D Scaling (Held-Out N=48, 3D Hungarian)",
+            "## Bench 8: De-Confounded Direct Zero-Blender LLM-to-Nuxel Scaling (Held-Out N=48, 3D Hungarian)",
             "",
             "| Condition | N | Steps | Strict Grammar (%) | MuJoCo Rest (%) | Active Probe (%) | Joint S_joint (%) | Gravity (%) | Topo+CSG (%) | Pos 3D Err vs GT / Quant (mm) | Mass Err (%) |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",

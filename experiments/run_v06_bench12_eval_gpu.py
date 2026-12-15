@@ -1,4 +1,4 @@
-"""Standalone Inference-Only GPU Runner & MuJoCo 4.1.0 Evaluator for Physel-3D v0.6 Bench 12-v2
+"""Standalone Inference-Only GPU Runner & MuJoCo 4.1.0 Evaluator for Nuxel v0.6 Bench 12-v2
 (N=100 Stratified OOD Worlds + Balanced 10/10 Vis-CF-60 + Option B Grounding = 4,188 predictions).
 ZERO training code; strictly read-only adapter loading with pre/post SHA-256 verification and single-GPU monitoring."""
 
@@ -23,11 +23,11 @@ from experiments.eval_bench12 import (
 )
 from experiments.run_bench12_mm import MM_CONDITIONS, _generate_mm_predictions, _load_jsonl
 from experiments.run_v06_bench4_gpu import GPUMonitor
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.tokenizer import decode_world_codec
-from physel3d.v05_multimodal import extract_hollow_wall_m
-from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, sha256_text, stable_seed
-from physel3d.world import PhyselWorld
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.tokenizer import decode_world_codec
+from nuxel.v05_multimodal import extract_hollow_wall_m
+from nuxel.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, sha256_text, stable_seed
+from nuxel.world import NuxelWorld
 
 
 SEEDS = (42, 123, 2026)
@@ -360,10 +360,10 @@ def _eval_balanced_vcf60(preds: list[dict], vcf_recs: list[dict], codec: str) ->
                 dh = [b for b in wh.bodies if b.regime != "fixed"]
                 ds = [b for b in ws.bodies if b.regime != "fixed"]
                 if len(dh) == 1 and len(ds) == 1:
-                    hol_has = any(p.sign < 0 for p in dh[0].physels)
-                    sol_has = any(p.sign < 0 for p in ds[0].physels)
-                    ph = next((p for p in dh[0].physels if p.sign >= 0), dh[0].physels[0])
-                    ps = next((p for p in ds[0].physels if p.sign >= 0), ds[0].physels[0])
+                    hol_has = any(p.sign < 0 for p in dh[0].nuxels)
+                    sol_has = any(p.sign < 0 for p in ds[0].nuxels)
+                    ph = next((p for p in dh[0].nuxels if p.sign >= 0), dh[0].nuxels[0])
+                    ps = next((p for p in ds[0].nuxels if p.sign >= 0), ds[0].nuxels[0])
                     passed = bool(hol_has and (not sol_has) and float(np.linalg.norm(ph.pos - ps.pos)) < 0.025)
             except Exception:
                 passed = False
@@ -457,8 +457,8 @@ def _eval_v06_grounding_interventions(
             pw = decode_world_codec(shuf_pmap[r["id"]], codec=codec, strict=True)
         except Exception:
             continue
-        w_img = PhyselWorld.from_physir(r["image_gt_physir"], fmt="json")
-        w_txt = PhyselWorld.from_physir(r["text_gt_physir"], fmt="json")
+        w_img = NuxelWorld.from_nuxir((r.get("image_gt_nuxir") or r["image_gt_physir"]), fmt="json")
+        w_txt = NuxelWorld.from_nuxir((r.get("text_gt_nuxir") or r["text_gt_physir"]), fmt="json")
         p_dyn = [b for b in pw.bodies if b.regime != "fixed"]
         i_dyn = [b for b in w_img.bodies if b.regime != "fixed"]
         t_dyn = [b for b in w_txt.bodies if b.regime != "fixed"]
@@ -518,7 +518,7 @@ def _eval_v06_grounding_interventions(
         cost = np.array([[np.linalg.norm(a.com_world() - b.com_world()) for b in do] for a in dp])
         ri, ci = linear_sum_assignment(cost)
         pos_diffs.append(float(np.mean([cost[i, j] for i, j in zip(ri, ci)]) * 1000.0))
-        if all(any(p.sign < 0 for p in dp[i].physels) == any(p.sign < 0 for p in do[j].physels) for i, j in zip(ri, ci)):
+        if all(any(p.sign < 0 for p in dp[i].nuxels) == any(p.sign < 0 for p in do[j].nuxels) for i, j in zip(ri, ci)):
             hollow_same += 1
     out.update({
         "color_perm_pos_drift_mm": round(float(np.mean(pos_diffs)), 2) if pos_diffs else None,
@@ -535,7 +535,7 @@ def _eval_v06_grounding_interventions(
                 pw = decode_world_codec(pred_lookup[r["id"]], codec=codec, strict=True)
             except Exception:
                 continue
-            gt_w = PhyselWorld.from_physir(r["swapped_gt_physir"], fmt="json")
+            gt_w = NuxelWorld.from_nuxir((r.get("swapped_gt_nuxir") or r["swapped_gt_physir"]), fmt="json")
             pd = [b for b in pw.bodies if b.regime != "fixed"]
             gd = [b for b in gt_w.bodies if b.regime != "fixed"]
             if len(pd) != 2 or len(gd) != 2:
@@ -546,8 +546,8 @@ def _eval_v06_grounding_interventions(
             for i, j in zip(ri, ci):
                 if cost[i, j] > 0.030:
                     ok = ok_strict = False
-                gp0 = next(p for p in gd[i].physels if p.sign >= 0)
-                pp0 = next(p for p in pd[j].physels if p.sign >= 0)
+                gp0 = next(p for p in gd[i].nuxels if p.sign >= 0)
+                pp0 = next(p for p in pd[j].nuxels if p.sign >= 0)
                 gm, pm = float(gd[i].total_mass_belief().mean), float(pd[j].total_mass_belief().mean)
                 if abs(pm - gm) / max(gm, 1e-6) > 0.08:
                     ok = False
@@ -585,30 +585,30 @@ def _eval_v06_grounding_interventions(
 
 
 def _expanded_bench12_overlap_audit(te100: list[dict], vcf60: list[dict], cperm: list[dict], bswap: list[dict]) -> dict[str, Any]:
-    """Expanded automated layered overlap audit across ALL v0.6.1 suites (incl. swapped_gt_physir) vs mm_train & ALL historical v0.5 MM suites (closes P1-R2-7!)."""
+    """Expanded automated layered overlap audit across ALL v0.6.1 suites (incl. swapped_gt_nuxir) vs mm_train & ALL historical v0.5 MM suites (closes P1-R2-7!)."""
     tr_mm = _load_jsonl(Path("results_v05_mm/mm_train.jsonl"))
     old_mm_paths = sorted(p for p in Path("results_v05_mm").glob("mm_*.jsonl") if p.name != "mm_train.jsonl")
     te_old = [r for p in old_mm_paths for r in _load_jsonl(p)]
     all_main = te100 + vcf60
     tr_wh = {r["world_hash"] for r in tr_mm if "world_hash" in r}
-    tr_pj = {sha256_text(r["physir_json"]) for r in tr_mm if "physir_json" in r}
+    tr_pj = {sha256_text((r.get("nuxir_json") or r["physir_json"])) for r in tr_mm if ("nuxir_json" in r or "physir_json" in r)}
     old_wh = {r["world_hash"] for r in te_old if "world_hash" in r}
     old_pj = set()
     for r in te_old:
-        for pk in ("physir_json", "swapped_gt_physir", "image_gt_physir", "text_gt_physir"):
+        for pk in ("nuxir_json", "physir_json", "swapped_gt_nuxir", "swapped_gt_physir", "image_gt_nuxir", "image_gt_physir", "text_gt_nuxir", "text_gt_physir"):
             if pk in r:
                 old_pj.add(sha256_text(r[pk]))
 
     new_wh = {r["world_hash"] for r in all_main}
-    new_pj = {sha256_text(r["physir_json"]) for r in all_main + cperm + bswap}
-    new_swapped_pj = {sha256_text(r["swapped_gt_physir"]) for r in bswap}
+    new_pj = {sha256_text((r.get("nuxir_json") or r["physir_json"])) for r in all_main + cperm + bswap}
+    new_swapped_pj = {sha256_text((r.get("swapped_gt_nuxir") or r["swapped_gt_physir"])) for r in bswap}
     new_all_pj = new_pj | new_swapped_pj
     overlap = {
         "world_hash_vs_mm_train": len(new_wh & tr_wh),
-        "physir_sha256_all4suites_incl_swapped_vs_mm_train": len(new_all_pj & tr_pj),
-        "binding_swapped_gt_physir_vs_mm_train": len(new_swapped_pj & tr_pj),
+        "nuxir_sha256_all4suites_incl_swapped_vs_mm_train": len(new_all_pj & tr_pj),
+        "binding_swapped_gt_nuxir_vs_mm_train": len(new_swapped_pj & tr_pj),
         "world_hash_vs_all_v05_mm_old": len(new_wh & old_wh),
-        "physir_sha256_all4suites_incl_swapped_vs_all_v05_mm_old": len(new_all_pj & old_pj),
+        "nuxir_sha256_all4suites_incl_swapped_vs_all_v05_mm_old": len(new_all_pj & old_pj),
         "gravity_vs_mm_train": len(
             {round(abs(float(r["meta"]["gravity_z"])), 2) for r in all_main}
             & {round(abs(float(r["meta"]["gravity_z"])), 2) for r in tr_mm}
@@ -916,7 +916,7 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
     ci_b = [ci_b_d["ci95_lo"], ci_b_d["ci95_hi"]]
     ci_o = [ci_o_d["ci95_lo"], ci_o_d["ci95_hi"]]
     md = [
-        "# Physel-3D v0.6.1 — Bench 12-v2 (N=100 Stratified MM-Hard + Balanced Vis-CF-60 + Bijective Grounding)",
+        "# Nuxel v0.6.1 — Bench 12-v2 (N=100 Stratified MM-Hard + Balanced Vis-CF-60 + Bijective Grounding)",
         f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions (dynamic count): `{dynamic_total_preds:,}`, Truncated: `{inf_info['total_truncated']}`.",
         f"- **Audits**: Bijective RGB-Shuffle-100=`{rgb_bijective_ok}` (100/100 unique, 0 fixed points), Color-Perm fresh hashes=`{cperm_hash_ok}/48`, Vis-CF-60 Qwen3-VL tokenized SHA-256=`{(vcf_tok_audit or {}).get('mm_si_tokenized_sha256_identical', 'N/A')}`.",
         "",

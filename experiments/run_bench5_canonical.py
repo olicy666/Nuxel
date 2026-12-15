@@ -9,19 +9,19 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.baselines.scenes import make_bench1_geometry_scenes
-from physel3d.canonical import canonicalize_world
-from physel3d.factory import make_hollow_vessel, randomize_world_symmetries
-from physel3d.field import PhysicsField
-from physel3d.interactions import JointEdge
-from physel3d.primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize
-from physel3d.tokenizer import PhyselTokenizer
-from physel3d.world import PhyselWorld
+from nuxel.baselines.scenes import make_bench1_geometry_scenes
+from nuxel.canonical import canonicalize_world
+from nuxel.factory import make_hollow_vessel, randomize_world_symmetries
+from nuxel.field import PhysicsField
+from nuxel.interactions import JointEdge
+from nuxel.primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_normalize
+from nuxel.tokenizer import NuxelTokenizer
+from nuxel.world import NuxelWorld
 
 
-def _test_worlds() -> list[tuple[str, PhyselWorld]]:
+def _test_worlds() -> list[tuple[str, NuxelWorld]]:
     b1 = {s["name"]: s["world"] for s in make_bench1_geometry_scenes()}
-    table = PhyselBody("table", "fixed", [Physel("top", [0, 0, -0.05], [1, 0, 0, 0], [0.7, 0.6, 0.05], [0.12, 0.12])])
+    table = NuxelBody("table", "fixed", [Nuxel("top", [0, 0, -0.05], [1, 0, 0, 0], [0.7, 0.6, 0.05], [0.12, 0.12])])
     hollow_cup = make_hollow_vessel(
         "cup", "elastoplastic", (0.18, 0.05), 0.048, 0.06, 0.01,
         MaterialBelief(mass_kg=GaussianParam(0.26, 0.05), yield_force_n=GaussianParam(5.5, 0.8)),
@@ -31,11 +31,11 @@ def _test_worlds() -> list[tuple[str, PhyselWorld]]:
         MaterialBelief(mass_kg=GaussianParam(0.38, 0.04), yield_force_n=GaussianParam(15.0, 1.5)),
         is_bowl=True,
     )
-    stacked_1 = PhyselBody("base", "rigid", [Physel("p0", [0.0, 0.0, 0.041], [1, 0, 0, 0], [0.08, 0.07, 0.04], [0.2, 0.2])])
-    stacked_2 = PhyselBody("top", "rigid", [Physel("p0", [0.0, 0.0, 0.112], quat_normalize([0.92, 0, 0, 0.38]),
+    stacked_1 = NuxelBody("base", "rigid", [Nuxel("p0", [0.0, 0.0, 0.041], [1, 0, 0, 0], [0.08, 0.07, 0.04], [0.2, 0.2])])
+    stacked_2 = NuxelBody("top", "rigid", [Nuxel("p0", [0.0, 0.0, 0.112], quat_normalize([0.92, 0, 0, 0.38]),
                                                    [0.05, 0.04, 0.03], [0.2, 0.2])])
-    drw = PhyselBody("drawer", "articulated", [Physel("d", [0.0, -0.28, 0.09], [1, 0, 0, 0], [0.12, 0.09, 0.045], [0.15, 0.15])])
-    combo = PhyselWorld(
+    drw = NuxelBody("drawer", "articulated", [Nuxel("d", [0.0, -0.28, 0.09], [1, 0, 0, 0], [0.12, 0.09, 0.045], [0.15, 0.15])])
+    combo = NuxelWorld(
         field=PhysicsField.moon(),
         bodies=[table, hollow_cup, hollow_bowl, drw],
         interactions=[JointEdge(
@@ -45,9 +45,9 @@ def _test_worlds() -> list[tuple[str, PhyselWorld]]:
         )],
     )
     # True bidirectional cyclic dependency pair (exercising Tarjan SCC condensation)
-    cyc_a = PhyselBody("cyc_a", "rigid", [Physel("p0", [0.0, 0.0, 0.05], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
-    cyc_b = PhyselBody("cyc_b", "rigid", [Physel("p0", [0.14, 0.0, 0.052], [1, 0, 0, 0], [0.06, 0.05, 0.05], [0.2, 0.2])])
-    cyc_world = PhyselWorld(
+    cyc_a = NuxelBody("cyc_a", "rigid", [Nuxel("p0", [0.0, 0.0, 0.05], [1, 0, 0, 0], [0.06, 0.06, 0.05], [0.2, 0.2])])
+    cyc_b = NuxelBody("cyc_b", "rigid", [Nuxel("p0", [0.14, 0.0, 0.052], [1, 0, 0, 0], [0.06, 0.05, 0.05], [0.2, 0.2])])
+    cyc_world = NuxelWorld(
         bodies=[cyc_a, cyc_b],
         interactions=[
             JointEdge("j_ab", ("cyc_a.p0", "cyc_b.p0"), "prismatic", np.array([1.0, 0.0, 0.0]),
@@ -60,7 +60,7 @@ def _test_worlds() -> list[tuple[str, PhyselWorld]]:
         ("rounded_box", b1["rounded_box"]),
         ("l_bracket", b1["l_bracket"]),
         ("hollow_cup_bowl_moon", combo),
-        ("stacked_blocks", PhyselWorld(bodies=[table, stacked_1, stacked_2])),
+        ("stacked_blocks", NuxelWorld(bodies=[table, stacked_1, stacked_2])),
         ("multi_body_desk", b1["multi_body_desk"]),
         ("cyclic_overlap_scc", cyc_world),
     ]
@@ -69,13 +69,13 @@ def _test_worlds() -> list[tuple[str, PhyselWorld]]:
 def run(out_dir: str = "results_v02", n_trials: int = 40) -> dict:
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-    tok = PhyselTokenizer(n_bins=256)
+    tok = NuxelTokenizer(n_bins=256)
     rng = np.random.default_rng(2026)
     probe_pts = rng.uniform(-0.4, 0.4, size=(160, 3))
 
     scene_rows = []
     for name, world in _test_worlds():
-        ref_canon = canonicalize_world(world, rename_bodies=True, rename_physels=True)
+        ref_canon = canonicalize_world(world, rename_bodies=True, rename_nuxels=True)
         ref_str = tok.encode_to_str(ref_canon, canonicalize=False)
         # Verify canonicalized world matches ORIGINAL uncanonicalized world geometry (union SDF over all bodies)
         orig_union_sdf = np.min(np.stack([b.sdf(probe_pts) for b in world.bodies], axis=0), axis=0)
@@ -94,7 +94,7 @@ def run(out_dir: str = "results_v02", n_trials: int = 40) -> dict:
             if raw_s == ref_str:
                 raw_matches += 1
 
-            c_world = canonicalize_world(perturbed, rename_bodies=True, rename_physels=True)
+            c_world = canonicalize_world(perturbed, rename_bodies=True, rename_nuxels=True)
             c_s = tok.encode_to_str(c_world, canonicalize=False)
             canon_strs.add(c_s)
             if c_s == ref_str:

@@ -1,4 +1,4 @@
-"""Shared statistical, deterministic-seeding, and provenance utilities for Physel-3D v0.6."""
+"""Shared statistical, deterministic-seeding, and provenance utilities for Nuxel v0.6."""
 
 from __future__ import annotations
 

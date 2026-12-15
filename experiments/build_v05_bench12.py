@@ -1,4 +1,4 @@
-"""Phase 0 Builder, Gates 07-09 Auditor, & Parallel Blender 5.0.1 Cycles Renderer for Bench 12 (Multimodal RGB -> Physel-3D)."""
+"""Phase 0 Builder, Gates 07-09 Auditor, & Parallel Blender 5.0.1 Cycles Renderer for Bench 12 (Multimodal RGB -> Nuxel)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 import time
 from pathlib import Path
 
-from physel3d.v05_multimodal import (
+from nuxel.v05_multimodal import (
     audit_mm_camera_projections,
     audit_mm_prompt_zero_geom_leak,
     build_mm_grounding_interventions,
@@ -17,7 +17,7 @@ from physel3d.v05_multimodal import (
     generate_v05_visual_cf24,
     render_mm_world_views_bpy,
 )
-from physel3d.world import PhyselWorld
+from nuxel.world import NuxelWorld
 
 
 def _write_jsonl(path: Path, records: list[dict]) -> None:
@@ -28,8 +28,8 @@ def _write_jsonl(path: Path, records: list[dict]) -> None:
 
 
 def _render_worker(task: tuple[str, str, dict, str, list[str], int]) -> tuple[str, dict[str, str]]:
-    rec_id, physir_json, meta, rgb_root_str, view_names, samples = task
-    w = PhyselWorld.from_physir(physir_json, fmt="json")
+    rec_id, nuxir_json, meta, rgb_root_str, view_names, samples = task
+    w = NuxelWorld.from_nuxir(nuxir_json, fmt="json")
     out_paths = {v: str(Path(rgb_root_str) / f"{rec_id}_{v}.png") for v in view_names}
     # Skip if already rendered cleanly
     if all(Path(p).exists() and Path(p).stat().st_size > 2000 for p in out_paths.values()):
@@ -106,9 +106,9 @@ def main():
         t0 = time.perf_counter()
         tasks = []
         for r in tr_recs + te_recs + vcf24:
-            tasks.append((r["id"], r["physir_json"], r["meta"], str(rgb_dir), ["oblique_full", "topdown_zoom"], args.samples))
+            tasks.append((r["id"], r["nuxir_json"], r["meta"], str(rgb_dir), ["oblique_full", "topdown_zoom"], args.samples))
         for r in grounding["color_perm"]:
-            tasks.append((r["id"], r["physir_json"], r["meta"], str(rgb_dir), ["oblique_full", "topdown_zoom"], args.samples))
+            tasks.append((r["id"], r["nuxir_json"], r["meta"], str(rgb_dir), ["oblique_full", "topdown_zoom"], args.samples))
         print(f"5. Rendering {len(tasks)} worlds ({len(tasks)*2} calibrated 448x448 Cycles PNGs) across {args.workers} Blender workers...", flush=True)
         path_map = {}
         with cf.ProcessPoolExecutor(max_workers=args.workers) as ex:

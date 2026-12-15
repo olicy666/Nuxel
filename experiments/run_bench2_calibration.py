@@ -9,27 +9,27 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.baselines.scenes import make_bench2_counterfactual_twins
-from physel3d.dynamics import HierarchicalBayesianCalibrator, SafeActiveProber
+from nuxel.baselines.scenes import make_bench2_counterfactual_twins
+from nuxel.dynamics import HierarchicalBayesianCalibrator, SafeActiveProber
 
 
 PARAMS = ("mass_kg", "stiffness_npm", "friction")
 
 
 def _rel_mae(world, truth) -> float:
-    belief = world.get_physel("target", "target_p").belief
+    belief = world.get_nuxel("target", "target_p").belief
     return float(
         np.mean([abs(getattr(belief, key).mean - truth[key]) / max(abs(truth[key]), 1e-6) for key in PARAMS])
     )
 
 
 def _rel_std_mean(world) -> float:
-    belief = world.get_physel("target", "target_p").belief
+    belief = world.get_nuxel("target", "target_p").belief
     return float(np.mean([getattr(belief, key).relative_uncertainty() for key in PARAMS]))
 
 
 def _friction_error(world, truth) -> float:
-    return float(abs(world.get_physel("target", "target_p").belief.friction.mean - truth["friction"]))
+    return float(abs(world.get_nuxel("target", "target_p").belief.friction.mean - truth["friction"]))
 
 
 def _simulate_physical_probe(
@@ -80,7 +80,7 @@ def _apply_update(calibrator, world, body_id, pid, action, obs, method: str) -> 
         if float(trial_info["mahalanobis"]) > 3.5:
             return {"gated_rejected": True, "mahalanobis": float(trial_info["mahalanobis"]), "outlier_detected": True}
         return calibrator.update(world, body_id, pid, action, obs, enable_outlier_damping=False)
-    enable_damping = method.startswith("Physel-3D")
+    enable_damping = method.startswith("Nuxel")
     return calibrator.update(world, body_id, pid, action, obs, enable_outlier_damping=enable_damping)
 
 
@@ -172,7 +172,7 @@ def run(out_dir="results"):
         "Naive-Fixed-Probe (w/o CBF)",
         "Uncalibrated-EKF (w/o Robust Gating)",
         "Innovation-Gated EKF (Chi2 Gating)",
-        "Physel-3D (Full: CBF + Hierarchical SWAP)",
+        "Nuxel (Full: CBF + Hierarchical SWAP)",
     )
     for c_idx, case in enumerate(make_bench2_counterfactual_twins()):
         truth = case["true_params"]
@@ -189,7 +189,7 @@ def run(out_dir="results"):
             crushed, abstained, probes = _run_method(world, case, method, case_seed=9100 + c_idx)
             post_rel_mae = _rel_mae(world, truth)
             post_rel_std = _rel_std_mean(world)
-            belief = world.get_physel("target", "target_p").belief
+            belief = world.get_nuxel("target", "target_p").belief
             target_body = world.get_body("target")
             mae_red = (
                 100.0 * (prior_rel_mae - post_rel_mae) / max(prior_rel_mae, 1e-12)

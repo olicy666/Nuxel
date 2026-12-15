@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "physel3d"
+name = "nuxel"
 version = "0.1.0"
-description = "Physel-3D: Compact, Differentiable, Solid Mechanical 3D Representation and Dual-Form PhysIR for Physical AI"
+description = "Nuxel: Compact, Differentiable, Solid Mechanical 3D Representation and Dual-Form NuxIR for Physical AI"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
@@ -24,7 +24,7 @@ blender = ["bpy>=4.2"]
 dev = ["pytest>=7.4"]
 
 [tool.setuptools.packages.find]
-include = ["physel3d*"]
+include = ["nuxel*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

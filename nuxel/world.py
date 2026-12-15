@@ -10,15 +10,15 @@ from scipy.optimize import minimize
 
 from .field import PhysicsField
 from .interactions import ContactEdge, interaction_from_dict
-from .primitives import GaussianParam, PhyselBody, quat_normalize
+from .primitives import GaussianParam, NuxelBody, quat_normalize
 
 
 @dataclass
-class PhyselWorld:
-    physir_version: str = "0.1"
+class NuxelWorld:
+    nuxir_version: str = "0.1"
     frame: str = "world_z_up"
     field: PhysicsField = dc_field(default_factory=PhysicsField)
-    bodies: list[PhyselBody] = dc_field(default_factory=list)
+    bodies: list[NuxelBody] = dc_field(default_factory=list)
     interactions: list = dc_field(default_factory=list)
     diagnostics: dict = dc_field(default_factory=dict)
 
@@ -28,18 +28,18 @@ class PhyselWorld:
                 return body
         raise ValueError(f"unknown body {body_id}")
 
-    def get_physel(self, body_id, pid):
-        for physel in self.get_body(body_id).physels:
-            if physel.pid == pid:
-                return physel
-        raise ValueError(f"unknown physel {body_id}.{pid}")
+    def get_nuxel(self, body_id, pid):
+        for nuxel in self.get_body(body_id).nuxels:
+            if nuxel.pid == pid:
+                return nuxel
+        raise ValueError(f"unknown nuxel {body_id}.{pid}")
 
     def primitive_count(self):
-        return sum(len(body.physels) for body in self.bodies)
+        return sum(len(body.nuxels) for body in self.bodies)
 
     def _dict(self, include_diagnostics=True):
         data = {
-            "physir_version": self.physir_version,
+            "nuxir_version": self.nuxir_version,
             "frame": self.frame,
             "field": self.field.to_dict(),
             "bodies": [body.to_dict() for body in self.bodies],
@@ -50,10 +50,10 @@ class PhyselWorld:
         return data
 
     def byte_size(self):
-        return len(self.to_physir("json").encode())
+        return len(self.to_nuxir("json").encode())
 
     def token_estimate(self):
-        text = self.to_physir("json")
+        text = self.to_nuxir("json")
         return {
             "estimated_tokens": max(1, round(len(text) / 4)),
             "chars_per_token_estimate": max(1, len(text) / 4),
@@ -62,17 +62,17 @@ class PhyselWorld:
         }
 
     @staticmethod
-    def _project_to_surface(physel, point):
-        distance, normal = physel.euclidean_sdf_and_normal(point)
+    def _project_to_surface(nuxel, point):
+        distance, normal = nuxel.euclidean_sdf_and_normal(point)
         return np.asarray(point, dtype=float) - float(distance) * np.asarray(normal)
 
     @staticmethod
-    def _witness(physel_a, physel_b, starts):
+    def _witness(nuxel_a, nuxel_b, starts):
         beta = 200.0
 
         def objective(point):
-            da, _ = physel_a.euclidean_sdf_and_normal(point)
-            db, _ = physel_b.euclidean_sdf_and_normal(point)
+            da, _ = nuxel_a.euclidean_sdf_and_normal(point)
+            db, _ = nuxel_b.euclidean_sdf_and_normal(point)
             return np.logaddexp(beta * da, beta * db) / beta
 
         best = None
@@ -91,14 +91,14 @@ class PhyselWorld:
                     continue
                 if body_a.container_id == body_b.id or body_b.container_id == body_a.id:
                     continue
-                for physel_a in body_a.physels:
-                    if physel_a.sign < 0:
+                for nuxel_a in body_a.nuxels:
+                    if nuxel_a.sign < 0:
                         continue
-                    for physel_b in body_b.physels:
-                        if physel_b.sign < 0:
+                    for nuxel_b in body_b.nuxels:
+                        if nuxel_b.sign < 0:
                             continue
-                        center_a, radius_a = physel_a.pos, physel_a.bounding_radius()
-                        center_b, radius_b = physel_b.pos, physel_b.bounding_radius()
+                        center_a, radius_a = nuxel_a.pos, nuxel_a.bounding_radius()
+                        center_b, radius_b = nuxel_b.pos, nuxel_b.bounding_radius()
                         center_distance = float(np.linalg.norm(center_b - center_a))
                         if center_distance > radius_a + radius_b + prox_thresh:
                             continue
@@ -109,26 +109,26 @@ class PhyselWorld:
                         )
                         midpoint = (center_a + center_b) / 2.0
                         starts = [
-                            self._project_to_surface(physel_a, center_b),
-                            self._project_to_surface(physel_b, center_a),
+                            self._project_to_surface(nuxel_a, center_b),
+                            self._project_to_surface(nuxel_b, center_a),
                             self._project_to_surface(
-                                physel_a if radius_a <= radius_b else physel_b,
-                                physel_b.pos if radius_a <= radius_b else physel_a.pos,
+                                nuxel_a if radius_a <= radius_b else nuxel_b,
+                                nuxel_b.pos if radius_a <= radius_b else nuxel_a.pos,
                             ),
                             midpoint,
                         ]
-                        witness = self._witness(physel_a, physel_b, starts)
-                        da, normal_a = physel_a.euclidean_sdf_and_normal(witness)
-                        db, normal_b = physel_b.euclidean_sdf_and_normal(witness)
+                        witness = self._witness(nuxel_a, nuxel_b, starts)
+                        da, normal_a = nuxel_a.euclidean_sdf_and_normal(witness)
+                        db, normal_b = nuxel_b.euclidean_sdf_and_normal(witness)
                         signed_gap = float(da + db)
                         penetration = max(0.0, -signed_gap)
                         gap = max(0.0, signed_gap)
                         if gap > prox_thresh:
                             continue
                         # Reject candidate contact witnesses carved away by a subtractive CSG cavity
-                        if any(p.sign < 0 for p in body_a.physels) and float(body_a.sdf(witness)) > prox_thresh:
+                        if any(p.sign < 0 for p in body_a.nuxels) and float(body_a.sdf(witness)) > prox_thresh:
                             continue
-                        if any(p.sign < 0 for p in body_b.physels) and float(body_b.sdf(witness)) > prox_thresh:
+                        if any(p.sign < 0 for p in body_b.nuxels) and float(body_b.sdf(witness)) > prox_thresh:
                             continue
                         raw_normal = np.asarray(normal_a, dtype=float) - np.asarray(normal_b, dtype=float)
                         raw_norm = float(np.linalg.norm(raw_normal))
@@ -141,20 +141,20 @@ class PhyselWorld:
                         normal = raw_normal / raw_norm
                         if np.dot(normal, normal_a) < 0:
                             normal = -normal
-                        relative_velocity = physel_b.lin_vel - physel_a.lin_vel
+                        relative_velocity = nuxel_b.lin_vel - nuxel_a.lin_vel
                         tangential_speed = np.linalg.norm(relative_velocity - normal * np.dot(relative_velocity, normal))
                         mode = "approaching" if gap > 0 else ("slip" if tangential_speed > 1e-5 else "stick")
-                        force = penetration * max(physel_a.belief.stiffness_npm.mean,
-                                                   physel_b.belief.stiffness_npm.mean)
-                        yield_force = min(physel_a.belief.yield_force_n.mean,
-                                           physel_b.belief.yield_force_n.mean)
+                        force = penetration * max(nuxel_a.belief.stiffness_npm.mean,
+                                                   nuxel_b.belief.stiffness_npm.mean)
+                        yield_force = min(nuxel_a.belief.yield_force_n.mean,
+                                           nuxel_b.belief.yield_force_n.mean)
                         if force > yield_force:
                             mode = "yielding"
                         contacts.append(ContactEdge(
-                            f"c_{body_a.id}_{physel_a.pid}_{body_b.id}_{physel_b.pid}",
-                            (f"{body_a.id}.{physel_a.pid}", f"{body_b.id}.{physel_b.pid}"),
+                            f"c_{body_a.id}_{nuxel_a.pid}_{body_b.id}_{nuxel_b.pid}",
+                            (f"{body_a.id}.{nuxel_a.pid}", f"{body_b.id}.{nuxel_b.pid}"),
                             mode, witness, normal, penetration, gap, force, 0.0,
-                            min(physel_a.belief.friction.mean, physel_b.belief.friction.mean),
+                            min(nuxel_a.belief.friction.mean, nuxel_b.belief.friction.mean),
                         ))
         if update_interactions:
             self.interactions = [item for item in self.interactions if not isinstance(item, ContactEdge)] + contacts
@@ -164,11 +164,11 @@ class PhyselWorld:
         high_uncertainty = []
         violations = []
         for body in self.bodies:
-            for physel in body.physels:
-                for name, values in physel.belief.to_dict().items():
+            for nuxel in body.nuxels:
+                for name, values in nuxel.belief.to_dict().items():
                     belief = GaussianParam.from_value(values)
                     if belief.relative_uncertainty() > uncertainty_thresh:
-                        high_uncertainty.append(f"{body.id}.{physel.pid}.{name}")
+                        high_uncertainty.append(f"{body.id}.{nuxel.pid}.{name}")
             for name, belief in (("fill_ratio", body.fill_ratio_belief), ("viscosity_pas", body.viscosity_pas)):
                 if belief is not None and belief.relative_uncertainty() > uncertainty_thresh:
                     high_uncertainty.append(f"{body.id}.{name}")
@@ -182,22 +182,22 @@ class PhyselWorld:
         }
         return self.diagnostics
 
-    def to_physir(self, fmt="yaml", include_diagnostics=True):
+    def to_nuxir(self, fmt="yaml", include_diagnostics=True):
         data = self._dict(include_diagnostics)
         if fmt == "json":
             return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         return yaml.safe_dump(data, sort_keys=False)
 
     @classmethod
-    def from_physir(cls, text, fmt="auto"):
+    def from_nuxir(cls, text, fmt="auto"):
         if fmt == "json" or (fmt == "auto" and text.lstrip().startswith("{")):
             data = json.loads(text)
         else:
             data = yaml.safe_load(text)
         return cls(
-            data.get("physir_version", "0.1"), data.get("frame", "world_z_up"),
+            data.get("nuxir_version", data.get("physir_version", "0.1")), data.get("frame", "world_z_up"),
             PhysicsField.from_dict(data.get("field", {})),
-            [PhyselBody.from_dict(item) for item in data.get("bodies", [])],
+            [NuxelBody.from_dict(item) for item in data.get("bodies", [])],
             [interaction_from_dict(item) for item in data.get("interactions", [])],
             data.get("diagnostics", {}),
         )
@@ -211,20 +211,20 @@ class PhyselWorld:
                     raise ValueError(f"unknown field {name}")
                 setattr(self.field, name, operation["value"])
             elif kind in {"update_belief", "set_pose", "set_velocity"}:
-                physel = self.get_physel(operation["body_id"], operation["pid"])
+                nuxel = self.get_nuxel(operation["body_id"], operation["pid"])
                 if kind == "update_belief":
                     for name, value in operation["belief"].items():
-                        if not hasattr(physel.belief, name):
+                        if not hasattr(nuxel.belief, name):
                             raise ValueError(f"unknown belief field {name}")
-                        setattr(physel.belief, name, GaussianParam.from_value(value))
+                        setattr(nuxel.belief, name, GaussianParam.from_value(value))
                 elif kind == "set_pose":
-                    physel.pos = np.asarray(operation["pos"], dtype=float)
-                    physel.quat = quat_normalize(operation.get("quat", physel.quat))
+                    nuxel.pos = np.asarray(operation["pos"], dtype=float)
+                    nuxel.quat = quat_normalize(operation.get("quat", nuxel.quat))
                 else:
-                    physel.lin_vel = np.asarray(operation.get("lin", physel.lin_vel), dtype=float)
-                    physel.ang_vel = np.asarray(operation.get("ang", physel.ang_vel), dtype=float)
+                    nuxel.lin_vel = np.asarray(operation.get("lin", nuxel.lin_vel), dtype=float)
+                    nuxel.ang_vel = np.asarray(operation.get("ang", nuxel.ang_vel), dtype=float)
             elif kind == "add_body":
-                self.bodies.append(PhyselBody.from_dict(operation["body"]))
+                self.bodies.append(NuxelBody.from_dict(operation["body"]))
             elif kind == "remove_body":
                 self.get_body(operation["body_id"])
                 self.bodies = [body for body in self.bodies if body.id != operation["body_id"]]

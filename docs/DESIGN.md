@@ -1,7 +1,7 @@
-# Physel-3D：面向物理 AI 与通用大模型的双态原生 3D 物理表达设计文档
+# Nuxel：面向物理 AI 与通用大模型的双态原生 3D 物理表达设计文档
 
 > **文档类型**：核心架构与数学设计规范（Design RFC v0.1）  
-> **工作命名**：**Physel-3D**（**Phys**ical **El**ements，底层连续可微 3D 物理基元表达）及其无损序列化双态 **PhysIR**（面向通用大模型的声明式物理中间表示）  
+> **工作命名**：**Nuxel**（**Phys**ical **El**ements，底层连续可微 3D 物理基元表达）及其无损序列化双态 **NuxIR**（面向通用大模型的声明式物理中间表示）  
 > **设计定位**：一种数学上独立成立的新一代 3D 表达——原生为**物理交互、在线物性校准与通用大模型推理**而生，而非图形学渲染格式的外挂补丁。  
 > **版本状态**：概念与数学规格初稿（实验数据表为待执行验证协议，未包含虚构数值）
 
@@ -20,13 +20,13 @@
 * **隐性物性墙**：所有传统格式只存静态几何与颜色，不表达**隐性物性不确定性（`±σ`）**、**受力极限**与**接触响应**；
 * **大模型接入墙**：3DGS 与点云动辄 10 万至 50 万个离散基元，通用大模型（GPT / Gemini / Claude）既读不下、也无法在其上做因果推理与反事实编辑。
 
-### 1.2 Physel-3D 的四大设计原则
+### 1.2 Nuxel 的四大设计原则
 1. **实心解析边界（Solid & Analytical）**：以紧支撑实心解析核为原子基元，天然严格区分物体内外、零空气墙、解析计算毫米级精确穿透深度与接触法向量。
 2. **物质-交互-场三元原生（Matter-Interaction-Field Native）**：将物质块（节点）、接触/关节（边）、全局物理场（场）写成平级的一等 3D 原语，一套表达统一刚体、铰链、柔体、颗粒与流体。
 3. **信念原生与单碰校准（Belief-Native & Online Calibratable）**：所有无法从单帧视觉看穿的隐藏属性（质量、摩擦、刚度、屈服力上限）一律以概率分布 $(\mu, \sigma^2)$ 表达；一次安全微触碰即可实时更新后验并坍缩方差。
 4. **双态等价与无量纲齐次（Dual-Form LLM-Native & Dimensionally Equivariant）**：
    * **数学本体态**：极度稀疏（单场景 30–150 个基元）的连续可微张量场，可独立拟合观测、算碰撞与跑动力学；
-   * **大模型接口态（`PhysIR`）**：因为本体原生稀疏且物理语义解耦，可**零信息损失**序列化为几十行结构化物理代码，让通用大模型无需重新训练即可像操作 Blender 脚本一样直接读写、推理、验证和修改；
+   * **大模型接口态（`NuxIR`）**：因为本体原生稀疏且物理语义解耦，可**零信息损失**序列化为几十行结构化物理代码，让通用大模型无需重新训练即可像操作 Blender 脚本一样直接读写、推理、验证和修改；
    * **无量纲齐次**：所有几何与力学量基于全局参考标尺归一化，从结构上强制满足尺度等变性与跨重力泛化（例如地球 `1g` 直接切至月球 `1/6g`）。
 
 ### 1.3 系统双态全景架构
@@ -34,8 +34,8 @@
 ```mermaid
 flowchart TD
     Real["多模态真实观测 (RGB-D / VGGT点图 / 触觉 / 六维力)"] --> Decomp["感知反编译与在线校准器"]
-    Decomp --> Core["Physel-3D 数学本体 (稀疏实心解析基元 + 柔度信念 + 交互边 + 无量纲场)"]
-    Core <-->|"零损双向序列化"| IR["PhysIR 声明式原语 (30-150行, 大模型原生可读可写)"]
+    Decomp --> Core["Nuxel 数学本体 (稀疏实心解析基元 + 柔度信念 + 交互边 + 无量纲场)"]
+    Core <-->|"零损双向序列化"| IR["NuxIR 声明式原语 (30-150行, 大模型原生可读可写)"]
     IR <-->|"推理 / 主动探针决策 / 反事实编辑"| LLM["通用基础大模型 (GPT / Gemini / Claude, 零微调或轻适配)"]
     Core -->|"向下编译: 解析SDF + 本构动力学"| Sim["原生可微内核 / MuJoCo / Genesis / 真机控制"]
     Sim -->|"力与位移反馈 + 结构化物理报错"| Decomp
@@ -67,9 +67,9 @@ $$\tilde{\mathbf{x}} = \frac{\mathbf{x}}{L_0},\quad \tilde{m} = \frac{m}{M_0},\q
 
 ---
 
-### 2.2 原子基元：实心解析力元（Physel Atom $p_i \in \mathcal{P}_t$）
+### 2.2 原子基元：实心解析力元（Nuxel Atom $p_i \in \mathcal{P}_t$）
 
-对比 3DGS 的视觉基元 $g_i = (\boldsymbol{\mu}_i, \boldsymbol{\Sigma}_i, \alpha_i, \text{SH}_i)$，一个 **Physel** 原子定义为：
+对比 3DGS 的视觉基元 $g_i = (\boldsymbol{\mu}_i, \boldsymbol{\Sigma}_i, \alpha_i, \text{SH}_i)$，一个 **Nuxel** 原子定义为：
 
 $$p_i = \left(\mathbf{T}_i,\; \mathbf{a}_i,\; \boldsymbol{\epsilon}_i,\; h_i,\; \dot{\mathbf{q}}_i,\; \boldsymbol{\theta}_i,\; \mathbf{R}_i\right)$$
 
@@ -117,17 +117,17 @@ $$\Delta \mathbf{u}_i = \mathbf{R}_i(\mathbf{c}) \, \Delta \mathbf{f} \in \mathb
 $$d_{B_k}(\mathbf{x}) = -\frac{1}{\kappa_k} \log \sum_{i \in B_k} \exp\!\left(-\kappa_k \, d_i(\mathbf{x})\right)$$
 
 * $\kappa_k > 0$ 控制拼接圆角平滑度；
-* **解决粒子“弹珠锯齿”**：相邻 Physel 融合处 $C^\infty$ 光滑，杯底贴桌面滑动不会出现离散弹珠互相卡顿的虚假数值摩擦。
+* **解决粒子“弹珠锯齿”**：相邻 Nuxel 融合处 $C^\infty$ 光滑，杯底贴桌面滑动不会出现离散弹珠互相卡顿的虚假数值摩擦。
 * **多相态统一表征（`regime`）**：
   * `fixed` / `rigid`：基元间相对位姿锁定（刚性变换同步更新）；
   * `articulated`：子刚体群之间通过显式关节边 $\mathcal{E}_{\text{joint}}$ 连接；
-  * `elastoplastic`：相邻 Physel 之间通过可微弹塑性连键 $\mathcal{E}_{\text{bond}}$（带拉伸/弯曲刚度与塑性屈服阈值）耦合，实现布料、绳索、软杯捏扁与海绵挤压；
-  * `granular` / `fluid`：容器内液体或局域松软颗粒（如沙土/月壤）在宏观层用**耦合质心-液面/包络代理 Physel**（含填充率、晃动阻尼、沉陷刚度）表达给大模型，底层编译时自动展开为局部 MPM / SPH 粒子群。
+  * `elastoplastic`：相邻 Nuxel 之间通过可微弹塑性连键 $\mathcal{E}_{\text{bond}}$（带拉伸/弯曲刚度与塑性屈服阈值）耦合，实现布料、绳索、软杯捏扁与海绵挤压；
+  * `granular` / `fluid`：容器内液体或局域松软颗粒（如沙土/月壤）在宏观层用**耦合质心-液面/包络代理 Nuxel**（含填充率、晃动阻尼、沉陷刚度）表达给大模型，底层编译时自动展开为局部 MPM / SPH 粒子群。
 
 ---
 
 ### 2.4 一等交互边 $\mathcal{E}_t = \mathcal{E}_{\text{joint}} \cup \mathcal{E}_{\text{bond}} \cup \mathcal{E}_{\text{contact}}$
-物理世界绝大多数状态突变发生在接触界面。Physel-3D 将“交互”显式提升为动态图边：
+物理世界绝大多数状态突变发生在接触界面。Nuxel 将“交互”显式提升为动态图边：
 * **关节约束边 $e \in \mathcal{E}_{\text{joint}}$**：`(parent, child, type ∈ {revolute, prismatic, spherical}, axis, limits, damping ± σ)`；
 * **内部力学连键 $e \in \mathcal{E}_{\text{bond}}$**：`(p_i, p_j, rest_transform, stiffness_matrix, yield_strain, fracture_flag)`，当形变超过阈值时可动态断键以模拟断裂/撕裂；
 * **动态接触边 $e \in \mathcal{E}_{\text{contact}}$**（仅在两实体距离 $d_{AB} < \tau_{\text{prox}}$ 时瞬时激活）：
@@ -145,9 +145,9 @@ $$d_{B_k}(\mathbf{x}) = -\frac{1}{\kappa_k} \log \sum_{i \in B_k} \exp\!\left(-\
 
 ## 三、三大核心算法管线
 
-### 3.1 感知反编译管线（Perception → Physel-3D）
+### 3.1 感知反编译管线（Perception → Nuxel）
 1. **几何抬升与语义切分**：输入单/多视角 RGB-D 或前馈 3D 几何估计（如 VGGT / 深度相机点图），经实例/部件分割得到每个物体的局部表面点云 $\mathcal{X}_k$ 与观测射线可见性；
-2. **解析基元可微拟合**：通过极少量随机初始化或聚类种子，最小化以下复合损失拟合出 $M_k \in [4, 30]$ 个 Physel：
+2. **解析基元可微拟合**：通过极少量随机初始化或聚类种子，最小化以下复合损失拟合出 $M_k \in [4, 30]$ 个 Nuxel：
    $$\mathcal{L}_{\text{fit}} = \underbrace{\frac{1}{|\mathcal{X}_k|}\sum_{\mathbf{x}\in\mathcal{X}_k} |d_{B_k}(\mathbf{x})|^2}_{\text{表面贴合}} + \lambda_n \underbrace{\sum_{\mathbf{x}\in\mathcal{X}_k} \left(1 - \mathbf{n}_{B_k}(\mathbf{x})^\top \hat{\mathbf{n}}(\mathbf{x})\right)}_{\text{法向对齐}} + \lambda_{\text{fs}} \underbrace{\sum_{\mathbf{x}\in\mathcal{X}_{\text{free}}} \max(0, -d_{B_k}(\mathbf{x}))^2}_{\text{自由空间防空气墙}} + \lambda_{\text{sp}} \underbrace{M_k}_{\text{基元稀疏正则}}$$
    * **防空气墙保证**：$\mathcal{L}_{\text{fs}}$ 沿相机到表面的可见光束采样空腔点，惩罚任何非法负值，从数学上杜绝 3DGS 常见的幽灵浮点；
    * **补全不可见背面**：结合对称性先验或轻量 3D 形状先验闭合背面实心体积，彻底解决单视角残缺问题。
@@ -155,7 +155,7 @@ $$d_{B_k}(\mathbf{x}) = -\frac{1}{\kappa_k} \log \sum_{i \in B_k} \exp\!\left(-\
 
 ### 3.2 前向解析碰撞与可微物理推进
 * **两阶段接触检测**：
-  1. 粗筛：基于每个 Physel 外接椭球包围球做 $O(N)$ 稀疏近邻筛选（由于 $N \approx 50\text{--}150$，CPU 亦可在微秒级完成）；
+  1. 粗筛：基于每个 Nuxel 外接椭球包围球做 $O(N)$ 稀疏近邻筛选（由于 $N \approx 50\text{--}150$，CPU 亦可在微秒级完成）；
   2. 精算：对近邻基元对 $(p_i, p_j)$，在最小化 $d_i(\mathbf{x}) + d_j(\mathbf{x})$ 的几步牛顿迭代中直接求得最深穿透点 $\mathbf{c}_{ij}$、穿透量 $\delta_{ij}$ 和解析法向 $\mathbf{n}_{ij}$，激活接触边 $e_{ij}^{\text{contact}}$。
 * **双引擎前向推进**：
   * **轻量原生模式（供高速规划/梯度反传）**：基于接触互补约束（LCP / 投影高斯-赛德尔）与柔度张量 $\mathbf{R}_i$ 在无量纲空间内一步可微推进；
@@ -177,13 +177,13 @@ $$d_{B_k}(\mathbf{x}) = -\frac{1}{\kappa_k} \log \sum_{i \in B_k} \exp\!\left(-\
 
 ---
 
-## 四、双态等价规范（`PhysIR v0.1`）与三向转换桥
+## 四、双态等价规范（`NuxIR v0.1`）与三向转换桥
 
-### 4.1 面向通用大模型的无损序列化规范 `PhysIR v0.1`
-`PhysIR` 不是近似摘要，而是 Physel-3D 数学张量的**1:1 无损双态编码**（采用严格类型化的 YAML / JSON Schema，支持直接放进任意 LLM/VLM 的 Prompt 或 Tool-Call 上下文）：
+### 4.1 面向通用大模型的无损序列化规范 `NuxIR v0.1`
+`NuxIR` 不是近似摘要，而是 Nuxel 数学张量的**1:1 无损双态编码**（采用严格类型化的 YAML / JSON Schema，支持直接放进任意 LLM/VLM 的 Prompt 或 Tool-Call 上下文）：
 
 ```yaml
-physir_version: "0.1"
+nuxir_version: "0.1"
 frame: "world_z_up"
 
 # 1. 全局无量纲物理场（一行切换地球/月球/尺度）
@@ -198,7 +198,7 @@ bodies:
   - id: "soft_cup"
     regime: "elastoplastic"
     smooth_min_k: 40.0
-    physels:
+    nuxels:
       - pid: "cup_wall"
         shape: {type: "superquadric", size: [0.04, 0.04, 0.06], eps: [0.2, 1.0], shell: 0.0025}
         pose: {pos: [0.30, 0.10, 0.06], quat: [1.0, 0.0, 0.0, 0.0]}
@@ -216,7 +216,7 @@ bodies:
   - id: "cup_liquid"
     regime: "fluid"
     container_id: "soft_cup"
-    proxy_physel:
+    proxy_nuxel:
       shape: {type: "superquadric", size: [0.037, 0.037, 0.03], eps: [0.2, 1.0], shell: 0.0}
       pose: {pos: [0.30, 0.10, 0.032], quat: [1.0, 0.0, 0.0, 0.0]}
       belief:
@@ -252,8 +252,8 @@ diagnostics:
 ### 4.2 三向转换桥（Bridge Layer）核心 Python 接口设计
 
 ```python
-class PhyselWorld:
-    """Physel-3D 数学本体与三向转换桥统一接口"""
+class NuxelWorld:
+    """Nuxel 数学本体与三向转换桥统一接口"""
 
     # --- 1. 数学本体独立能力（不依赖外部软件即可成立） ---
     def query_sdf_and_normal(self, points_xyz): ...        # 解析精确 SDF 与法向量
@@ -263,9 +263,9 @@ class PhyselWorld:
     def plan_safe_probe(self, target_body_id): ...         # CBF 安全约束主动信息增益探针
 
     # --- 2. 面向通用大模型的无损双态转换 ---
-    def to_physir(self, include_diagnostics=True) -> str: ...
+    def to_nuxir(self, include_diagnostics=True) -> str: ...
     @classmethod
-    def from_physir(cls, physir_yaml: str) -> "PhyselWorld": ...
+    def from_nuxir(cls, nuxir_yaml: str) -> "NuxelWorld": ...
     def apply_llm_patch(self, patch_ops: list[dict]) -> dict:
         """应用大模型提出的场景编辑/动作规划，运行物理校验并返回结构化报错"""
         ...
@@ -275,7 +275,7 @@ class PhyselWorld:
     def compile_to_genesis(self) -> dict: ...              # 导出 Genesis 场景 (含MPM柔体/流体)
     def compile_to_blender(self, out_py: str) -> str: ...  # 导出可编辑 Blender Python 建模脚本
     @classmethod
-    def decompile_from_rgbd(cls, rgbd_frames, vlm_priors) -> "PhyselWorld": ...
+    def decompile_from_rgbd(cls, rgbd_frames, vlm_priors) -> "NuxelWorld": ...
 ```
 
 ### 4.3 通用大模型闭环交互时序（Physics-as-a-Compiler Loop）
@@ -283,20 +283,20 @@ class PhyselWorld:
 ```mermaid
 sequenceDiagram
     participant Sensor as 真实感知与真机
-    participant Bridge as Physel-3D 本体与转换桥
+    participant Bridge as Nuxel 本体与转换桥
     participant Sim as 物理内核 (原生/Genesis/MuJoCo)
     participant LLM as 通用大模型 (冻结权重)
 
     Sensor->>Bridge: 输入多视角 RGB-D / 初始图像
-    Bridge->>Bridge: 解析拟合实心 Physel + 注入宽方差先验 (±σ)
-    Bridge->>LLM: 发送 50 行 PhysIR (暴露高不确定性变量)
+    Bridge->>Bridge: 解析拟合实心 Nuxel + 注入宽方差先验 (±σ)
+    Bridge->>LLM: 发送 50 行 NuxIR (暴露高不确定性变量)
     LLM->>Bridge: 决策: 先发安全微探针动作 (最大力 2N 轻捏+微提)
     Bridge->>Sim: 编译预演探针动作 (校验不会压溃/打翻)
     Sim-->>Bridge: 校验通过 (最大应力 1.8N < 屈服下限 2.0N)
     Bridge->>Sensor: 真机执行微探针, 回收六维力与位移反馈
     Sensor-->>Bridge: 真实响应: 质量 0.22kg, 径向刚度偏软
     Bridge->>Bridge: 在线贝叶斯更新 (坍缩 ±σ, 更新柔度张量)
-    Bridge->>LLM: 推送校准后的最新 PhysIR
+    Bridge->>LLM: 推送校准后的最新 NuxIR
     LLM->>Bridge: 输出正式抓取力控轨迹与目标位姿
     Bridge->>Sim: 物理编译校验 (若报错如"倾倒/超限", 打回 LLM 自修)
     Sim-->>Bridge: 物理校验通过
@@ -307,9 +307,9 @@ sequenceDiagram
 
 ## 五、与现有主流 3D 表达的正面全面对比
 
-为了在论文与宣传中堂堂正正立住“新一代物理 AI 3D 表达”的定位，下表给出 Physel-3D 与所有经典/前沿 3D 表达的逐项能力对照：
+为了在论文与宣传中堂堂正正立住“新一代物理 AI 3D 表达”的定位，下表给出 Nuxel 与所有经典/前沿 3D 表达的逐项能力对照：
 
-| 对比维度 | Point Cloud | Voxel / Occ | Mesh | Neural SDF / NeRF | 3DGS / PhysGaussian | URDF / Blender Code | **Physel-3D (Ours)** |
+| 对比维度 | Point Cloud | Voxel / Occ | Mesh | Neural SDF / NeRF | 3DGS / PhysGaussian | URDF / Blender Code | **Nuxel (Ours)** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **原生设计目标** | 传感器测距 | 空间占据 | 图形渲染 | 视图合成/静态几何 | 实时照片渲染 | 刚体配置/视觉建模 | **物理交互 + 大模型大脑** |
 | **严格区分内外 & 精确法向** | 极弱 | 锯齿粗糙 | 仅闭合刚体 | 极强 | 弱（空心+浮点空气墙） | 依赖外部 Mesh | **强（解析实心平滑 SDF）** |
@@ -318,12 +318,12 @@ sequenceDiagram
 | **隐性物性不确定性 (`±σ`)** | 无 | 无 | 无 | 无 | 极少（离线为主） | 无（静态死常量） | **一等原生支持** |
 | **单次触碰在线实时校准** | 不支持 | 不支持 | 极难 | 极慢 | 极慢（需重优化） | 不支持（静态单向） | **支持（毫秒级 EKF/拉普拉斯）** |
 | **尺度等变与跨重力泛化** | 无力学 | 无力学 | 需手动调参 | 无力学 | 无内建无量纲化 | 需人工重配 | **架构内建无量纲场** |
-| **通用大模型零训练直接读写** | 不可读 | 不可读 | 不可读 | 不可读 | 不可读 | 可读但缺动态物理 | **无损双态 `PhysIR` 原生读写** |
+| **通用大模型零训练直接读写** | 不可读 | 不可读 | 不可读 | 不可读 | 不可读 | 可读但缺动态物理 | **无损双态 `NuxIR` 原生读写** |
 | **照片级视觉画质（裸表达）** | 差 | 差 | 中（需贴图） | 强 | **极强** | 强（Blender 渲染） | 中（**外挂可选 3DGS 皮肤追平**） |
 
 ### 针对审稿人高频质疑的预设防御边界
 1. **质疑：“这不就是加了字段的 URDF / JSON 包装器吗？”**  
-   * **事实区分**：URDF 自身既不能从 RGB-D 反向可微拟合几何，也不能不靠 Mesh 解析算任意点 SDF 与光滑接触法向，更不支持弹塑性柔体连键和在线力觉贝叶斯校准。Physel-3D 的数学本体（超二次曲面 Smooth-Min SDF + 柔度张量 + 信念状态）完全独立于外部仿真器成立；`PhysIR` 只是它因极度稀疏而天然获得的无损文本视图。
+   * **事实区分**：URDF 自身既不能从 RGB-D 反向可微拟合几何，也不能不靠 Mesh 解析算任意点 SDF 与光滑接触法向，更不支持弹塑性柔体连键和在线力觉贝叶斯校准。Nuxel 的数学本体（超二次曲面 Smooth-Min SDF + 柔度张量 + 信念状态）完全独立于外部仿真器成立；`NuxIR` 只是它因极度稀疏而天然获得的无损文本视图。
 2. **质疑：“为什么画质不如 3DGS？”**  
    * **事实区分**：采用**皮骨分离**架构——明确证明在物理操作与空间推理任务中，决定成败的是接触几何、隐性物性与不确定性而非纹理 PSNR；同时提供一键 3DGS/Blender 皮肤绑定机制，兼得高保真视觉渲染与 1000 倍物理压缩。
 3. **质疑：“和 2026 年最新的 `ContactWM`、`IPE`、`PhysX-Anything`、`LL3M` 怎么区分？”**  
@@ -331,7 +331,7 @@ sequenceDiagram
    * `PhysX-Anything` / `URDF-Anything`：单向静态刚体/铰链导出，无柔体柔度与在线校准；
    * `ContactWM`：纯仿真成对几何接触 Token，不含物性不确定性分布，也不能供通用大模型可读可编；
    * `IPE`：被动视频像素级物性反演，不产生紧凑 3D 物理表达，无主动安全探针闭环；
-   * **Physel-3D** 首次将**解析实心 3D 基元 + 隐性物性信念 + 局部柔度响应 + 无量纲物理场 + 通用大模型双向编译环**统一在同一数学基元之中。
+   * **Nuxel** 首次将**解析实心 3D 基元 + 隐性物性信念 + 局部柔度响应 + 无量纲物理场 + 通用大模型双向编译环**统一在同一数学基元之中。
 
 ---
 
@@ -341,9 +341,9 @@ sequenceDiagram
 
 | 阶段 | 目标与交付物 | 技术栈建议 | 预计周期 |
 | :--- | :--- | :--- | :--- |
-| **Phase 1：最小数学内核与双态编译** | 实现 PyTorch/Warp 可微 Physel（Superquadric + Smooth-Min SDF + 解析法向 + 自由空间防空气墙拟合），完成 `to_physir()` / `from_physir()` 零损转换与 MuJoCo / Genesis / Blender 单向导出。 | Python, PyTorch, NVIDIA Warp / Taichi, MuJoCo, Blender Python API | 2–3 周 |
+| **Phase 1：最小数学内核与双态编译** | 实现 PyTorch/Warp 可微 Nuxel（Superquadric + Smooth-Min SDF + 解析法向 + 自由空间防空气墙拟合），完成 `to_nuxir()` / `from_nuxir()` 零损转换与 MuJoCo / Genesis / Blender 单向导出。 | Python, PyTorch, NVIDIA Warp / Taichi, MuJoCo, Blender Python API | 2–3 周 |
 | **Phase 2：接触动力学与在线单碰校准** | 实现两阶段解析接触检测、可微前向推进、层级贝叶斯 EKF 在线更新（区分局部接触噪声与全局物性）及 CBF 安全主动微探针。 | PyTorch 自动微分 / Warp 可微内核, Genesis (对照验证) | 3–4 周 |
-| **Phase 3：通用大模型闭环与横向对比** | 冻结同一前沿通用大模型，仅替换输入 3D 表达（2D / 点云 / 3DGS / URDF / Blender / **Physel-3D**），在标准化任务集上跑完定量主表与消融实验。 | 公开多模态大模型 API 或开源 VLM + 开源仿真/可选真机 | 3–4 周 |
+| **Phase 3：通用大模型闭环与横向对比** | 冻结同一前沿通用大模型，仅替换输入 3D 表达（2D / 点云 / 3DGS / URDF / Blender / **Nuxel**），在标准化任务集上跑完定量主表与消融实验。 | 公开多模态大模型 API 或开源 VLM + 开源仿真/可选真机 | 3–4 周 |
 
 ### 6.2 论文级公平对比实验协议（待执行填充表）
 
@@ -363,26 +363,26 @@ sequenceDiagram
 | 3DGS + MPM (`PhysGaussian` 类) | TBD | TBD | TBD | TBD | TBD | TBD | TBD |
 | 静态 URDF (`PhysX-Anything` 类) | TBD | TBD | TBD | N/A | TBD | TBD | TBD |
 | Blender Code (`LL3M` 类) | TBD | N/A | N/A | N/A | N/A | TBD | N/A |
-| **Physel-3D (Ours, 完整版)** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** |
+| **Nuxel (Ours, 完整版)** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** | **TBD** |
 
 #### 必做核心消融实验（证明每个设计都不可或缺）
 * `w/o Dimensionless Field`（去掉无量纲化）：验证跨尺度与 `1g→1/6g` 泛化是否剧烈掉点；
 * `w/o Explicit Uncertainty (±σ) & Active Probe`（去掉不确定性与主动微探针）：验证视觉欺骗物体上的捏碎率与失败率变化；
 * `w/o Hierarchical Noise Separation`（去掉局部/全局贝叶斯分离）：验证在单次异常滑移扰动下跨动作外推是否过拟合；
 * `w/o Smooth-Min`（退化为离散无平滑基元）：验证滑动接触法向抖动与虚假摩擦是否恶化；
-* `w/o Compiler Feedback Loop`（大模型开环生成 `PhysIR` 动作不经物理校验报错）：验证物理编译器闭环的纠错收益。
+* `w/o Compiler Feedback Loop`（大模型开环生成 `NuxIR` 动作不经物理校验报错）：验证物理编译器闭环的纠错收益。
 
 ---
 
 ## 七、当前已知设计边界与开放技术挑战
 
-为保持工程与科研严谨性，明确列出 Physel-3D 在 v0.1 阶段尚未完全覆盖的硬边界及后续演进方向：
+为保持工程与科研严谨性，明确列出 Nuxel 在 v0.1 阶段尚未完全覆盖的硬边界及后续演进方向：
 
 1. **高亏格镂空与极薄多层褶皱的表达上限**：少量超二次曲面难以在 30 个基元内精确表达雕花镂空、精细齿轮齿牙或反复折叠 5 层的柔软衣物。  
    * *缓解路线*：对超精细局部允许在接触窄带内开启轻量局部隐式残差 $\delta_{\phi}(\mathbf{x}_{\text{loc}})$，并在布料大折叠时引入自适应基元分裂（Adaptive Splitting）。
 2. **剧烈断裂与拓扑撕裂**：当脆性物体碎成数十块或食品被切割为两半时，预设的连键拓扑需要动态重划分。  
-   * *缓解路线*：基于 $\mathcal{E}_{\text{bond}}$ 的屈服断裂标记触发子基元动态分裂，并在事件发生后向 `PhysIR` 发出增量 Diff 通知大模型。
-3. **大尺度开放室外场景的层级管理（LOD）**：房间或野外地形不可能把每一块碎石都实例化为独立 Physel。  
+   * *缓解路线*：基于 $\mathcal{E}_{\text{bond}}$ 的屈服断裂标记触发子基元动态分裂，并在事件发生后向 `NuxIR` 发出增量 Diff 通知大模型。
+3. **大尺度开放室外场景的层级管理（LOD）**：房间或野外地形不可能把每一块碎石都实例化为独立 Nuxel。  
    * *缓解路线*：引入交互距离驱动的多分辨率层级（远景静态地形用粗高度场/少量大基元，机器人工作半径 2 米内按需动态细化）。
 4. **真机多传感器外参与异步标定噪声**：真实机械臂的视觉-力觉时间错位和外参漂移会污染在线贝叶斯更新的雅可比矩阵。  
    * *缓解路线*：在在线校准器中把接触时间偏移与传感器偏置作为增广状态变量联合估计，并在早期实机部署中结合准静态慢速探针降低动力学噪声。

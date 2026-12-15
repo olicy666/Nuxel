@@ -9,8 +9,8 @@ import numpy as np
 from ..dynamics import HierarchicalBayesianCalibrator
 from ..field import PhysicsField
 from ..interactions import JointEdge
-from ..primitives import ComplianceMode, GaussianParam, MaterialBelief, Physel, PhyselBody, quat_normalize
-from ..world import PhyselWorld
+from ..primitives import ComplianceMode, GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_normalize
+from ..world import NuxelWorld
 
 
 def _belief(
@@ -39,7 +39,7 @@ def _body(body_id, regime, pos, size, eps=(0.2, 0.2), belief=None, shell=0.0, qu
         if regime == "elastoplastic"
         else []
     )
-    physel = Physel(
+    nuxel = Nuxel(
         body_id + "_p",
         pos,
         quat,
@@ -49,16 +49,16 @@ def _body(body_id, regime, pos, size, eps=(0.2, 0.2), belief=None, shell=0.0, qu
         belief=b,
         compliance_modes=modes,
     )
-    return PhyselBody(body_id, regime, [physel])
+    return NuxelBody(body_id, regime, [nuxel])
 
 
-def _sample_split(body: PhyselBody, seed: int, n_surface: int = 240):
+def _sample_split(body: NuxelBody, seed: int, n_surface: int = 240):
     """Sample one independent split of surface, interior, exterior, and free-space observations."""
     rng = np.random.default_rng(seed + 31)
-    per_p = max(32, n_surface // max(1, len(body.physels)))
+    per_p = max(32, n_surface // max(1, len(body.nuxels)))
     surf_list = []
-    for idx, physel in enumerate(body.physels):
-        pts, _ = physel.sample_surface(per_p, seed=seed + 17 * idx)
+    for idx, nuxel in enumerate(body.nuxels):
+        pts, _ = nuxel.sample_surface(per_p, seed=seed + 17 * idx)
         surf_list.append(pts)
     raw_surf = np.vstack(surf_list)
     # Keep points lying on the outer composite smooth-min surface
@@ -80,9 +80,9 @@ def _sample_split(body: PhyselBody, seed: int, n_surface: int = 240):
             exterior.extend(cand[d > 0.015])
         if len(free) < 192:
             free.extend(cand[d > 0.025])
-    for physel in body.physels:
-        if len(interior) < 160 and body.sdf(physel.pos) < -1e-4:
-            jitter = physel.pos + rng.normal(scale=0.15 * np.min(physel.size), size=(160, 3))
+    for nuxel in body.nuxels:
+        if len(interior) < 160 and body.sdf(nuxel.pos) < -1e-4:
+            jitter = nuxel.pos + rng.normal(scale=0.15 * np.min(nuxel.size), size=(160, 3))
             d_j = body.sdf(jitter)
             interior.extend(jitter[d_j < -1e-4])
 
@@ -95,7 +95,7 @@ def _sample_split(body: PhyselBody, seed: int, n_surface: int = 240):
     }
 
 
-def _observations(body: PhyselBody, seed: int, n_surface: int = 240):
+def _observations(body: NuxelBody, seed: int, n_surface: int = 240):
     """Return strictly disjoint train (fitting) and held-out eval observation splits."""
     train = _sample_split(body, seed=seed, n_surface=n_surface)
     held_out = _sample_split(body, seed=seed + 10007, n_surface=n_surface)
@@ -118,12 +118,12 @@ def make_bench1_geometry_scenes() -> list[dict]:
         (0.2, 1.0),
         _belief(0.28, 0.45, 900.0, 4.5, 0.10, 0.15, 300.0, 1.0),
     )
-    l_body = PhyselBody(
+    l_body = NuxelBody(
         "l_bracket",
         "rigid",
         [
-            Physel("vertical", [-0.08, 0.0, 0.12], [1, 0, 0, 0], [0.05, 0.06, 0.12], [0.2, 0.2]),
-            Physel("horizontal", [0.04, 0.0, 0.04], [1, 0, 0, 0], [0.12, 0.06, 0.04], [0.2, 0.2]),
+            Nuxel("vertical", [-0.08, 0.0, 0.12], [1, 0, 0, 0], [0.05, 0.06, 0.12], [0.2, 0.2]),
+            Nuxel("horizontal", [0.04, 0.0, 0.04], [1, 0, 0, 0], [0.12, 0.06, 0.04], [0.2, 0.2]),
         ],
         smooth_min_k=50.0,
     )
@@ -140,10 +140,10 @@ def make_bench1_geometry_scenes() -> list[dict]:
         _body("desk_table", "fixed", [0.0, 0.0, -0.05], [0.8, 0.6, 0.05], (0.1, 0.1)),
         _body("desk_cup", "elastoplastic", [0.25, 0.10, 0.06], [0.045, 0.045, 0.06], (0.2, 1.0),
               _belief(0.04, 0.35, 1000.0, 5.5, 0.01, 0.15, 400.0, 1.5)),
-        PhyselBody(
+        NuxelBody(
             "liquid",
             "fluid",
-            [Physel("liquid_p", [0.25, 0.10, 0.04], [1, 0, 0, 0], [0.04, 0.04, 0.03], [0.2, 1.0],
+            [Nuxel("liquid_p", [0.25, 0.10, 0.04], [1, 0, 0, 0], [0.04, 0.04, 0.03], [0.2, 1.0],
                     belief=_belief(0.18, 0.1, 500.0, 20.0, mass_std=0.10))],
             container_id="desk_cup",
             fill_ratio_belief=GaussianParam(0.5, 0.3),
@@ -153,7 +153,7 @@ def make_bench1_geometry_scenes() -> list[dict]:
         _body("drawer", "articulated", [0.0, -0.35, 0.06], [0.15, 0.10, 0.06], (0.15, 0.15),
               _belief(0.50, 0.40, 2000.0, 18.0)),
     ]
-    desk_world = PhyselWorld(
+    desk_world = NuxelWorld(
         bodies=desk_bodies,
         interactions=[
             JointEdge(
@@ -169,10 +169,10 @@ def make_bench1_geometry_scenes() -> list[dict]:
         ],
     )
     worlds = [
-        ("rounded_box", PhyselWorld(bodies=[rounded]), "rounded_box"),
-        ("soft_cup", PhyselWorld(bodies=[cup]), "soft_cup"),
-        ("l_bracket", PhyselWorld(bodies=[l_body]), "l_bracket"),
-        ("tabletop_pair", PhyselWorld(bodies=[table, tabletop_cup]), "cup"),
+        ("rounded_box", NuxelWorld(bodies=[rounded]), "rounded_box"),
+        ("soft_cup", NuxelWorld(bodies=[cup]), "soft_cup"),
+        ("l_bracket", NuxelWorld(bodies=[l_body]), "l_bracket"),
+        ("tabletop_pair", NuxelWorld(bodies=[table, tabletop_cup]), "cup"),
         ("multi_body_desk", desk_world, "desk_cup"),
     ]
     for index, (name, world, target) in enumerate(worlds):
@@ -184,7 +184,7 @@ def make_bench1_geometry_scenes() -> list[dict]:
                 "world": world,
                 "target_body_id": target,
                 "gt_body": gt,
-                "n_fit_physels": len(gt.physels),
+                "n_fit_nuxels": len(gt.nuxels),
             }
         )
         scenes.append(obs)
@@ -241,7 +241,7 @@ def make_bench2_counterfactual_twins() -> list[dict]:
         ),
     ]
     for group, pair_idx, prior_belief, truth_a, truth_b in twin_specs:
-        prior_world = PhyselWorld(
+        prior_world = NuxelWorld(
             bodies=[_body("target", "elastoplastic", [0.0, 0.0, 0.08], [0.05, 0.05, 0.08], (0.2, 1.0), belief=prior_belief)]
         )
         for twin_idx, truth in enumerate((truth_a, truth_b)):
@@ -269,7 +269,7 @@ def make_bench2_counterfactual_twins() -> list[dict]:
         (0.76, 22.0),
     ]
     for index, (prior_mu, glitch_force) in enumerate(swap_specs):
-        prior_world = PhyselWorld(
+        prior_world = NuxelWorld(
             bodies=[
                 _body(
                     "target",
@@ -299,7 +299,7 @@ def make_bench2_counterfactual_twins() -> list[dict]:
 
     # 2 ultra-fragile CBF-abstain cases where 2-sigma yield lower bound <= 0 (must abstain, never probe!)
     for idx, (y_mean, y_std, y_true) in enumerate(((1.2, 0.8, 0.8), (0.9, 0.7, 0.6))):
-        prior_world = PhyselWorld(
+        prior_world = NuxelWorld(
             bodies=[
                 _body(
                     "target",
@@ -329,7 +329,7 @@ def make_bench2_counterfactual_twins() -> list[dict]:
 
 
 def make_bench3_cross_physics_cases() -> list[dict]:
-    """18 cross-gravity (Earth/Mars/Moon) and cross-scale (0.5x/1x/2x) MuJoCo & Physel tasks."""
+    """18 cross-gravity (Earth/Mars/Moon) and cross-scale (0.5x/1x/2x) MuJoCo & Nuxel tasks."""
     cases = []
     for gravity_name, gravity in (("earth", -9.81), ("mars", -3.72), ("moon", -1.62)):
         for task in ("lift_to_target", "push_without_overshoot", "free_drop_prediction"):
@@ -337,7 +337,7 @@ def make_bench3_cross_physics_cases() -> list[dict]:
             z0 = 1.2 if task == "free_drop_prediction" else 0.052
             target = _body("target", "rigid", [0.0, 0.0, z0], [0.05, 0.05, 0.05], (0.2, 0.2), _belief(0.6, 0.4, 1500.0, 25.0))
             bodies = [target] if task == "free_drop_prediction" else [table, target]
-            world = PhyselWorld(field=PhysicsField(scale_ref_m=0.1, mass_ref_kg=0.6, gravity_mps2=(0, 0, gravity)), bodies=bodies)
+            world = NuxelWorld(field=PhysicsField(scale_ref_m=0.1, mass_ref_kg=0.6, gravity_mps2=(0, 0, gravity)), bodies=bodies)
             cases.append(
                 {
                     "case_id": f"{gravity_name}_{task}",
@@ -364,7 +364,7 @@ def make_bench3_cross_physics_cases() -> list[dict]:
                 _belief(m_scaled, 0.4, 1500.0 * scale, 25.0 * (scale ** 2)),
             )
             bodies = [target] if task == "free_drop_prediction" else [table, target]
-            world = PhyselWorld(
+            world = NuxelWorld(
                 field=PhysicsField(scale_ref_m=0.1 * scale, mass_ref_kg=m_scaled, gravity_mps2=(0, 0, -9.81)),
                 bodies=bodies,
             )
@@ -507,7 +507,7 @@ def make_bench4_llm_tasks() -> list[dict]:
                     GaussianParam(2.5, 0.2),
                 )
             )
-        world = PhyselWorld(field=field, bodies=bodies, interactions=interactions)
+        world = NuxelWorld(field=field, bodies=bodies, interactions=interactions)
         world.compute_diagnostics()
 
         def _make_probe(task_name, true_p, g_vec):
@@ -540,17 +540,17 @@ def make_bench4_llm_tasks() -> list[dict]:
             return env_probe_fn
 
         def _make_eval(task_name, true_p, init_pos):
-            def eval_execute_fn(world_val: PhyselWorld, action: dict) -> dict:
+            def eval_execute_fn(world_val: NuxelWorld, action: dict) -> dict:
                 # Build ground-truth MuJoCo world using true hidden physical parameters (never prior!)
                 gt_world = copy.deepcopy(world_val)
-                tp = gt_world.get_physel("target", "target_p")
+                tp = gt_world.get_nuxel("target", "target_p")
                 tp.belief.mass_kg = GaussianParam(true_p["mass_kg"], 0.0)
                 tp.belief.friction = GaussianParam(true_p["friction"], 0.0)
                 tp.belief.stiffness_npm = GaussianParam(true_p["stiffness_npm"], 0.0)
                 tp.belief.yield_force_n = GaussianParam(true_p["yield_force_n"], 0.0)
 
                 if task_name == "scene_stability_patch":
-                    p_now = gt_world.get_physel("target", "target_p")
+                    p_now = gt_world.get_nuxel("target", "target_p")
                     diag = gt_world.compute_diagnostics()
                     try:
                         from ..bridges.mujoco_bridge import MuJoCoVerifier

@@ -1,4 +1,4 @@
-# Physel-3D v0.4 Design Specification: Closest-to-Identity Canonicalization, Unseen Continuous-Law Generalization & 3-Seed Rigor (Bench 10)
+# Nuxel v0.4 Design Specification: Closest-to-Identity Canonicalization, Unseen Continuous-Law Generalization & 3-Seed Rigor (Bench 10)
 
 **Status**: Approved (`GO after revision`) following adversarial review by `gpt-6.3-astra --effort high`  
 **Baseline Commit**: `2405b67` (v0.3 + full P0 audit closure, 36/36 server tests green)
@@ -7,17 +7,17 @@
 
 ## 1. Key Upgrades Closing All v0.3 P1 & Astra-High Design Gaps
 
-1. **Closest-to-Identity Geodesic Canonicalization (`physel3d/canonical.py` + `physel3d/tokenizer.py`)**:
+1. **Closest-to-Identity Geodesic Canonicalization (`nuxel/canonical.py` + `nuxel/tokenizer.py`)**:
    - Replaces v0.3 size-sorting octahedral/D4 selection (`s_new[0] >= s_new[1] >= s_new[2]`) with size-independent **closest-to-identity geodesic selection** over the full chiral octahedral (`O_24`) / dihedral (`D4_Z`) orbit:
      - Compute `max_tr = max(trace(R @ P))`, retain the explicit tolerance tie-set `trace(R @ P) >= max_tr - 1e-6`, and select the unique maximizer of `_matrix_key(R @ P, decimals=6)` (no brittle `round(trace, 6)` boundary jumps; `||R_i - R_j||_F >= 2.0` within an orbit).
      - Preserves upright world-aligned boxes & tables at `q = [1, 0, 0, 0]` regardless of `ty > tx` or `sz > sy`, closing the v0.3 `S_joint_dyn (93.8%)` vs. `S_joint_full (66.7%)` gap while keeping exact `O_24` symmetry invariance (`Bench 5 = 240/240`).
    - **Quantization-Aware Fixed-Point Check (`45°` 2-Cycle Fix)**:
-     - Inside decimal smallest-3 quaternion quantization, candidate grid points `(ia, ib, ic)` must ALSO keep the decoded physel strictly inside the same canonical cell under `canonicalize_physel`, eliminating the `sin(22.5°)=0.38268 -> 0.3827 (45.002°)` 2-cycle.
+     - Inside decimal smallest-3 quaternion quantization, candidate grid points `(ia, ib, ic)` must ALSO keep the decoded nuxel strictly inside the same canonical cell under `canonicalize_nuxel`, eliminating the `sin(22.5°)=0.38268 -> 0.3827 (45.002°)` 2-cycle.
    - **Complete World Tie-Break Keys**:
-     - `_physel_key` and `_body_tie_key` include material uncertainty `std` (`mass`, `friction`, `stiffness`, `yield_f`), `fill_ratio`, `container_id` presence, and `parent_pid` rank so bodies differing only in uncertainty canonicalize uniquely.
+     - `_nuxel_key` and `_body_tie_key` include material uncertainty `std` (`mass`, `friction`, `stiffness`, `yield_f`), `fill_ratio`, `container_id` presence, and `parent_pid` rank so bodies differing only in uncertainty canonicalize uniquely.
    - Retains `canon_mode="size_sorted"` as an explicit toggle for direct 3-seed head-to-head ablation (`v0.3 Size-Sorted` vs. `v0.4 Closest-Identity`).
 
-2. **Bench 10: True OOD Continuous-Law Protocol & 48 Independent Counterfactual Pairs (`physel3d/factory.py`)**:
+2. **Bench 10: True OOD Continuous-Law Protocol & 48 Independent Counterfactual Pairs (`nuxel/factory.py`)**:
    - **Disjoint Continuous Gravity Bands (`0.01 m/s²` grid)**:
      - Train: `|g| ∈ [1.50, 3.20] ∪ [6.50, 10.20] m/s²`.
      - Held-Out OOD Test & CF: **Interpolation gap** `[3.80, 5.80] m/s²` + **Extrapolation band** `[10.80, 12.20] m/s²` (strictly disjoint from train; upper bound `12.20` guarantees `1.45 × 0.60 × 12.20 = 10.61 N < 11.0 N` rigid yield so continuous `Original_GT` passes 100% cleanly). Interpolation vs. extrapolation subsets are reported separately.

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.baselines.representations import (
+from nuxel.baselines.representations import (
     BlenderCodeRep,
     Gaussian3DRep,
     MeshRep,
@@ -18,15 +18,15 @@ from physel3d.baselines.representations import (
     VoxelRep,
     evaluate_geometry_representation,
 )
-from physel3d.baselines.scenes import make_bench1_geometry_scenes
-from physel3d.fitting import FitConfig, fit_physel_body
-from physel3d.world import PhyselWorld
+from nuxel.baselines.scenes import make_bench1_geometry_scenes
+from nuxel.fitting import FitConfig, fit_nuxel_body
+from nuxel.world import NuxelWorld
 
 
 class _FittedRepresentation:
     def __init__(self, body):
         self.body = body
-        self.world = PhyselWorld(bodies=[body])
+        self.world = NuxelWorld(bodies=[body])
 
     def sdf(self, points):
         return self.body.sdf(points)
@@ -35,7 +35,7 @@ class _FittedRepresentation:
         return self.body.sdf_and_normal(points)
 
     def primitive_count(self):
-        return len(self.body.physels)
+        return len(self.body.nuxels)
 
     def byte_size(self):
         return self.world.byte_size()
@@ -44,8 +44,8 @@ class _FittedRepresentation:
         return int(self.world.token_estimate()["estimated_tokens"])
 
 
-class _FullWorldPhyselRep:
-    def __init__(self, world: PhyselWorld):
+class _FullWorldNuxelRep:
+    def __init__(self, world: NuxelWorld):
         self.world = world
 
     def primitive_count(self):
@@ -71,24 +71,24 @@ def _metrics(rep, scene):
     )
 
 
-def _full_scene_compactness(desk_world: PhyselWorld, backend: str, n_iters: int) -> dict:
+def _full_scene_compactness(desk_world: NuxelWorld, backend: str, n_iters: int) -> dict:
     """Apples-to-apples compactness across ALL 5 bodies of multi_body_desk."""
     import trimesh
 
     all_pts, all_norms, body_meshes, fitted_bodies = [], [], [], []
     for idx, body in enumerate(desk_world.bodies):
-        pts, norms = body.physels[0].sample_surface(240, seed=100 + idx)
+        pts, norms = body.nuxels[0].sample_surface(240, seed=100 + idx)
         all_pts.append(pts)
         all_norms.append(norms)
         body_meshes.append(trimesh.PointCloud(pts).convex_hull)
-        fit = fit_physel_body(
+        fit = fit_nuxel_body(
             pts,
             body_id=body.id,
             regime=body.regime,
             surface_normals=norms,
-            config=FitConfig(n_physels=len(body.physels), n_iters=int(n_iters)),
+            config=FitConfig(n_nuxels=len(body.nuxels), n_iters=int(n_iters)),
             backend=backend,
-            initial_belief=copy.deepcopy(body.physels[0].belief),
+            initial_belief=copy.deepcopy(body.nuxels[0].belief),
         )
         fitted_body = fit.body
         fitted_body.container_id = body.container_id
@@ -99,7 +99,7 @@ def _full_scene_compactness(desk_world: PhyselWorld, backend: str, n_iters: int)
     scene_norms = np.vstack(all_norms)
     scene_free = scene_pts + scene_norms * 0.04
     combined_mesh = trimesh.util.concatenate(body_meshes)
-    fitted_world = PhyselWorld(
+    fitted_world = NuxelWorld(
         field=copy.deepcopy(desk_world.field),
         bodies=fitted_bodies,
         interactions=copy.deepcopy(desk_world.interactions),
@@ -114,7 +114,7 @@ def _full_scene_compactness(desk_world: PhyselWorld, backend: str, n_iters: int)
         ),
         "Static URDF": StaticURDFRep.from_world(desk_world),
         "Blender Code": BlenderCodeRep.from_world(desk_world),
-        "Physel-3D (Fitted World)": _FullWorldPhyselRep(fitted_world),
+        "Nuxel (Fitted World)": _FullWorldNuxelRep(fitted_world),
     }
     return {
         name: {
@@ -145,14 +145,14 @@ def run(out_dir="results", backend="auto", n_iters=160):
                 points, normals, n_gaussians=1200, floater_ratio=0.0, seed=s_idx
             ),
         }
-        fit = fit_physel_body(
+        fit = fit_nuxel_body(
             points,
             surface_normals=normals,
             free_space_points=free,
-            config=FitConfig(n_physels=scene["n_fit_physels"], n_iters=int(n_iters)),
+            config=FitConfig(n_nuxels=scene["n_fit_nuxels"], n_iters=int(n_iters)),
             backend=backend,
         )
-        reps["Physel-3D (Fitted)"] = _FittedRepresentation(fit.body)
+        reps["Nuxel (Fitted)"] = _FittedRepresentation(fit.body)
         scene_results.append({
             "scene_id": scene["name"],
             "metrics": {name: _metrics(rep, scene) for name, rep in reps.items()},
@@ -165,7 +165,7 @@ def run(out_dir="results", backend="auto", n_iters=160):
             },
         })
 
-        # Shared input-corruption stress test: BOTH 3DGS and Physel-3D receive identical 3% off-surface outliers
+        # Shared input-corruption stress test: BOTH 3DGS and Nuxel receive identical 3% off-surface outliers
         rng = np.random.default_rng(7000 + s_idx)
         lo, hi = points.min(axis=0), points.max(axis=0)
         span = np.maximum(hi - lo, 0.05)
@@ -180,15 +180,15 @@ def run(out_dir="results", backend="auto", n_iters=160):
 
         corrupted_pts = np.vstack((points, outliers))
         corrupted_norms = np.vstack((normals, outlier_normals))
-        # Equal-corruption protocol: BOTH 3DGS and Physel-3D receive the EXACT same corrupted point set & ratio
+        # Equal-corruption protocol: BOTH 3DGS and Nuxel receive the EXACT same corrupted point set & ratio
         gs_corr = Gaussian3DRep.from_observations(
             corrupted_pts, corrupted_norms, n_gaussians=1200, floater_ratio=0.0, seed=s_idx,
         )
-        fit_corr = fit_physel_body(
+        fit_corr = fit_nuxel_body(
             corrupted_pts,
             surface_normals=corrupted_norms,
             free_space_points=free,
-            config=FitConfig(n_physels=scene["n_fit_physels"], n_iters=int(n_iters)),
+            config=FitConfig(n_nuxels=scene["n_fit_nuxels"], n_iters=int(n_iters)),
             backend=backend,
         )
         corrupted_results.append({
@@ -196,7 +196,7 @@ def run(out_dir="results", backend="auto", n_iters=160):
             "n_outliers": int(len(outliers)),
             "metrics": {
                 "3DGS (3% Shared Outliers)": _metrics(gs_corr, scene),
-                "Physel-3D (3% Shared Outliers)": _metrics(_FittedRepresentation(fit_corr.body), scene),
+                "Nuxel (3% Shared Outliers)": _metrics(_FittedRepresentation(fit_corr.body), scene),
             },
         })
 

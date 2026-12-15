@@ -1,12 +1,12 @@
 from .field import PhysicsField
 from .primitives import (
     GaussianParam, MaterialBelief, ComplianceMode, ComplianceTensor,
-    Physel, PhyselBody, quat_normalize, quat_to_rotmat, rotmat_to_quat,
+    Nuxel, NuxelBody, quat_normalize, quat_to_rotmat, rotmat_to_quat,
     world_to_local, local_to_world,
 )
 from .interactions import ContactEdge, JointEdge, BondEdge, interaction_from_dict
-from .world import PhyselWorld
-from .canonical import canonicalize_body, canonicalize_physel, canonicalize_quat, canonicalize_world, morton3d
+from .world import NuxelWorld
+from .canonical import canonicalize_body, canonicalize_nuxel, canonicalize_quat, canonicalize_world, morton3d
 from .dynamics import HierarchicalBayesianCalibrator, SafeActiveProber, step_world
 from .factory import (
     ARCHETYPES,
@@ -34,15 +34,15 @@ from .factory import (
 from .fitting import (
     FitConfig,
     FitResult,
-    fit_physel_body,
-    fit_physel_body_adaptive,
-    fit_physels_numpy,
-    fit_physels_torch,
+    fit_nuxel_body,
+    fit_nuxel_body_adaptive,
+    fit_nuxels_numpy,
+    fit_nuxels_torch,
     sample_free_space_along_rays,
 )
 from .tokenizer import (
     SUPPORTED_CODECS,
-    PhyselTokenizer,
+    NuxelTokenizer,
     decode_world_codec,
     encode_world_codec,
 )
@@ -54,8 +54,8 @@ from .bridges import (
     PhysicsCompilerLoop,
     ScriptedTestBackend,
     bind_skin_to_body,
-    build_physir_system_prompt,
-    build_physir_user_prompt,
+    build_nuxir_system_prompt,
+    build_nuxir_user_prompt,
     compile_to_blender_script,
     compile_to_mujoco_xml,
     parse_llm_json,
@@ -67,14 +67,14 @@ from .bridges import (
 
 __all__ = [
     "PhysicsField", "GaussianParam", "MaterialBelief", "ComplianceMode",
-    "ComplianceTensor", "Physel", "PhyselBody", "PhyselWorld",
+    "ComplianceTensor", "Nuxel", "NuxelBody", "NuxelWorld",
     "ContactEdge", "JointEdge", "BondEdge", "interaction_from_dict",
     "quat_normalize", "quat_to_rotmat", "rotmat_to_quat",
     "world_to_local", "local_to_world",
-    "FitConfig", "FitResult", "fit_physel_body", "fit_physel_body_adaptive",
-    "fit_physels_numpy", "fit_physels_torch", "sample_free_space_along_rays",
-    "canonicalize_quat", "canonicalize_physel", "canonicalize_body", "canonicalize_world", "morton3d",
-    "PhyselTokenizer", "SUPPORTED_CODECS", "encode_world_codec", "decode_world_codec",
+    "FitConfig", "FitResult", "fit_nuxel_body", "fit_nuxel_body_adaptive",
+    "fit_nuxels_numpy", "fit_nuxels_torch", "sample_free_space_along_rays",
+    "canonicalize_quat", "canonicalize_nuxel", "canonicalize_body", "canonicalize_world", "morton3d",
+    "NuxelTokenizer", "SUPPORTED_CODECS", "encode_world_codec", "decode_world_codec",
     "ARCHETYPES", "MATERIAL_BANDS", "V04_GRAVITY_BANDS", "V04_NORMAL_LOAD_BANDS", "V04_SPRING_DX_MM",
     "make_hollow_vessel", "randomize_world_symmetries",
     "describe_world_prompt", "describe_world_prompt_v03", "describe_world_prompt_v04",
@@ -87,5 +87,5 @@ __all__ = [
     "superquadric_mesh_arrays", "compile_to_blender_script", "render_with_bpy",
     "BoundVisualSkin", "bind_skin_to_body", "transform_skin_world",
     "parse_llm_json", "LLMBackend", "OpenAICompatibleBackend", "ScriptedTestBackend",
-    "build_physir_system_prompt", "build_physir_user_prompt", "PhysicsCompilerLoop",
+    "build_nuxir_system_prompt", "build_nuxir_user_prompt", "PhysicsCompilerLoop",
 ]

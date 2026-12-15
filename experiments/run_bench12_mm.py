@@ -1,4 +1,4 @@
-"""Multimodal GPU Runner for Physel-3D v0.5 Bench 12 (Calibrated Dual-View Blender RGB + Geometry-Free Physics -> Physel-3D).
+"""Multimodal GPU Runner for Nuxel v0.5 Bench 12 (Calibrated Dual-View Blender RGB + Geometry-Free Physics -> Nuxel).
 
 Includes:
 - Phase 0 Gate 12 (`--phase0-gate12`): LoRA target-module path verification (0 trainable ViT backbone params),
@@ -59,7 +59,7 @@ def _load_jsonl(path: Path) -> list[dict]:
 def get_mm_system_prompt(codec: str, view_mode: str) -> str:
     base = get_system_prompt(codec, use_calc=False)
     if view_mode == "none":
-        return base + "\nNo images are provided; infer the Physel-3D world strictly from the given physical specification.\n"
+        return base + "\nNo images are provided; infer the Nuxel world strictly from the given physical specification.\n"
     return base + MM_SYSTEM_ADDENDUM
 
 

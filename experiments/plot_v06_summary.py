@@ -1,4 +1,4 @@
-"""Generate publication-grade 300 DPI summary figures for Physel-3D v0.6 Scale-Up (N>=100):
+"""Generate publication-grade 300 DPI summary figures for Nuxel v0.6 Scale-Up (N>=100):
 - Fig 15: Tier A (Bench 1/2/3/6/7-v2) + Tier B (Bench 4-v2 N=100 9-Condition 2x2 Factorial)
 - Fig 16: Tier C Zero-Retrain Scale-Up (Bench 11-v2 N=100 + CF-80 & Bench 12-v2 N=100 + Vis-CF-60 + Grounding)
 All values read verbatim from persisted v0.6 JSON artifacts."""
@@ -44,23 +44,30 @@ def make_figures(root: Path, version: str = "v06_1") -> None:
     # =========================================================================
     fig, axes = plt.subplots(2, 2, figsize=(13.6, 8.6), constrained_layout=True)
 
+    def _pick(d: dict, *keys: str):
+        for k in keys:
+            if k in d:
+                return d[k]
+        raise KeyError(keys)
+
     # Panel A: Bench 4-v2 (N=100, 9 Conditions, Strict 2x2 Closed-Loop Factorial)
     ax = axes[0, 0]
     b4_order = [
-        ("PointCloud_Summary", "PointCloud\n(Geom)", "#999999"),
-        ("3DGS_Summary", "Gaussian\n(Geom)", "#999999"),
-        ("Static_URDF", "URDF\n(Open)", "#56B4E9"),
-        ("Blender_Code", "Blender\n(Open)", "#E69F00"),
-        ("Physel3D_OpenLoop", "Physel-3D\n(Open)", "#0072B2"),
-        ("Blender_Code_ClosedLoop_Raw", "Blender\n(CL-Raw)", "#E69F00"),
-        ("Physel3D_ClosedLoop_Raw", "Physel-3D\n(CL-Raw)", "#0072B2"),
-        ("Blender_Code_ClosedLoop_Full", "Blender\n(CL-Full)", "#D55E00"),
-        ("Physel3D_ClosedLoop_Full", "Physel-3D\n(CL-Full)", "#009E73"),
+        (("PointCloud_Summary",), "PointCloud\n(Geom)", "#999999"),
+        (("3DGS_Summary",), "Gaussian\n(Geom)", "#999999"),
+        (("Static_URDF",), "URDF\n(Open)", "#56B4E9"),
+        (("Blender_Code",), "Blender\n(Open)", "#E69F00"),
+        (("Nuxel_OpenLoop", "Physel3D_OpenLoop"), "Nuxel\n(Open)", "#0072B2"),
+        (("Blender_Code_ClosedLoop_Raw",), "Blender\n(CL-Raw)", "#E69F00"),
+        (("Nuxel_ClosedLoop_Raw", "Physel3D_ClosedLoop_Raw"), "Nuxel\n(CL-Raw)", "#0072B2"),
+        (("Blender_Code_ClosedLoop_Full",), "Blender\n(CL-Full)", "#D55E00"),
+        (("Nuxel_ClosedLoop_Full", "Physel3D_ClosedLoop_Full"), "Nuxel\n(CL-Full)", "#009E73"),
     ]
     xs = np.arange(len(b4_order))
-    vals = [b4["summaries"][k]["success_pct"] for k, _, _ in b4_order]
-    lo = [max(0.0, vals[i] - b4["summaries"][k]["success_wilson95"][0]) for i, (k, _, _) in enumerate(b4_order)]
-    hi = [max(0.0, b4["summaries"][k]["success_wilson95"][1] - vals[i]) for i, (k, _, _) in enumerate(b4_order)]
+    b4_rows = [_pick(b4["summaries"], *ks) for ks, _, _ in b4_order]
+    vals = [r["success_pct"] for r in b4_rows]
+    lo = [max(0.0, vals[i] - b4_rows[i]["success_wilson95"][0]) for i in range(len(b4_order))]
+    hi = [max(0.0, b4_rows[i]["success_wilson95"][1] - vals[i]) for i in range(len(b4_order))]
     cols = [c for _, _, c in b4_order]
     bars = ax.bar(xs, vals, yerr=[lo, hi], capsize=3, color=cols, alpha=0.92, edgecolor="#222", linewidth=0.5)
     for bar, v in zip(bars, vals):
@@ -77,8 +84,20 @@ def make_figures(root: Path, version: str = "v06_1") -> None:
     ax = axes[0, 1]
     b1_c = b1["clean_aggregate_n100"]
     b1_o = b1.get("nominal_3pct_added_outliers_aggregate_n100", b1.get("shared_3pct_outlier_aggregate_n100"))
-    p3_k = "Physel-3D (Auto-LOD, Equal-Budget Surface-Only)" if "Physel-3D (Auto-LOD, Equal-Budget Surface-Only)" in b1_c else "Physel-3D (Auto-LOD Primary)"
-    p3_ok = "Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)" if "Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)" in b1_o else "Physel-3D (Auto-LOD, 3% Outliers)"
+    p3_c = _pick(
+        b1_c,
+        "Nuxel (Auto-LOD, Equal-Budget Surface-Only)",
+        "Physel-3D (Auto-LOD, Equal-Budget Surface-Only)",
+        "Nuxel (Auto-LOD Primary)",
+        "Physel-3D (Auto-LOD Primary)",
+    )
+    p3_o = _pick(
+        b1_o,
+        "Nuxel (Auto-LOD Surface-Only, Nominal +3% Added Outliers)",
+        "Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)",
+        "Nuxel (Auto-LOD, 3% Outliers)",
+        "Physel-3D (Auto-LOD, 3% Outliers)",
+    )
     pc_ok = "PointCloud (Oriented, Nominal +3% Added Outliers)" if "PointCloud (Oriented, Nominal +3% Added Outliers)" in b1_o else "PointCloud (Oriented, 3% Outliers)"
     gs_ok = "Gaussian Splat Proxy (1200 Oriented, Nominal +3% Added Outliers)" if "Gaussian Splat Proxy (1200 Oriented, Nominal +3% Added Outliers)" in b1_o else "Gaussian Splat Proxy (1200 Oriented, 3% Outliers)"
     m_list = [
@@ -86,7 +105,7 @@ def make_figures(root: Path, version: str = "v06_1") -> None:
         ("3DGS Proxy\n(1200 Dens)", b1_c["Gaussian Splat Proxy (1200, Density IO)"]["inside_outside_acc_pct"], np.nan, b1_c["Gaussian Splat Proxy (1200, Density IO)"]["surface_rmse_mm"]),
         ("3DGS Proxy\n(1200 Orient)", b1_c["Gaussian Splat Proxy (1200, Oriented IO)"]["inside_outside_acc_pct"], b1_o[gs_ok]["inside_outside_acc_pct"], b1_c["Gaussian Splat Proxy (1200, Oriented IO)"]["surface_rmse_mm"]),
         ("Mesh\n(ConvexHull)", b1_c["Mesh (ConvexHull)"]["inside_outside_acc_pct"], np.nan, b1_c["Mesh (ConvexHull)"]["surface_rmse_mm"]),
-        ("Physel-3D\n(Eq-Budget)", b1_c[p3_k]["inside_outside_acc_pct"], b1_o[p3_ok]["inside_outside_acc_pct"], b1_c[p3_k]["surface_rmse_mm"]),
+        ("Nuxel\n(Eq-Budget)", p3_c["inside_outside_acc_pct"], p3_o["inside_outside_acc_pct"], p3_c["surface_rmse_mm"]),
     ]
     x1 = np.arange(len(m_list))
     w = 0.34
@@ -102,7 +121,7 @@ def make_figures(root: Path, version: str = "v06_1") -> None:
     ax.set_ylim(0, 114)
     ax.set_xticks(x1, [m[0] for m in m_list], fontsize=7.4)
     ax.set_ylabel("Inside/Outside Classification Accuracy (%)")
-    ax.set_title("B. Bench 1-v2 v0.6.1 (Unified Euclid Dist & Equal Input, N=100)")
+    ax.set_title("B. Bench 1-v2 v0.6.1 (KKT Euclid Dist & Equal Input, N=100)")
     ax.legend(frameon=False, fontsize=7.8, loc="lower left")
     ax.grid(axis="y", alpha=0.25)
 
@@ -114,10 +133,14 @@ def make_figures(root: Path, version: str = "v06_1") -> None:
     w3 = 0.25
     v_hull = [b7a["hull_io_acc_pct"], b7a["hollow_hull_cavity_recall_pct"], 100.0]
     v_tsdf = [b7a["tsdf_io_acc_pct"], b7a["hollow_tsdf_cavity_recall_pct"], b7a["hollow_tsdf_wall_specificity_pct"]]
-    v_phys = [b7a["physel_io_acc_pct"], b7a["hollow_physel_cavity_recall_pct"], b7a["hollow_physel_wall_specificity_pct"]]
+    v_phys = [
+        _pick(b7a, "nuxel_io_acc_pct", "physel_io_acc_pct"),
+        _pick(b7a, "hollow_nuxel_cavity_recall_pct", "hollow_physel_cavity_recall_pct"),
+        _pick(b7a, "hollow_nuxel_wall_specificity_pct", "hollow_physel_wall_specificity_pct"),
+    ]
     ax.bar(xc - w3, v_hull, w3, label="Mesh (ConvexHull)", color="#999999")
     ax.bar(xc, v_tsdf, w3, label="CPU Ray-Carved TSDF", color="#E69F00")
-    ax.bar(xc + w3, v_phys, w3, label=f"Physel-3D CSG (TPR={b7a['cavity_discovery_tpr_pct']:.0f}%, FPR={b7a['cavity_discovery_fpr_pct']:.0f}%)", color="#009E73")
+    ax.bar(xc + w3, v_phys, w3, label=f"Nuxel CSG (TPR={b7a['cavity_discovery_tpr_pct']:.0f}%, FPR={b7a['cavity_discovery_fpr_pct']:.0f}%)", color="#009E73")
     for i in range(len(cats)):
         ax.text(i - w3, v_hull[i] + 1.5, f"{v_hull[i]:.1f}", ha="center", fontsize=7.2)
         ax.text(i, v_tsdf[i] + 1.5, f"{v_tsdf[i]:.1f}", ha="center", fontsize=7.2)

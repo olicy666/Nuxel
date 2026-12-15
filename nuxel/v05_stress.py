@@ -1,10 +1,10 @@
-"""Physel-3D v0.5 (Bench 11): Noisy, Non-Divisible & Variable-Precision Arithmetic Stress Testing.
+"""Nuxel v0.5 (Bench 11): Noisy, Non-Divisible & Variable-Precision Arithmetic Stress Testing.
 
 Implements:
 - Exact integer elastic-probe repair (`< 0.90 * F_yield`) for frozen v0.4 train/test splits with diff manifest.
 - Post-serialization integer non-divisibility sampling (`10*Y_W % G != 0`, `10*Y_F % N_c != 0`, `10*Y_C % D != 0`).
 - Six OOD stress evaluation suites (`Clean4-Elastic`, `Round2`, `Round2-Pad4`, `Noisy1.5%`,
-  `UnseenDx-Clean4`, `UnseenIrregularDx`) with synchronized gravity/PhysIR updates.
+  `UnseenDx-Clean4`, `UnseenIrregularDx`) with synchronized gravity/NuxIR updates.
 - 40-pair Wide-Range Non-Divisible Counterfactual suite (`Stress-CF40-WideNoisy`), including 16 shared-denominator
   wide-stiffness pairs (8 forward `dx_A=2.3mm`, 8 reverse `dx_B=1.1mm`) with provable `Best_Constant_Per_Dx <= 25%`.
 - Wave 11B variable-precision noisy training corpus with exact observed-quotient target supervision (`Q_codec(y_obs / d)`).
@@ -36,9 +36,9 @@ from .factory import (
     format_calc_prefix,
 )
 from .field import PhysicsField
-from .primitives import GaussianParam, MaterialBelief, Physel, PhyselBody
+from .primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody
 from .tokenizer import _fmt_canon_dec, encode_world_codec
-from .world import PhyselWorld
+from .world import NuxelWorld
 
 
 # Explicit v0.5 upper extrapolation stiffness band (disjoint from v0.4 train [600, 3400] and v0.4 test [1350..2700])
@@ -192,20 +192,20 @@ def describe_derived_hard_from_obs(meta: dict, obs_list: list[dict], style: int 
     t_cm = (table_sz[0] * 200.0, table_sz[1] * 200.0, table_sz[2] * 200.0)
     if style == 0:
         return (
-            f"Generate the Physel-3D world specification directly (no Blender).\n"
+            f"Generate the Nuxel world specification directly (no Blender).\n"
             f"Environment: downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f} cm.\n"
             f"Fixed table full_dims=({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm with top surface at z=0.\n"
             f"Measured dynamic objects:\n- " + "\n- ".join(obj_lines)
         )
     if style == 1:
         return (
-            f"Directly emit the Physel-3D representation for this physical scene:\n"
+            f"Directly emit the Nuxel representation for this physical scene:\n"
             f"Field: downward |g|={g_mag:.2f} m/s^2, L_ref={l_ref*100:.0f}cm. "
             f"Table top z=0, full dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm.\n"
             f"Measured objects:\n* " + "\n* ".join(obj_lines)
         )
     return (
-        f"Compile the following physical world specification straight into Physel-3D format:\n"
+        f"Compile the following physical world specification straight into Nuxel format:\n"
         f"Downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f}cm.\n"
         f"Support surface: fixed table total dimensions ({t_cm[0]:.0f}x{t_cm[1]:.0f}x{t_cm[2]:.0f})cm, top surface z=0.\n"
         f"Measured entities to instantiate:\n" + "\n".join(f"{k+1}) {line}" for k, line in enumerate(obj_lines))
@@ -213,11 +213,11 @@ def describe_derived_hard_from_obs(meta: dict, obs_list: list[dict], style: int 
 
 
 def build_observed_quotient_world_and_calc(
-    clean_world: PhyselWorld,
+    clean_world: NuxelWorld,
     meta: dict,
     obs_list: list[dict],
-) -> tuple[PhyselWorld, str, list[dict]]:
-    """Build deterministic observed-quotient PhyselWorld (q_target = Q_codec(y_obs / d)) and matching <calc> block.
+) -> tuple[NuxelWorld, str, list[dict]]:
+    """Build deterministic observed-quotient NuxelWorld (q_target = Q_codec(y_obs / d)) and matching <calc> block.
 
     Reads the EXACT serialized observation strings from `obs_list` so `<calc>` and `<W>` are 100% consistent (P1-1).
     """
@@ -229,7 +229,7 @@ def build_observed_quotient_world_and_calc(
     obs_quotients: list[dict] = []
 
     for b in dyn_bodies:
-        p0 = next(p for p in b.physels if p.sign >= 0)
+        p0 = next(p for p in b.nuxels if p.sign >= 0)
         best_i, best_d = None, 1e9
         for i, item in enumerate(meta["objects"]):
             if i in used:
@@ -267,7 +267,7 @@ def build_observed_quotient_world_and_calc(
 
         m_q, mu_q, k_q, y_q = float(m_s), float(mu_s), float(k_s), float(y_s)
         rel_m = float(item["rel_m"])
-        for p in b.physels:
+        for p in b.nuxels:
             if p.sign >= 0:
                 p.belief.mass_kg = GaussianParam(m_q, max(0.0, m_q * rel_m))
             p.belief.friction = GaussianParam(mu_q, max(0.0, mu_q * 0.05))
@@ -335,7 +335,7 @@ def repair_v04_elastic_probes(
                 })
         if changed:
             style = int(r["meta"].get("prompt_style", 0))
-            w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            w = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
             r["prompt_derived_hard"] = describe_world_prompt_v04(w, r["meta"], mode="derived_hard", style=style)
             c_hard = format_calc_prefix(w, r["meta"], mode="derived_hard")
             r["targets"]["full_decimal_calc_hard"] = c_hard + "\n" + r["targets"]["full_decimal"]
@@ -400,18 +400,18 @@ def _make_noisy_obs_list(
 
 
 def _rebuild_world_with_new_gravity(rec: dict, new_g_mag: float) -> dict:
-    """Update gravity cleanly across meta, PhysIR, hash, and targets when creating UnseenIrregularDx suites (P1-7)."""
+    """Update gravity cleanly across meta, NuxIR, hash, and targets when creating UnseenIrregularDx suites (P1-7)."""
     r = copy.deepcopy(rec)
-    w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+    w = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
     w.field = PhysicsField(
         scale_ref_m=w.field.scale_ref_m,
         mass_ref_kg=w.field.mass_ref_kg,
         gravity_mps2=(0.0, 0.0, -round(float(new_g_mag), 2)),
         env_damping=w.field.env_damping,
     )
-    cw = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-    r["physir_json"] = cw.to_physir("json", include_diagnostics=False)
-    r["world_hash"] = hashlib.sha256(r["physir_json"].encode("utf-8")).hexdigest()[:16]
+    cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+    r["nuxir_json"] = cw.to_nuxir("json", include_diagnostics=False)
+    r["world_hash"] = hashlib.sha256(r["nuxir_json"].encode("utf-8")).hexdigest()[:16]
     r["meta"]["gravity_z"] = -round(float(new_g_mag), 2)
     r["meta"]["gravity_name"] = f"World(g={new_g_mag:.2f})"
     for c in ("opaque_8bit", "opaque_10bit", "material_decimal", "full_decimal", "compact_json"):
@@ -438,7 +438,7 @@ def build_v05_stress_suites(test_records_repaired: list[dict], seed: int = 20265
 
     for rec in test_records_repaired:
         style = int(rec["meta"].get("prompt_style", 0))
-        cw_base = PhyselWorld.from_physir(rec["physir_json"], fmt="json")
+        cw_base = NuxelWorld.from_nuxir(rec["nuxir_json"], fmt="json")
 
         # 1. Clean4-Elastic
         obs_c4 = _make_clean_obs_list(rec["meta"], decimals=4)
@@ -498,7 +498,7 @@ def build_v05_stress_suites(test_records_repaired: list[dict], seed: int = 20265
             )
             obj["probe_normal_n"] = n_ld
             obj["probe_dx_mm"] = dx_mm
-        cw_newg = PhyselWorld.from_physir(r_newg["physir_json"], fmt="json")
+        cw_newg = NuxelWorld.from_nuxir(r_newg["nuxir_json"], fmt="json")
 
         # 5. UnseenDx-Clean4 (0% noise, 4-dec)
         obs_uc4 = _make_clean_obs_list(r_newg["meta"], decimals=4)
@@ -563,12 +563,12 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
         field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
         bodies = [
             _table_body(tx, ty, 0.05),
-            PhyselBody("block", "rigid", [
-                Physel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
+            NuxelBody("block", "rigid", [
+                Nuxel("p0", [x, y, sz + 0.001], [1, 0, 0, 0], [sx, sy, sz], [0.20, 0.20],
                        belief=_make_belief(m, mu, k, yf, rel_m=rel_m))
             ]),
         ]
-        w = PhyselWorld(field=field_obj, bodies=bodies, interactions=[])
+        w = NuxelWorld(field=field_obj, bodies=bodies, interactions=[])
         meta = {
             "archetype": "planetary_lift_scene",
             "gravity_key": "ood_extrap" if g_mag >= 10.0 else "ood_interp",
@@ -587,9 +587,9 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
         return w, meta
 
     def _pack_cf_arm(rec_id, pair_id, cf_type, arm_role, disp_slot, expected_high_arm, w, meta, obs_obj):
-        cw = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-        physir_json = cw.to_physir("json", include_diagnostics=False)
-        whash = hashlib.sha256(physir_json.encode("utf-8")).hexdigest()[:16]
+        cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+        nuxir_json = cw.to_nuxir("json", include_diagnostics=False)
+        whash = hashlib.sha256(nuxir_json.encode("utf-8")).hexdigest()[:16]
         obs_list = [obs_obj]
         w_q, calc_s, oq = build_observed_quotient_world_and_calc(cw, meta, obs_list)
         targets = {c: encode_world_codec(cw, c, canonicalize=True, canon_mode="closest_identity") for c in ("opaque_8bit", "opaque_10bit", "material_decimal", "full_decimal", "compact_json")}
@@ -606,7 +606,7 @@ def generate_v05_stress_cf40(seed: int = 202654, verify_with_mujoco: bool = True
             "cf_arm": arm_role,             # "LOW" (smaller intervened param) or "HIGH" (larger intervened param)
             "cf_disp_slot": disp_slot,      # "A" or "B" (randomized display order!)
             "cf_expected_high_slot": expected_high_arm,
-            "physir_json": physir_json,
+            "nuxir_json": nuxir_json,
             "meta": meta,
             "obs_measurements": obs_list,
             "obs_quotients": oq,
@@ -800,7 +800,7 @@ def build_v05_noisy_train_corpus(train_records_repaired: list[dict], seed: int =
     for idx, rec in enumerate(train_records_repaired):
         r = copy.deepcopy(rec)
         style = int(r["meta"].get("prompt_style", 0))
-        cw = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        cw = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
         # Assign stratified noise mode (20% clean4, 40% round2, 40% noisy15)
         slot = idx % 10
         if slot < 2:

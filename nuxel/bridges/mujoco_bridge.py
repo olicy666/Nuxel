@@ -11,7 +11,7 @@ from scipy.special import beta as _beta
 
 from ..interactions import JointEdge
 from ..primitives import local_to_world, quat_normalize, quat_to_rotmat, rotmat_to_quat
-from ..world import PhyselWorld
+from ..world import NuxelWorld
 
 
 def _fmt(values) -> str:
@@ -45,9 +45,9 @@ def _regime_rgba(regime: str) -> str:
     }.get(regime, "0.55 0.55 0.55 1")
 
 
-def _geom_type(physel):
-    e1, e2 = physel.eps
-    ax, ay, az = physel.size
+def _geom_type(nuxel):
+    e1, e2 = nuxel.eps
+    ax, ay, az = nuxel.size
     if e1 < 0.4 and e2 < 0.4:
         return "box", [ax, ay, az]
     if e1 < 0.4 and e2 >= 0.7:
@@ -66,9 +66,9 @@ def _body_joint(world, body):
 
 
 def _body_frame_quat(body) -> np.ndarray:
-    """Canonical body reference frame quaternion (first solid physel, fallback to first physel)."""
-    solids = [p for p in body.physels if p.sign >= 0]
-    ref = solids[0] if solids else body.physels[0]
+    """Canonical body reference frame quaternion (first solid nuxel, fallback to first nuxel)."""
+    solids = [p for p in body.nuxels if p.sign >= 0]
+    ref = solids[0] if solids else body.nuxels[0]
     return quat_normalize(np.asarray(ref.quat, dtype=float))
 
 
@@ -98,8 +98,8 @@ def _carved_cavity_stats(solids, cav, grid_n: int = 10) -> tuple[float, np.ndarr
 
 def _net_com_world(body):
     """Signed-volume net center of mass accounting for CSG cavities clipped to the solid hull."""
-    solids = [p for p in body.physels if p.sign >= 0]
-    cavs = [p for p in body.physels if p.sign < 0]
+    solids = [p for p in body.nuxels if p.sign >= 0]
+    cavs = [p for p in body.nuxels if p.sign < 0]
     if not solids:
         return np.asarray(body.com_world(), dtype=float)
     if not cavs:
@@ -137,19 +137,19 @@ def _superquadric_second_moment_factors(e1: float, e2: float) -> tuple[float, fl
 
 
 def _inertia(body, mass) -> tuple[list[float], np.ndarray]:
-    """Exact principal inertia (diaginertia, inertial_quat) respecting per-physel heterogeneous mass & CSG cavities."""
-    solids = [p for p in body.physels if p.sign >= 0]
+    """Exact principal inertia (diaginertia, inertial_quat) respecting per-nuxel heterogeneous mass & CSG cavities."""
+    solids = [p for p in body.nuxels if p.sign >= 0]
     if not solids:
         return [max(1e-6, mass * 1e-3)] * 3, np.array([1.0, 0.0, 0.0, 0.0])
     com = _net_com_world(body)
-    cavs = [p for p in body.physels if p.sign < 0]
+    cavs = [p for p in body.nuxels if p.sign < 0]
     cav_stats = [_carved_cavity_stats(solids, c) for c in cavs]
     pos_vol = sum(p.volume_estimate() for p in solids)
     neg_vol = sum(item[0] for item in cav_stats)
     net_vol = max(pos_vol - neg_vol, 0.05 * pos_vol, 1e-12)
     I_total = np.zeros((3, 3), dtype=float)
     if not cavs:
-        # Preserve heterogeneous per-physel masses directly (scaled only if fluid mass was folded in)
+        # Preserve heterogeneous per-nuxel masses directly (scaled only if fluid mass was folded in)
         raw_masses = [max(float(p.belief.mass_kg.mean), 0.0) for p in solids]
         sum_raw = sum(raw_masses)
         if sum_raw > 1e-9:
@@ -217,12 +217,12 @@ def _inertia(body, mass) -> tuple[list[float], np.ndarray]:
 
 
 def compile_to_mujoco_xml(
-    world: PhyselWorld,
+    world: NuxelWorld,
     timestep: float = 0.002,
     include_floor: bool = False,
 ) -> str:
-    """Compile a PhysIR world into a self-contained MuJoCo XML string."""
-    root = ET.Element("mujoco", model="physel3d")
+    """Compile a NuxIR world into a self-contained MuJoCo XML string."""
+    root = ET.Element("mujoco", model="nuxel")
     ET.SubElement(root, "compiler", balanceinertia="true", angle="radian")
     ET.SubElement(root, "option", gravity=_fmt(world.field.gravity_mps2),
                   timestep=f"{float(timestep):.9g}", integrator="implicitfast")
@@ -251,7 +251,7 @@ def compile_to_mujoco_xml(
     for body in world.bodies:
         if body.regime == "fluid" and body.container_id:
             continue
-        if not body.physels:
+        if not body.nuxels:
             continue
         origin = _net_com_world(body)
         dynamic = body.regime != "fixed"
@@ -289,30 +289,30 @@ def compile_to_mujoco_xml(
             node = worldbody
             frame_quat = np.array([1.0, 0.0, 0.0, 0.0])
             R_body = np.eye(3, dtype=float)
-        for physel in body.physels:
-            if physel.sign < 0:
+        for nuxel in body.nuxels:
+            if nuxel.sign < 0:
                 # Subtractive CSG cavities carve inertial void above; never emit solid collision geoms for cavities
                 continue
-            kind, size = _geom_type(physel)
+            kind, size = _geom_type(nuxel)
             if dynamic:
-                geom_pos = R_body.T @ (np.asarray(physel.pos, dtype=float) - origin)
-                geom_quat = quat_normalize(_quat_multiply(_quat_conjugate(frame_quat), physel.quat))
+                geom_pos = R_body.T @ (np.asarray(nuxel.pos, dtype=float) - origin)
+                geom_quat = quat_normalize(_quat_multiply(_quat_conjugate(frame_quat), nuxel.quat))
             else:
-                geom_pos = physel.pos
-                geom_quat = physel.quat
-            stiffness = max(physel.belief.stiffness_npm.mean, 1.0)
-            damping = float(np.clip(physel.belief.damping_ratio.mean, 0.2, 2.0))
-            eff_mass = max(physel.belief.mass_kg.mean, 0.05)
+                geom_pos = nuxel.pos
+                geom_quat = nuxel.quat
+            stiffness = max(nuxel.belief.stiffness_npm.mean, 1.0)
+            damping = float(np.clip(nuxel.belief.damping_ratio.mean, 0.2, 2.0))
+            eff_mass = max(nuxel.belief.mass_kg.mean, 0.05)
             timeconst = float(np.clip(1.0 / np.sqrt(stiffness / eff_mass), 2.5 * timestep, 0.05))
             solref = f"{timeconst:.6g} {damping:.6g}"
             geom_attrs = {
-                "name": f"{body.id}_{physel.pid}",
+                "name": f"{body.id}_{nuxel.pid}",
                 "type": kind,
                 "pos": _fmt(geom_pos),
                 "quat": _fmt(geom_quat),
                 "size": _fmt(size),
                 "rgba": _regime_rgba(body.regime),
-                "friction": f"{physel.belief.friction.mean:.9g} 0.005 0.0001",
+                "friction": f"{nuxel.belief.friction.mean:.9g} 0.005 0.0001",
                 "solref": solref,
             }
             if dynamic:
@@ -326,7 +326,7 @@ class MuJoCoVerifier:
 
     def verify_rollout(
         self,
-        world: PhyselWorld,
+        world: NuxelWorld,
         applied_forces: dict[str, np.ndarray] | None = None,
         duration_s: float = 0.5,
         timestep: float = 0.002,
@@ -349,16 +349,16 @@ class MuJoCoVerifier:
         if unknown_bodies:
             raise KeyError(f"applied_forces references unknown MuJoCo body IDs: {unknown_bodies}")
 
-        # Initialize body linear/angular velocities from Physel states
+        # Initialize body linear/angular velocities from Nuxel states
         for body in world.bodies:
-            if body.regime == "fixed" or body.id not in names or not body.physels:
+            if body.regime == "fixed" or body.id not in names or not body.nuxels:
                 continue
             bid = names[body.id]
             jnum = int(model.body_jntnum[bid])
             if jnum <= 0:
                 continue
-            solids = [p for p in body.physels if p.sign >= 0]
-            ref_p = solids[0] if solids else body.physels[0]
+            solids = [p for p in body.nuxels if p.sign >= 0]
+            ref_p = solids[0] if solids else body.nuxels[0]
             jadr = int(model.body_jntadr[bid])
             dofadr = int(model.jnt_dofadr[jadr])
             jtype = int(model.jnt_type[jadr])
@@ -389,10 +389,10 @@ class MuJoCoVerifier:
         initial_z = {
             body.id: quat_to_rotmat(_body_frame_quat(body))[:, 2]
             for body in world.bodies
-            if body.regime != "fixed" and body.physels
+            if body.regime != "fixed" and body.nuxels
         }
         thresholds = {
-            body.id: min((p.belief.yield_force_n.mean for p in body.physels if p.sign >= 0), default=np.inf)
+            body.id: min((p.belief.yield_force_n.mean for p in body.nuxels if p.sign >= 0), default=np.inf)
             for body in world.bodies
         }
         for step_idx in range(max(1, int(round(duration_s / timestep)))):
@@ -486,12 +486,12 @@ class MuJoCoVerifier:
                 "render_path": rendered, "xml": xml}
 
 
-def sync_back_to_world(world: PhyselWorld, final_poses: dict) -> PhyselWorld:
-    """Return a deep copy with MuJoCo body poses rigidly applied to all physels (preserving relative rotations)."""
+def sync_back_to_world(world: NuxelWorld, final_poses: dict) -> NuxelWorld:
+    """Return a deep copy with MuJoCo body poses rigidly applied to all nuxels (preserving relative rotations)."""
     updated = copy.deepcopy(world)
     for body in updated.bodies:
         pose = final_poses.get(body.id)
-        if pose is None or not body.physels:
+        if pose is None or not body.nuxels:
             continue
         old_origin = _net_com_world(body)
         new_pos = np.asarray(pose["pos"], dtype=float)
@@ -500,8 +500,8 @@ def sync_back_to_world(world: PhyselWorld, final_poses: dict) -> PhyselWorld:
         R_old = quat_to_rotmat(old_frame)
         R_new = quat_to_rotmat(new_frame)
         q_delta = quat_normalize(_quat_multiply(new_frame, _quat_conjugate(old_frame)))
-        for physel in body.physels:
-            local_offset = R_old.T @ (np.asarray(physel.pos, dtype=float) - old_origin)
-            physel.pos = R_new @ local_offset + new_pos
-            physel.quat = quat_normalize(_quat_multiply(q_delta, physel.quat))
+        for nuxel in body.nuxels:
+            local_offset = R_old.T @ (np.asarray(nuxel.pos, dtype=float) - old_origin)
+            nuxel.pos = R_new @ local_offset + new_pos
+            nuxel.quat = quat_normalize(_quat_multiply(q_delta, nuxel.quat))
     return updated

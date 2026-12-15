@@ -161,7 +161,7 @@ def _reshape_vector(value, size):
 
 
 @dataclass
-class Physel:
+class Nuxel:
     pid: str
     pos: np.ndarray
     quat: np.ndarray
@@ -191,7 +191,7 @@ class Physel:
         if self.level < 0:
             raise ValueError(f"level must be nonnegative, got {self.level}")
         if self.parent_pid is not None and self.parent_pid == self.pid:
-            raise ValueError(f"physel {self.pid} cannot be its own parent")
+            raise ValueError(f"nuxel {self.pid} cannot be its own parent")
         if np.any(self.size <= 0):
             raise ValueError("size must be positive")
 
@@ -365,10 +365,10 @@ class Physel:
 
 
 @dataclass
-class PhyselBody:
+class NuxelBody:
     id: str
     regime: Literal["fixed", "rigid", "articulated", "elastoplastic", "granular", "fluid"]
-    physels: list[Physel]
+    nuxels: list[Nuxel]
     smooth_min_k: float = 40.0
     container_id: str | None = None
     fill_ratio_belief: GaussianParam | None = None
@@ -376,17 +376,17 @@ class PhyselBody:
     skin_ref: dict | None = None
 
     def __post_init__(self):
-        pids = {p.pid for p in self.physels}
-        for p in self.physels:
+        pids = {p.pid for p in self.nuxels}
+        for p in self.nuxels:
             if p.parent_pid is not None and p.parent_pid not in pids:
                 raise ValueError(f"unknown parent_pid {p.parent_pid!r} in body {self.id!r}")
 
-    def _smin_group(self, group: list[Physel], points):
+    def _smin_group(self, group: list[Nuxel], points):
         distances, gradients = [], []
-        for physel in group:
-            local = world_to_local(points, physel.pos, physel.quat)
-            distance, gradient, _ = physel._sdf_local(local)
-            gradients.append(np.asarray(gradient) @ quat_to_rotmat(physel.quat).T)
+        for nuxel in group:
+            local = world_to_local(points, nuxel.pos, nuxel.quat)
+            distance, gradient, _ = nuxel._sdf_local(local)
+            gradients.append(np.asarray(gradient) @ quat_to_rotmat(nuxel.quat).T)
             distances.append(np.asarray(distance))
         D = np.stack(distances)
         G = np.stack(gradients)
@@ -399,7 +399,7 @@ class PhyselBody:
         return distance, gradient
 
     def sdf_and_normal(self, points, max_level: int | None = None):
-        active = self.physels if max_level is None else [p for p in self.physels if p.level <= max_level]
+        active = self.nuxels if max_level is None else [p for p in self.nuxels if p.level <= max_level]
         pos_group = [p for p in active if p.sign >= 0]
         neg_group = [p for p in active if p.sign < 0]
         if not pos_group:
@@ -437,7 +437,7 @@ class PhyselBody:
         return self.sdf_and_normal(points, max_level=max_level)[0]
 
     def bounding_sphere(self):
-        solids = [p for p in self.physels if p.sign >= 0] or self.physels
+        solids = [p for p in self.nuxels if p.sign >= 0] or self.nuxels
         if not solids:
             return np.zeros(3), 0.0
         center = np.mean([p.pos for p in solids], axis=0)
@@ -445,18 +445,18 @@ class PhyselBody:
         return center, float(radius)
 
     def net_volume_estimate(self) -> float:
-        pos_v = sum(p.volume_estimate() for p in self.physels if p.sign >= 0)
-        neg_v = sum(p.volume_estimate() for p in self.physels if p.sign < 0)
+        pos_v = sum(p.volume_estimate() for p in self.nuxels if p.sign >= 0)
+        neg_v = sum(p.volume_estimate() for p in self.nuxels if p.sign < 0)
         return float(max(1e-12, pos_v - neg_v))
 
     def total_mass_belief(self):
-        solids = [p for p in self.physels if p.sign >= 0]
+        solids = [p for p in self.nuxels if p.sign >= 0]
         mean = sum(p.belief.mass_kg.mean for p in solids)
         std = np.sqrt(sum(p.belief.mass_kg.std**2 for p in solids))
         return GaussianParam(mean, std)
 
     def com_world(self):
-        solids = [p for p in self.physels if p.sign >= 0]
+        solids = [p for p in self.nuxels if p.sign >= 0]
         masses = np.array([p.belief.mass_kg.mean for p in solids])
         if not len(masses) or float(np.sum(masses)) <= 1e-15:
             return np.mean([p.pos for p in solids], axis=0) if solids else np.zeros(3)
@@ -464,7 +464,7 @@ class PhyselBody:
 
     def to_dict(self):
         data = {"id": self.id, "regime": self.regime, "smooth_min_k": self.smooth_min_k,
-                "physels": [p.to_dict() for p in self.physels]}
+                "nuxels": [p.to_dict() for p in self.nuxels]}
         if self.container_id is not None:
             data["container_id"] = self.container_id
         if self.fill_ratio_belief is not None:
@@ -477,10 +477,14 @@ class PhyselBody:
 
     @classmethod
     def from_dict(cls, data):
-        raw = data.get("physels")
-        if raw is None and data.get("proxy_physel") is not None:
+        raw = data.get("nuxels")
+        if raw is None:
+            raw = data.get("physels")
+        if raw is None and data.get("proxy_nuxel") is not None:
+            raw = [data["proxy_nuxel"]]
+        elif raw is None and data.get("proxy_physel") is not None:
             raw = [data["proxy_physel"]]
-        return cls(data["id"], data["regime"], [Physel.from_dict(item) for item in (raw or [])],
+        return cls(data["id"], data["regime"], [Nuxel.from_dict(item) for item in (raw or [])],
                    data.get("smooth_min_k", 40.0), data.get("container_id"),
                    GaussianParam.from_value(data["fill_ratio_belief"]) if data.get("fill_ratio_belief") else None,
                    GaussianParam.from_value(data["viscosity_pas"]) if data.get("viscosity_pas") else None,

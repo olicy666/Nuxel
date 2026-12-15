@@ -1,4 +1,4 @@
-"""Unit & Phase 0 Gate tests for Physel-3D v0.5 (Bench 11 Noisy Arithmetic & Bench 12 Multimodal RGB -> Physel-3D)."""
+"""Unit & Phase 0 Gate tests for Nuxel v0.5 (Bench 11 Noisy Arithmetic & Bench 12 Multimodal RGB -> Nuxel)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from experiments.eval_bench12 import (
     evaluate_visual_cf24,
     hollow_f1_clustered_paired_diff_ci,
 )
-from physel3d.v05_multimodal import (
+from nuxel.v05_multimodal import (
     audit_mm_camera_projections,
     audit_mm_prompt_zero_geom_leak,
     build_mm_grounding_interventions,
@@ -22,7 +22,7 @@ from physel3d.v05_multimodal import (
     generate_v05_mm_corpus,
     generate_v05_visual_cf24,
 )
-from physel3d.v05_stress import (
+from nuxel.v05_stress import (
     build_v05_stress_suites,
     check_obs_non_divisible,
     generate_v05_stress_cf40,
@@ -164,7 +164,7 @@ def test_v05_astra_p0_p1_regressions():
     1. True per-codec E_quant separates opaque_10bit directly from decimal quantization.
     2. Exact Decimal ties-to-even avoids float rounding drift (1562.5 -> 1562, 1563.5 -> 1564).
     3. Grounding interventions recompute world_hash & prompt SHA-256 cleanly.
-    4. Raw unquantized PhysIR GT for Bench 12 `two_obj_stacked` passes strict MuJoCo rollout!
+    4. Raw unquantized NuxIR GT for Bench 12 `two_obj_stacked` passes strict MuJoCo rollout!
     """
     from decimal import Decimal
     import hashlib
@@ -185,16 +185,16 @@ def test_v05_astra_p0_p1_regressions():
         assert r["prompt_mm_si_sha256"] == hashlib.sha256(r["prompt_mm_si"].encode("utf-8")).hexdigest()
         assert r["prompt_mm_hard_sha256"] == hashlib.sha256(r["prompt_mm_hard"].encode("utf-8")).hexdigest()
     for r in gnd["binding_swap"]:
-        assert r["world_hash"] == hashlib.sha256(r["physir_json"].encode("utf-8")).hexdigest()[:16]
+        assert r["world_hash"] == hashlib.sha256(r["nuxir_json"].encode("utf-8")).hexdigest()[:16]
         assert r["prompt_mm_si_sha256"] == hashlib.sha256(r["prompt_mm_si"].encode("utf-8")).hexdigest()
         assert r["prompt_mm_hard_sha256"] == hashlib.sha256(r["prompt_mm_hard"].encode("utf-8")).hexdigest()
 
     # 3. Stacked raw GT MuJoCo pass (P0-1, non-vacuous check, Astra P2-11)
     try:
         import mujoco  # noqa: F401
-        from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
+        from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
         from experiments.eval_bench10 import evaluate_world_against_gt
-        from physel3d.world import PhyselWorld
+        from nuxel.world import NuxelWorld
     except ImportError:
         pytest.skip("MuJoCo unavailable locally; stacked raw GT check runs on server .venv")
     stacked_recs = [r for r in te if r["archetype"] == "two_obj_stacked"]
@@ -202,7 +202,7 @@ def test_v05_astra_p0_p1_regressions():
     verifier = MuJoCoVerifier()
     n_checked = 0
     for r in stacked_recs:
-        w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        w = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
         if not verifier.verify_rollout(w, duration_s=0.30)["passed"]:
             continue
         ev = evaluate_world_against_gt(w, gt_record=r, verifier=verifier, gt_rollout_cache={})

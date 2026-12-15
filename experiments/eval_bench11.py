@@ -35,11 +35,11 @@ from experiments.eval_bench10 import (
     gt_dynamic_objects_unquantized,
     gt_gz,
 )
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.factory import strip_calc_prefix
-from physel3d.primitives import GaussianParam
-from physel3d.tokenizer import PhyselTokenizer, decode_world_codec, encode_world_codec
-from physel3d.world import PhyselWorld
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.factory import strip_calc_prefix
+from nuxel.primitives import GaussianParam
+from nuxel.tokenizer import NuxelTokenizer, decode_world_codec, encode_world_codec
+from nuxel.world import NuxelWorld
 
 
 REQUIRED_SEEDS = (42, 123, 2026)
@@ -163,12 +163,12 @@ def type_safe_clustered_paired_diff_ci(
         raise ValueError(f"Unsupported metric_kind: {metric_kind!r}")
 
 
-_OPAQUE_TOKS: dict[str, PhyselTokenizer] = {}
+_OPAQUE_TOKS: dict[str, NuxelTokenizer] = {}
 
 
-def _get_opaque_tok(codec: str) -> PhyselTokenizer:
+def _get_opaque_tok(codec: str) -> NuxelTokenizer:
     if codec not in _OPAQUE_TOKS:
-        _OPAQUE_TOKS[codec] = PhyselTokenizer(n_bins=256 if codec == "opaque_8bit" else 1024)
+        _OPAQUE_TOKS[codec] = NuxelTokenizer(n_bins=256 if codec == "opaque_8bit" else 1024)
     return _OPAQUE_TOKS[codec]
 
 
@@ -202,7 +202,7 @@ def compute_true_codec_optimal_material(
     return dec_vals, dec_vals, (None, None, None)
 
 
-def _audit_calc_block_v05(calc_block: str | None, pred_world: PhyselWorld, gt_record: dict) -> dict[str, Any]:
+def _audit_calc_block_v05(calc_block: str | None, pred_world: NuxelWorld, gt_record: dict) -> dict[str, Any]:
     """Audit <calc> operand copy accuracy (from actual prompt obs_measurements!), BOTH exact Decimal ties-to-even
     AND 1-ULP equation accuracy (including Fy!), and <calc>-to-<W> write consistency (Astra P1-2)."""
     if not calc_block:
@@ -270,7 +270,7 @@ def _audit_calc_block_v05(calc_block: str | None, pred_world: PhyselWorld, gt_re
         # 3. Write consistency (<calc> RHS vs <W> decoded body!)
         if bid in pred_dyn:
             b = pred_dyn[bid]
-            p0 = next(p for p in b.physels if p.sign >= 0)
+            p0 = next(p for p in b.nuxels if p.sign >= 0)
             write_total += 4
             if abs(float(b.total_mass_belief().mean) - m_r) <= 1e-3:
                 write_consistent += 1
@@ -381,7 +381,7 @@ def evaluate_bench11_suite(
                     obs_p = obs_meas[oidx] if oidx < len(obs_meas) else oq
                     go = gt_objs[oidx]
                     b = dyn[j]
-                    p0 = next(x for x in b.physels if x.sign >= 0)
+                    p0 = next(x for x in b.nuxels if x.sign >= 0)
                     pm, pmu, pk = float(b.total_mass_belief().mean), float(p0.belief.friction.mean), float(p0.belief.stiffness_npm.mean)
 
                     # Exact Decimal observed quotients directly from prompt strings
@@ -489,14 +489,14 @@ def evaluate_bench11_cf40(
             continue
 
         g_lo, g_hi = gt_dynamic_objects_unquantized(r_lo)[0], gt_dynamic_objects_unquantized(r_hi)[0]
-        gt_w_lo = PhyselWorld.from_physir(r_lo["physir_json"], fmt="json")
-        gt_w_hi = PhyselWorld.from_physir(r_hi["physir_json"], fmt="json")
+        gt_w_lo = NuxelWorld.from_nuxir((r_lo.get("nuxir_json") or r_lo["physir_json"]), fmt="json")
+        gt_w_hi = NuxelWorld.from_nuxir((r_hi.get("nuxir_json") or r_hi["physir_json"]), fmt="json")
         gt_b_lo = next(b for b in gt_w_lo.bodies if b.regime != "fixed")
         gt_b_hi = next(b for b in gt_w_hi.bodies if b.regime != "fixed")
-        gt_p_lo = next(p for p in gt_b_lo.physels if p.sign >= 0)
-        gt_p_hi = next(p for p in gt_b_hi.physels if p.sign >= 0)
-        gt_t_lo = next(b for b in gt_w_lo.bodies if b.regime == "fixed").physels[0]
-        gt_t_hi = next(b for b in gt_w_hi.bodies if b.regime == "fixed").physels[0]
+        gt_p_lo = next(p for p in gt_b_lo.nuxels if p.sign >= 0)
+        gt_p_hi = next(p for p in gt_b_hi.nuxels if p.sign >= 0)
+        gt_t_lo = next(b for b in gt_w_lo.bodies if b.regime == "fixed").nuxels[0]
+        gt_t_hi = next(b for b in gt_w_hi.bodies if b.regime == "fixed").nuxels[0]
 
         d_lo = [b for b in w_lo.bodies if b.regime != "fixed"]
         d_hi = [b for b in w_hi.bodies if b.regime != "fixed"]
@@ -508,9 +508,9 @@ def evaluate_bench11_cf40(
             continue
 
         b_lo, b_hi = d_lo[0], d_hi[0]
-        p_lo = next((p for p in b_lo.physels if p.sign >= 0), b_lo.physels[0])
-        p_hi = next((p for p in b_hi.physels if p.sign >= 0), b_hi.physels[0])
-        t_lo, t_hi = f_lo[0].physels[0], f_hi[0].physels[0]
+        p_lo = next((p for p in b_lo.nuxels if p.sign >= 0), b_lo.nuxels[0])
+        p_hi = next((p for p in b_hi.nuxels if p.sign >= 0), b_hi.nuxels[0])
+        t_lo, t_hi = f_lo[0].nuxels[0], f_hi[0].nuxels[0]
 
         gv_lo = np.asarray(w_lo.field.gravity_mps2, dtype=float)
         gv_hi = np.asarray(w_hi.field.gravity_mps2, dtype=float)
@@ -520,11 +520,11 @@ def evaluate_bench11_cf40(
             and (cf_type == "cf_grav_noisy_denom" or abs(float(gv_lo[2]) - float(gv_hi[2])) < 1e-4)
         )
         geom_ok = bool(
-            len(f_lo[0].physels) == 1 and len(f_hi[0].physels) == 1
+            len(f_lo[0].nuxels) == 1 and len(f_hi[0].nuxels) == 1
             and len(w_lo.interactions) == len(gt_w_lo.interactions) == len(w_hi.interactions)
             and b_lo.regime == gt_b_lo.regime == b_hi.regime
-            and [p.sign for p in b_lo.physels] == [p.sign for p in gt_b_lo.physels]
-            and [p.sign for p in b_hi.physels] == [p.sign for p in gt_b_hi.physels]
+            and [p.sign for p in b_lo.nuxels] == [p.sign for p in gt_b_lo.nuxels]
+            and [p.sign for p in b_hi.nuxels] == [p.sign for p in gt_b_hi.nuxels]
             and float(np.linalg.norm(p_lo.pos - g_lo["pos"])) < 0.005
             and float(np.linalg.norm(p_hi.pos - g_hi["pos"])) < 0.005
             and float(np.max(np.abs(p_lo.pos - p_hi.pos))) < 1e-4
@@ -598,12 +598,12 @@ def _build_cf40_num_only_oracle(cf_records: list[dict]) -> list[dict]:
     for r in cf_records:
         by_pair.setdefault(r["cf_pair_id"], {})[r["cf_arm"]] = r
     for r in cf_records:
-        w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        w = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
         if r["cf_type"] in ("cf_grav_noisy_denom", "cf_fric_noisy_denom", "cf_stiff_wide_denom"):
             lo_o = by_pair[r["cf_pair_id"]]["LOW"]["meta"]["objects"][0]
             for b in w.bodies:
                 if b.regime != "fixed":
-                    for p in b.physels:
+                    for p in b.nuxels:
                         if p.sign >= 0:
                             p.belief.mass_kg = GaussianParam(lo_o["mass"], 0.1 * lo_o["mass"])
                         p.belief.friction = GaussianParam(lo_o["friction"], 0.05 * lo_o["friction"])
@@ -685,7 +685,7 @@ def plot_bench11_figure_and_summary(out_dir: Path, report: dict) -> None:
     mj_ver = report.get("mujoco_version", "unknown")
     rt_env = report.get("runtime_env", {})
     lines = [
-        "# Physel-3D v0.5 — Bench 11 (Noisy / Non-Divisible Arithmetic Stress Test) 3-Seed Summary",
+        "# Nuxel v0.5 — Bench 11 (Noisy / Non-Divisible Arithmetic Stress Test) 3-Seed Summary",
         "",
         f"- **Runtime Environment**: MuJoCo `{mj_ver}` (`{rt_env.get('mj_version_string', mj_ver)}`) on `{rt_env.get('platform', 'unknown')}` (`{rt_env.get('machine', 'unknown')}`, composite GT cache keys across suites).",
         "",
@@ -913,11 +913,11 @@ def main():
     except Exception:
         pass
 
-    # Audit Original_Raw_PhysIR_GT, FullDecimal_GT, Frozen Noisy Oracle (historical training rounding), AND Decimal-Corrected Quotient Oracle (Astra P0-3 / P1-A)
+    # Audit Original_Raw_NuxIR_GT, FullDecimal_GT, Frozen Noisy Oracle (historical training rounding), AND Decimal-Corrected Quotient Oracle (Astra P0-3 / P1-A)
     suite_oracle_ceilings = {}
     if verifier is not None:
         from experiments.eval_bench10 import evaluate_world_against_gt
-        from physel3d.v05_stress import build_observed_quotient_world_and_calc
+        from nuxel.v05_stress import build_observed_quotient_world_and_calc
         for sk in BENCH11_SUITES:
             srecs = suites[sk]
             raw_pass = 0
@@ -926,7 +926,7 @@ def main():
                 probe_sig = tuple((o["probe_normal_n"], o["probe_dx_mm"]) for o in r["meta"]["objects"])
                 r_e = dict(r)
                 r_e["id"] = f"{sk}|{r['id']}|{r['world_hash']}|{r['meta']['gravity_z']}|{probe_sig}|{mj_ver}"
-                w_raw = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+                w_raw = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
                 ev_raw = evaluate_world_against_gt(
                     w_raw, gt_record=r_e, verifier=verifier, gt_rollout_cache=gt_cache,
                 )
@@ -943,8 +943,8 @@ def main():
             ev_oq_frozen = evaluate_bench11_suite(oq_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
             ev_oq_dec = evaluate_bench11_suite(dec_oq_preds, srecs, codec="full_decimal", suite_name=sk, verifier=verifier, expect_calc=False, gt_rollout_cache=gt_cache, mj_version=mj_ver)
             suite_oracle_ceilings[sk] = {
-                "raw_physir_gt_s_joint_full_pct": round(100.0 * raw_pass / max(len(srecs), 1), 2),
-                "raw_physir_gt_pass_n": int(raw_pass),
+                "raw_nuxir_gt_s_joint_full_pct": round(100.0 * raw_pass / max(len(srecs), 1), 2),
+                "raw_nuxir_gt_pass_n": int(raw_pass),
                 "full_decimal_gt_s_joint_full_pct": round(ev_fd["summary"]["s_joint_full_pct"], 2),
                 "frozen_noisy_quotient_oracle_s_joint_full_pct": round(ev_oq_frozen["summary"]["s_joint_full_pct"], 2),
                 "frozen_noisy_quotient_oracle_codec_opt_pct": round(ev_oq_frozen["summary"]["codec_optimal_exact_pct"], 2),

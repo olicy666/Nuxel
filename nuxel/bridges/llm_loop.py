@@ -1,4 +1,4 @@
-"""LLM-facing PhysIR compiler loop with probing and verifier feedback."""
+"""LLM-facing NuxIR compiler loop with probing and verifier feedback."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 from ..dynamics import HierarchicalBayesianCalibrator, SafeActiveProber, step_world
-from ..world import PhyselWorld
+from ..world import NuxelWorld
 
 
 def parse_llm_json(text: str) -> dict:
@@ -153,7 +153,7 @@ class ScriptedTestBackend(LLMBackend):
         return self.responses.pop(0)
 
 
-def build_physir_system_prompt(allow_probe: bool = True) -> str:
+def build_nuxir_system_prompt(allow_probe: bool = True) -> str:
     probe_clause = (
         "Allowed decisions:\n"
         '1. "probe" (use when physical properties have high uncertainty before acting): '
@@ -180,7 +180,7 @@ def build_physir_system_prompt(allow_probe: bool = True) -> str:
     )
 
 
-def build_physir_user_prompt(task_instruction: str, representation_text: str,
+def build_nuxir_user_prompt(task_instruction: str, representation_text: str,
                              feedback_history: list[str]) -> str:
     feedback = "\n".join(feedback_history) if feedback_history else "(none)"
     return (f"Task instruction:\n{task_instruction}\n\nScene representation:\n{representation_text}\n\n"
@@ -199,7 +199,7 @@ class PhysicsCompilerLoop:
         self.use_compiler_feedback = use_compiler_feedback
         self.use_cbf_guard = use_cbf_guard
 
-    def run(self, world: PhyselWorld, task_instruction: str, env_probe_fn=None,
+    def run(self, world: NuxelWorld, task_instruction: str, env_probe_fn=None,
             eval_execute_fn=None, representation_fn=None,
             image_paths: list[str] | None = None) -> dict:
         current_world = world
@@ -208,20 +208,20 @@ class PhysicsCompilerLoop:
         crushed = False
         first_try_crushed = False
         allow_probe = self.max_rounds > 1
-        sys_prompt = build_physir_system_prompt(allow_probe=allow_probe)
+        sys_prompt = build_nuxir_system_prompt(allow_probe=allow_probe)
         for round_index in range(self.max_rounds):
             if representation_fn is None:
                 current_world.compute_diagnostics()
                 if self.use_cbf_guard and current_world.diagnostics.get("high_uncertainty_vars"):
                     recs = []
                     for b_obj in current_world.bodies:
-                        if b_obj.regime == "fixed" or not b_obj.physels:
+                        if b_obj.regime == "fixed" or not b_obj.nuxels:
                             continue
                         if self.prober.needs_probing(current_world, b_obj.id, uncertainty_thresh=0.25):
                             try:
                                 sel = self.prober.select_safe_probe(current_world, b_obj.id)
-                                solids = [p for p in b_obj.physels if p.sign >= 0]
-                                p0 = solids[0] if solids else b_obj.physels[0]
+                                solids = [p for p in b_obj.nuxels if p.sign >= 0]
+                                p0 = solids[0] if solids else b_obj.nuxels[0]
                                 if sel.get("abstained") or sel.get("probe_action") is None:
                                     recs.append({
                                         "body_id": b_obj.id,
@@ -242,10 +242,10 @@ class PhysicsCompilerLoop:
                                 pass
                     if recs:
                         current_world.diagnostics["cbf_safe_probe_recommendation"] = recs[0]
-                representation = current_world.to_physir("yaml", include_diagnostics=True)
+                representation = current_world.to_nuxir("yaml", include_diagnostics=True)
             else:
                 representation = representation_fn(current_world)
-            prompt = build_physir_user_prompt(task_instruction, representation, feedback_history)
+            prompt = build_nuxir_user_prompt(task_instruction, representation, feedback_history)
             try:
                 llm_calls += 1
                 raw_text = self.backend.complete(sys_prompt, prompt, image_paths)
@@ -263,8 +263,8 @@ class PhysicsCompilerLoop:
                 try:
                     body_id = action.get("body_id")
                     body = current_world.get_body(body_id) if body_id else current_world.bodies[-1]
-                    pid = action.get("pid") or body.physels[0].pid
-                    physel = current_world.get_physel(body.id, pid)
+                    pid = action.get("pid") or body.nuxels[0].pid
+                    nuxel = current_world.get_nuxel(body.id, pid)
                     force_n = float(action.get("force_n", 0.0))
                     probe_type = str(action.get("probe_type", "micro_lift"))
                     if probe_type not in {"micro_lift", "micro_push", "micro_squeeze"}:
@@ -279,7 +279,7 @@ class PhysicsCompilerLoop:
                     feedback_history.append(warning)
                     history.append({"round": round_index + 1, "decision": "probe", "warning": warning})
                     continue
-                limit = physel.belief.yield_force_n.lower_bound(2.0)
+                limit = nuxel.belief.yield_force_n.lower_bound(2.0)
                 if self.use_cbf_guard and force_n > limit:
                     warning = f"probe rejected by CBF safety guard: force {force_n:.3g} N exceeds 2-sigma safe limit {limit:.3g} N"
                     feedback_history.append(warning)
@@ -296,7 +296,7 @@ class PhysicsCompilerLoop:
                 calibration = self.calibrator.update(current_world, body.id, pid, action, obs_vec)
                 probes_used += 1
                 current_world.compute_diagnostics()
-                b = physel.belief
+                b = nuxel.belief
                 feedback_history.append(
                     f"Probe {probe_type} ({force_n:.2f}N) observed {np.round(obs_vec, 4).tolist()}; "
                     f"calibrated belief -> mass_kg={b.mass_kg.to_list()}, friction={b.friction.to_list()}, "

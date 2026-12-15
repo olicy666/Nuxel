@@ -1,4 +1,4 @@
-"""GPU Runner for Physel-3D v0.5 Bench 11:
+"""GPU Runner for Nuxel v0.5 Bench 11:
 - Wave 11A: Zero-shot stress evaluation of ALL 12 saved v0.4 adapters (4 conditions x 3 seeds) on 7 stress suites.
 - Wave 11B: 3-seed noisy/variable-precision training (`Opaque10_Direct_v05Noisy`, `FullDecimal_Direct_v05Noisy`,
   `FullDecimal_Calc_v05Noisy`) with observed-quotient supervision, evaluated on all 7 stress suites!
@@ -21,7 +21,7 @@ from experiments.run_bench10_train import (
     _train_lora,
     get_system_prompt,
 )
-from physel3d.factory import build_stratified_mixed_schedule
+from nuxel.factory import build_stratified_mixed_schedule
 
 
 STRESS_SUITE_NAMES = (

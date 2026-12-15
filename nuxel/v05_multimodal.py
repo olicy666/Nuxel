@@ -1,4 +1,4 @@
-"""Physel-3D v0.5 (Bench 12): Decorrelated End-to-End Multimodal RGB -> Physel-3D Compilation.
+"""Nuxel v0.5 (Bench 12): Decorrelated End-to-End Multimodal RGB -> Nuxel Compilation.
 
 Implements:
 - Fully decorrelated multimodal scene generator (`sample_decorrelated_mm_world`):
@@ -43,10 +43,10 @@ from .factory import (
     make_hollow_vessel,
 )
 from .field import PhysicsField
-from .primitives import GaussianParam, Physel, PhyselBody
+from .primitives import GaussianParam, Nuxel, NuxelBody
 from .tokenizer import encode_world_codec
 from .v05_stress import _sample_elastic_probe, is_probe_strictly_elastic
-from .world import PhyselWorld
+from .world import NuxelWorld
 
 
 MM_COLOR_PALETTE: dict[str, tuple[float, float, float, float]] = {
@@ -135,15 +135,15 @@ def _make_solid_obj(
     dims: tuple[float, float, float],
     mat: dict,
     color: str,
-) -> tuple[PhyselBody, dict]:
+) -> tuple[NuxelBody, dict]:
     x, y = xy
     sx, sy, sz = dims
     eps = [0.20, 1.00] if shape == "solid_cyl" else [0.18, 0.18]
     if shape == "solid_cyl":
         sy = sx
     z_c = round(z_base + sz + 0.001, 4)
-    body = PhyselBody(bid, regime, [
-        Physel("p0", [x, y, z_c], [1, 0, 0, 0], [sx, sy, sz], eps,
+    body = NuxelBody(bid, regime, [
+        Nuxel("p0", [x, y, z_c], [1, 0, 0, 0], [sx, sy, sz], eps,
                belief=_make_belief(mat["mass"], mat["friction"], mat["stiffness"], mat["yield_f"], rel_m=mat["rel_m"]))
     ])
     meta = {
@@ -164,7 +164,7 @@ def _make_hollow_obj(
     wall: float,
     mat: dict,
     color: str,
-) -> tuple[PhyselBody, dict]:
+) -> tuple[NuxelBody, dict]:
     x, y = xy
     is_bowl = (shape == "hollow_bowl")
     body = make_hollow_vessel(
@@ -185,7 +185,7 @@ def sample_decorrelated_mm_world(
     family: str,
     split: str = "train",
     gravity_band_override: str | None = None,
-) -> tuple[PhyselWorld, dict]:
+) -> tuple[NuxelWorld, dict]:
     """Sample a fully decorrelated Bench 12 multimodal scene (0 bits text-to-hollow / text-to-stacking leak!)."""
     g_specs = V04_GRAVITY_BANDS["train" if split == "train" else "test"]
     if gravity_band_override is not None:
@@ -202,7 +202,7 @@ def sample_decorrelated_mm_world(
     ty = _u(0.50, 0.72, 2)
     tz = 0.05
     field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
-    bodies: list[PhyselBody] = [_table_body(tx, ty, tz)]
+    bodies: list[NuxelBody] = [_table_body(tx, ty, tz)]
     obj_meta: list[dict] = []
 
     colors = list(rng.choice(MM_COLOR_NAMES, size=2, replace=False))
@@ -291,7 +291,7 @@ def sample_decorrelated_mm_world(
     prompt_order = list(range(len(obj_meta)))
     rng.shuffle(prompt_order)
 
-    world = PhyselWorld(field=field_obj, bodies=bodies, interactions=[])
+    world = NuxelWorld(field=field_obj, bodies=bodies, interactions=[])
     meta = {
         "archetype": family,
         "gravity_key": g_band,
@@ -313,7 +313,7 @@ def describe_mm_prompt(meta: dict, mode: str = "mm_si") -> str:
     l_ref = float(meta["scale_ref_m"])
     order = meta.get("prompt_order", list(range(len(meta["objects"]))))
     lines = [
-        "Compile the observed physical scene from the calibrated RGB views directly into Physel-3D format.",
+        "Compile the observed physical scene from the calibrated RGB views directly into Nuxel format.",
         f"Environment: downward gravity |g|={g_mag:.2f} m/s^2, scale_ref={l_ref*100:.0f} cm.",
         "Non-visual physical measurements for each visible dynamic object (bound by color):",
     ]
@@ -352,13 +352,13 @@ def audit_mm_prompt_zero_geom_leak(prompt: str) -> list[str]:
 def _pack_mm_record(
     rec_id: str,
     split: str,
-    raw_world: PhyselWorld,
+    raw_world: NuxelWorld,
     meta: dict,
     extra: dict | None = None,
 ) -> dict:
-    cw = canonicalize_world(raw_world, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-    physir_json = cw.to_physir("json", include_diagnostics=False)
-    whash = hashlib.sha256(physir_json.encode("utf-8")).hexdigest()[:16]
+    cw = canonicalize_world(raw_world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+    nuxir_json = cw.to_nuxir("json", include_diagnostics=False)
+    whash = hashlib.sha256(nuxir_json.encode("utf-8")).hexdigest()[:16]
     p_si = describe_mm_prompt(meta, mode="mm_si")
     p_hard = describe_mm_prompt(meta, mode="mm_hard")
     assert len(audit_mm_prompt_zero_geom_leak(p_si)) == 0, f"Geom leak in mm_si: {audit_mm_prompt_zero_geom_leak(p_si)}"
@@ -374,7 +374,7 @@ def _pack_mm_record(
         "world_hash": whash,
         "archetype": meta["archetype"],
         "gravity_band": meta["gravity_band"],
-        "physir_json": physir_json,
+        "nuxir_json": nuxir_json,
         "meta": meta,
         "prompt_mm_si": p_si,
         "prompt_mm_hard": p_hard,
@@ -417,8 +417,8 @@ def generate_v05_mm_corpus(
             if any(not all(is_probe_strictly_elastic(o["stiffness"], o["yield_f"], o["probe_normal_n"], o["probe_dx_mm"])) for o in meta["objects"]):
                 rejected += 1
                 continue
-            cw = canonicalize_world(w, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
-            wh = hashlib.sha256(cw.to_physir("json", include_diagnostics=False).encode("utf-8")).hexdigest()[:16]
+            cw = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+            wh = hashlib.sha256(cw.to_nuxir("json", include_diagnostics=False).encode("utf-8")).hexdigest()[:16]
             if wh in seen_hashes:
                 rejected += 1
                 continue
@@ -473,15 +473,15 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
             b_hol, m_hol = _make_hollow_obj("obj0", reg, shape_h, (x, y), r, h, wall, mat, color)
             # Solid twin with IDENTICAL outer superquadric (same eps, same r, h, same pos!)
             eps_s = [0.85, 1.00] if is_bowl else [0.20, 1.00]
-            b_sol = PhyselBody("obj0", reg, [
-                Physel("p0", [x, y, round(h + 0.001, 4)], [1, 0, 0, 0], [r, r, h], eps_s,
+            b_sol = NuxelBody("obj0", reg, [
+                Nuxel("p0", [x, y, round(h + 0.001, 4)], [1, 0, 0, 0], [r, r, h], eps_s,
                        belief=_make_belief(mat["mass"], mat["friction"], mat["stiffness"], mat["yield_f"], rel_m=mat["rel_m"]))
             ])
             m_sol = {**m_hol, "kind": "solid_cyl", "hollow": False}
             m_sol.pop("wall", None)
 
-            w_hol = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_hol])
-            w_sol = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_sol])
+            w_hol = NuxelWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_hol])
+            w_sol = NuxelWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_sol])
             if verifier is not None:
                 r_a = verifier.verify_rollout(w_hol, duration_s=0.30)
                 r_b = verifier.verify_rollout(w_sol, duration_s=0.30)
@@ -525,8 +525,8 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
             b1_p, m1_p = _make_solid_obj("obj0", reg1, "solid_box", (x1, y1), 0.0, (sx1, sy1, sz1), mat1, str(cols[0]))
             b2_p, m2_p = _make_solid_obj("obj1", reg2, "solid_box", (x2_side, y2_side), 0.0, (sx2, sy2, sz2), mat2, str(cols[1]))
 
-            w_st = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b1_s, b2_s])
-            w_sd = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b1_p, b2_p])
+            w_st = NuxelWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b1_s, b2_s])
+            w_sd = NuxelWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b1_p, b2_p])
             if verifier is not None:
                 r_a = verifier.verify_rollout(w_st, duration_s=0.30)
                 r_b = verifier.verify_rollout(w_sd, duration_s=0.30)
@@ -564,8 +564,8 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
             field_obj = PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -g_mag))
             b_th, m_th = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thin, mat, color)
             b_tk, m_tk = _make_hollow_obj("obj0", reg, shape, (x, y), r, h, w_thick, mat, color)
-            w_a = PhyselWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_th])
-            w_b = PhyselWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_tk])
+            w_a = NuxelWorld(field=field_obj, bodies=[_table_body(tx, ty, tz), b_th])
+            w_b = NuxelWorld(field=copy.deepcopy(field_obj), bodies=[_table_body(tx, ty, tz), b_tk])
             if verifier is not None:
                 r_a = verifier.verify_rollout(w_a, duration_s=0.30)
                 r_b = verifier.verify_rollout(w_b, duration_s=0.30)
@@ -589,7 +589,7 @@ def generate_v05_visual_cf24(seed: int = 202664, verify_with_mujoco: bool = True
 def build_mm_grounding_interventions(test_records: list[dict], seed: int = 202668) -> dict[str, list[dict]]:
     """Build 3 inference-only visual grounding interventions (P1-5):
       1. `rgb_shuffle`: pair world i's text prompt with world (i+1)'s RGB images (expects geometry to track image i+1!)
-      2. `color_perm`: permute every object's color to a new color in BOTH RGB render & text prompt (expects identical PhyselWorld!)
+      2. `color_perm`: permute every object's color to a new color in BOTH RGB render & text prompt (expects identical NuxelWorld!)
       3. `binding_swap`: on 2-object test worlds, keep RGB FIXED and swap physical measurements between the two color tags!
     """
     n = len(test_records)
@@ -605,8 +605,8 @@ def build_mm_grounding_interventions(test_records: list[dict], seed: int = 20266
             "image_source_id": src_img_rec["id"],
             "prompt_mm_si": r["prompt_mm_si"],
             "prompt_mm_hard": r["prompt_mm_hard"],
-            "image_gt_physir": src_img_rec["physir_json"],
-            "text_gt_physir": r["physir_json"],
+            "image_gt_nuxir": src_img_rec["nuxir_json"],
+            "text_gt_nuxir": r["nuxir_json"],
             "image_meta": src_img_rec["meta"],
             "text_meta": r["meta"],
         })
@@ -637,27 +637,27 @@ def build_mm_grounding_interventions(test_records: list[dict], seed: int = 20266
         # Swap non-visual physical properties (regime, mass, rel_m, friction, stiffness, yield_f, probes) while keeping geometry & color!
         for k in ("regime", "mass", "rel_m", "friction", "stiffness", "yield_f", "probe_normal_n", "probe_dx_mm"):
             o0[k], o1[k] = o1[k], o0[k]
-        # Rebuild GT PhyselWorld with swapped materials on the SAME 3D bodies
-        w_orig = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        # Rebuild GT NuxelWorld with swapped materials on the SAME 3D bodies
+        w_orig = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
         dyn = [b for b in w_orig.bodies if b.regime != "fixed"]
         # Match dyn bodies to original meta objects by XY+Z
         for b in dyn:
-            p0 = next(p for p in b.physels if p.sign >= 0)
+            p0 = next(p for p in b.nuxels if p.sign >= 0)
             dists = [np.linalg.norm(p0.pos - np.array([o["x"], o["y"], o["z"]])) for o in r["meta"]["objects"]]
             oi = int(np.argmin(dists))
             o_new = r_sw["meta"]["objects"][oi]
             b.regime = o_new["regime"]
-            for p in b.physels:
+            for p in b.nuxels:
                 if p.sign >= 0:
                     p.belief = _make_belief(o_new["mass"], o_new["friction"], o_new["stiffness"], o_new["yield_f"], rel_m=o_new["rel_m"])
                 else:
                     p.belief = _make_belief(0.0, o_new["friction"], o_new["stiffness"], o_new["yield_f"], rel_m=0.0)
-        cw_sw = canonicalize_world(w_orig, rename_bodies=True, rename_physels=True, compute_diag=False, mode="closest_identity")
+        cw_sw = canonicalize_world(w_orig, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
         r_sw["id"] = f"gnd_bswap_{r['id']}"
         r_sw["intervention"] = "binding_swap"
         r_sw["image_source_id"] = r["id"]
-        r_sw["physir_json"] = cw_sw.to_physir("json", include_diagnostics=False)
-        r_sw["world_hash"] = hashlib.sha256(r_sw["physir_json"].encode("utf-8")).hexdigest()[:16]
+        r_sw["nuxir_json"] = cw_sw.to_nuxir("json", include_diagnostics=False)
+        r_sw["world_hash"] = hashlib.sha256(r_sw["nuxir_json"].encode("utf-8")).hexdigest()[:16]
         r_sw["prompt_mm_si"] = describe_mm_prompt(r_sw["meta"], mode="mm_si")
         r_sw["prompt_mm_hard"] = describe_mm_prompt(r_sw["meta"], mode="mm_hard")
         r_sw["prompt_mm_si_sha256"] = hashlib.sha256(r_sw["prompt_mm_si"].encode("utf-8")).hexdigest()
@@ -711,10 +711,10 @@ def audit_mm_camera_projections(records: list[dict]) -> dict[str, Any]:
     _, _, f2, res2 = _camera_matrices(cam2)
 
     for r in records:
-        w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        w = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
         t_clip1 = d_clip1 = d_clip2 = False
         for b in w.bodies:
-            for p in b.physels:
+            for p in b.nuxels:
                 if p.sign < 0:
                     continue
                 verts, _ = superquadric_mesh_arrays(p, u_res=16, v_res=10)
@@ -758,12 +758,12 @@ def audit_mm_camera_projections(records: list[dict]) -> dict[str, Any]:
 # Wall-Region Boundary SDF & Constant-Wall Diagnostic Baselines (P0-6)
 # ------------------------------------------------------------------
 
-def compute_wall_region_sdf_agreement(pred_body: PhyselBody, gt_body: PhyselBody, wall_gt: float) -> float:
+def compute_wall_region_sdf_agreement(pred_body: NuxelBody, gt_body: NuxelBody, wall_gt: float) -> float:
     """Evaluate 6^3 = 216-point inside/outside SDF sign agreement STRICTLY in the hollow wall/rim shell band!
 
     Avoids background inflation (where 90% empty bbox yields ~90% agreement for solid/empty baselines).
     """
-    gt_sol = next(p for p in gt_body.physels if p.sign >= 0)
+    gt_sol = next(p for p in gt_body.nuxels if p.sign >= 0)
     cx, cy, cz = gt_sol.pos
     r_out = float(0.5 * (gt_sol.size[0] + gt_sol.size[1]))
     h_out = float(gt_sol.size[2])
@@ -786,9 +786,9 @@ def compute_wall_region_sdf_agreement(pred_body: PhyselBody, gt_body: PhyselBody
     return float(np.mean(s_gt == s_pr))
 
 
-def extract_hollow_wall_m(body: PhyselBody) -> float | None:
-    sol = [p for p in body.physels if p.sign >= 0]
-    cav = [p for p in body.physels if p.sign < 0]
+def extract_hollow_wall_m(body: NuxelBody) -> float | None:
+    sol = [p for p in body.nuxels if p.sign >= 0]
+    cav = [p for p in body.nuxels if p.sign < 0]
     if not sol or not cav:
         return None
     r_out = 0.5 * (float(sol[0].size[0]) + float(sol[0].size[1]))
@@ -801,10 +801,10 @@ def compute_hollow_constant_baselines(test_records: list[dict]) -> dict[str, Any
     fixed10_sdf, solid_sdf, empty_sdf = [], [], []
     fixed10_mae = []
     for r in test_records:
-        w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        w = NuxelWorld.from_nuxir(r["nuxir_json"], fmt="json")
         dyn = [b for b in w.bodies if b.regime != "fixed"]
         for b in dyn:
-            cavs = [p for p in b.physels if p.sign < 0]
+            cavs = [p for p in b.nuxels if p.sign < 0]
             if not cavs:
                 continue
             gt_w = extract_hollow_wall_m(b)
@@ -812,15 +812,15 @@ def compute_hollow_constant_baselines(test_records: list[dict]) -> dict[str, Any
                 continue
             fixed10_mae.append(abs(0.010 - gt_w) * 1000.0)
             # 1. Fixed 10 mm wall body
-            sol = next(p for p in b.physels if p.sign >= 0)
+            sol = next(p for p in b.nuxels if p.sign >= 0)
             r_o, h_o = float(sol.size[0]), float(sol.size[2])
             b_f10 = make_hollow_vessel(b.id, b.regime, (float(sol.pos[0]), float(sol.pos[1])), r_o, h_o, 0.010, sol.belief, is_bowl=(float(sol.eps[0]) > 0.5))
             fixed10_sdf.append(100.0 * compute_wall_region_sdf_agreement(b_f10, b, gt_w))
             # 2. Solid (no cavity)
-            b_sol = PhyselBody(b.id, b.regime, [copy.deepcopy(sol)])
+            b_sol = NuxelBody(b.id, b.regime, [copy.deepcopy(sol)])
             solid_sdf.append(100.0 * compute_wall_region_sdf_agreement(b_sol, b, gt_w))
-            # 3. Empty space (dummy tiny distant physel -> all shell points outside!)
-            b_emp = PhyselBody(b.id, b.regime, [Physel("p0", [5.0, 5.0, 5.0], [1, 0, 0, 0], [0.001]*3, [0.2, 0.2])])
+            # 3. Empty space (dummy tiny distant nuxel -> all shell points outside!)
+            b_emp = NuxelBody(b.id, b.regime, [Nuxel("p0", [5.0, 5.0, 5.0], [1, 0, 0, 0], [0.001]*3, [0.2, 0.2])])
             empty_sdf.append(100.0 * compute_wall_region_sdf_agreement(b_emp, b, gt_w))
 
     return {
@@ -837,7 +837,7 @@ def compute_hollow_constant_baselines(test_records: list[dict]) -> dict[str, Any
 # ------------------------------------------------------------------
 
 def render_mm_world_views_bpy(
-    world: PhyselWorld,
+    world: NuxelWorld,
     meta: dict,
     out_paths: dict[str, str],
     samples: int = 16,
@@ -859,7 +859,7 @@ def render_mm_world_views_bpy(
     scene.render.image_settings.color_mode = "RGB"
 
     # Neutral dark studio world background for high tabletop-edge contrast in View 1
-    bg_world = bpy.data.worlds.new("PhyselStudio")
+    bg_world = bpy.data.worlds.new("NuxelStudio")
     bg_world.use_nodes = True
     bg_node = bg_world.node_tree.nodes.get("Background")
     if bg_node:
@@ -900,7 +900,7 @@ def render_mm_world_views_bpy(
     body_color: dict[str, str] = {}
     used_o = set()
     for b in dyn_bodies:
-        p0 = next(p for p in b.physels if p.sign >= 0)
+        p0 = next(p for p in b.nuxels if p.sign >= 0)
         best_i, best_d = 0, 1e9
         for i, o in enumerate(meta.get("objects", [])):
             if i in used_o:
@@ -916,7 +916,7 @@ def render_mm_world_views_bpy(
     for body in world.bodies:
         mat = table_mat if body.regime == "fixed" else color_mats.get(body_color.get(body.id, "cobalt"), color_mats["cobalt"])
         solids, cavities = [], []
-        for p in body.physels:
+        for p in body.nuxels:
             verts, faces = superquadric_mesh_arrays(p, u_res=u_res, v_res=v_res)
             mesh = bpy.data.meshes.new(f"{body.id}_{p.pid}")
             mesh.from_pydata(verts.tolist(), [], faces.tolist())

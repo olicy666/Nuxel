@@ -8,15 +8,15 @@ from pathlib import Path
 
 import numpy as np
 
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.canonical import canonicalize_world
-from physel3d.factory import ARCHETYPES, sample_procedural_world
-from physel3d.primitives import Physel, PhyselBody, quat_normalize
-from physel3d.tokenizer import PhyselTokenizer
-from physel3d.world import PhyselWorld
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.canonical import canonicalize_world
+from nuxel.factory import ARCHETYPES, sample_procedural_world
+from nuxel.primitives import Nuxel, NuxelBody, quat_normalize
+from nuxel.tokenizer import NuxelTokenizer
+from nuxel.world import NuxelWorld
 
 
-def _eval_worlds() -> list[tuple[str, PhyselWorld]]:
+def _eval_worlds() -> list[tuple[str, NuxelWorld]]:
     rng = np.random.default_rng(77)
     worlds = []
     for idx in range(12):
@@ -26,9 +26,9 @@ def _eval_worlds() -> list[tuple[str, PhyselWorld]]:
         if idx == 2:
             for b in w.bodies:
                 if b.regime != "fixed":
-                    b.physels[0].quat = quat_normalize([0.0, 0.0, 1.0, 0.0])
+                    b.nuxels[0].quat = quat_normalize([0.0, 0.0, 1.0, 0.0])
                     break
-        worlds.append((f"{arch}_{idx}", canonicalize_world(w, rename_bodies=True, rename_physels=True)))
+        worlds.append((f"{arch}_{idx}", canonicalize_world(w, rename_bodies=True, rename_nuxels=True)))
     return worlds
 
 
@@ -59,7 +59,7 @@ def run(out_dir: str = "results_v02") -> dict:
     bit_rows = []
     for bits in (6, 8, 10, 12):
         n_bins = 2 ** bits
-        tok = PhyselTokenizer(n_bins=n_bins)
+        tok = NuxelTokenizer(n_bins=n_bins)
         pos_errs, size_errs, sdf_errs, quat_errs = [], [], [], []
         g_vec_errs, g_xy_errs, m_errs, mu_errs, k_errs, y_errs = [], [], [], [], [], []
         tok_counts, str_char_counts, yaml_tok_counts = [], [], []
@@ -67,7 +67,7 @@ def run(out_dir: str = "results_v02") -> dict:
         clipped_total = 0
 
         for wid, w in worlds:
-            yaml_toks = max(1, round(len(w.to_physir("yaml")) / 4))
+            yaml_toks = max(1, round(len(w.to_nuxir("yaml")) / 4))
             ids = tok.encode(w, canonicalize=False)
             g_str = tok.encode_to_str(w, canonicalize=False)
             clipped_total += int(tok.last_encode_stats.get("clipped_count", 0))
@@ -81,7 +81,7 @@ def run(out_dir: str = "results_v02") -> dict:
 
             for b0, b1 in zip(w.bodies, dec.bodies):
                 sdf_errs.append(float(np.sqrt(np.mean((b0.sdf(probe_pts) - b1.sdf(probe_pts)) ** 2))))
-                for p0, p1 in zip(b0.physels, b1.physels):
+                for p0, p1 in zip(b0.nuxels, b1.nuxels):
                     pos_errs.append(float(np.linalg.norm(p0.pos - p1.pos)))
                     size_errs.append(float(np.linalg.norm(p0.size - p1.size)))
                     quat_errs.append(_quat_angle_deg(p0.quat, p1.quat))

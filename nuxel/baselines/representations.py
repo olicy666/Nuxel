@@ -11,8 +11,8 @@ import numpy as np
 
 from ..bridges.blender_bridge import compile_to_blender_script
 from ..bridges.mujoco_bridge import compile_to_mujoco_xml
-from ..primitives import PhyselBody
-from ..world import PhyselWorld
+from ..primitives import NuxelBody
+from ..world import NuxelWorld
 
 
 def _as_points(points: np.ndarray) -> np.ndarray:
@@ -28,7 +28,7 @@ def _rmse(values: np.ndarray) -> float:
 
 def evaluate_geometry_representation(
     rep: Any,
-    gt_body: PhyselBody,
+    gt_body: NuxelBody,
     surface_points: np.ndarray,
     surface_normals: np.ndarray,
     interior_points: np.ndarray,
@@ -326,7 +326,7 @@ class Gaussian3DRep:
 @dataclass
 class StaticURDFRep:
     xml: str
-    world: PhyselWorld | None = None
+    world: NuxelWorld | None = None
 
     @classmethod
     def from_world(cls, world):
@@ -343,20 +343,20 @@ class StaticURDFRep:
             ET.SubElement(inertial, "origin", xyz=" ".join(f"{x:.4f}" for x in com), rpy="0 0 0")
             ET.SubElement(inertial, "mass", value=f"{mass:.4f}")
             ET.SubElement(inertial, "inertia", ixx="1e-3", ixy="0", ixz="0", iyy="1e-3", iyz="0", izz="1e-3")
-            for physel in body.physels:
-                kind = "box" if np.all(physel.eps < 0.4) else "cylinder"
+            for nuxel in body.nuxels:
+                kind = "box" if np.all(nuxel.eps < 0.4) else "cylinder"
                 for tag in ("visual", "collision"):
-                    node = ET.SubElement(link, tag, name=f"{body.id}_{physel.pid}_{tag}")
-                    ET.SubElement(node, "origin", xyz=" ".join(f"{x:.4f}" for x in physel.pos), rpy="0 0 0")
+                    node = ET.SubElement(link, tag, name=f"{body.id}_{nuxel.pid}_{tag}")
+                    ET.SubElement(node, "origin", xyz=" ".join(f"{x:.4f}" for x in nuxel.pos), rpy="0 0 0")
                     geom = ET.SubElement(node, "geometry")
                     if kind == "box":
-                        ET.SubElement(geom, "box", size=" ".join(f"{2 * x:.4f}" for x in physel.size))
+                        ET.SubElement(geom, "box", size=" ".join(f"{2 * x:.4f}" for x in nuxel.size))
                     else:
                         ET.SubElement(
                             geom,
                             "cylinder",
-                            radius=f"{float(np.mean(physel.size[:2])):.4f}",
-                            length=f"{2 * physel.size[2]:.4f}",
+                            radius=f"{float(np.mean(nuxel.size[:2])):.4f}",
+                            length=f"{2 * nuxel.size[2]:.4f}",
                         )
             jtype = "prismatic" if body.regime == "articulated" else ("fixed" if body.regime == "fixed" else "floating")
             joint = ET.SubElement(root, "joint", name=f"joint_{body.id}", type=jtype)
@@ -397,7 +397,7 @@ class StaticURDFRep:
 @dataclass
 class BlenderCodeRep:
     script: str
-    world: PhyselWorld | None = None
+    world: NuxelWorld | None = None
 
     @classmethod
     def from_world(cls, world):
@@ -407,20 +407,20 @@ class BlenderCodeRep:
             "bpy.ops.wm.read_factory_settings(use_empty=True)",
         ]
         for body in world.bodies:
-            for physel in body.physels:
-                pos = tuple(round(float(v), 4) for v in physel.pos)
-                size = tuple(round(float(v), 4) for v in physel.size)
-                if physel.eps[0] < 0.4 and physel.eps[1] < 0.4:
+            for nuxel in body.nuxels:
+                pos = tuple(round(float(v), 4) for v in nuxel.pos)
+                size = tuple(round(float(v), 4) for v in nuxel.size)
+                if nuxel.eps[0] < 0.4 and nuxel.eps[1] < 0.4:
                     lines.append(f"bpy.ops.mesh.primitive_cube_add(size=2.0, location={pos})")
-                    lines.append(f"obj = bpy.context.active_object; obj.name = '{body.id}_{physel.pid}'; obj.scale = {size}")
-                elif physel.eps[0] < 0.4 and physel.eps[1] >= 0.7:
-                    rad = round(float(0.5 * (physel.size[0] + physel.size[1])), 4)
-                    depth = round(float(2.0 * physel.size[2]), 4)
+                    lines.append(f"obj = bpy.context.active_object; obj.name = '{body.id}_{nuxel.pid}'; obj.scale = {size}")
+                elif nuxel.eps[0] < 0.4 and nuxel.eps[1] >= 0.7:
+                    rad = round(float(0.5 * (nuxel.size[0] + nuxel.size[1])), 4)
+                    depth = round(float(2.0 * nuxel.size[2]), 4)
                     lines.append(f"bpy.ops.mesh.primitive_cylinder_add(radius={rad}, depth={depth}, location={pos})")
-                    lines.append(f"obj = bpy.context.active_object; obj.name = '{body.id}_{physel.pid}'")
+                    lines.append(f"obj = bpy.context.active_object; obj.name = '{body.id}_{nuxel.pid}'")
                 else:
                     lines.append(f"bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, location={pos})")
-                    lines.append(f"obj = bpy.context.active_object; obj.name = '{body.id}_{physel.pid}'; obj.scale = {size}")
+                    lines.append(f"obj = bpy.context.active_object; obj.name = '{body.id}_{nuxel.pid}'; obj.scale = {size}")
                 lines.append(f"mat = bpy.data.materials.new('{body.id}_mat'); obj.data.materials.append(mat)")
         return cls("\n".join(lines) + "\n", world)
 

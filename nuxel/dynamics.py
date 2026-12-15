@@ -30,8 +30,8 @@ def _quat_from_rotvec(rotvec: np.ndarray) -> np.ndarray:
     return quat_normalize(np.array([math.cos(0.5 * ang), axis[0] * s, axis[1] * s, axis[2] * s], dtype=float))
 
 
-def _physel_key(body, physel):
-    return f"{body.id}.{physel.pid}"
+def _nuxel_key(body, nuxel):
+    return f"{body.id}.{nuxel.pid}"
 
 
 def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
@@ -46,15 +46,15 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
     crush_events, tipping_events = [], []
     max_force = 0.0
     initial_z_axes = {
-        b.id: quat_to_rotmat(next((p for p in b.physels if p.sign >= 0), b.physels[0]).quat)[:, 2]
+        b.id: quat_to_rotmat(next((p for p in b.nuxels if p.sign >= 0), b.nuxels[0]).quat)[:, 2]
         for b in state.bodies
-        if b.regime != "fixed" and b.physels
+        if b.regime != "fixed" and b.nuxels
     }
     for _ in range(max(1, int(n_substeps))):
         for body in state.bodies:
-            if body.regime == "fixed" or not body.physels:
+            if body.regime == "fixed" or not body.nuxels:
                 continue
-            solids = [p for p in body.physels if p.sign >= 0]
+            solids = [p for p in body.nuxels if p.sign >= 0]
             if not solids:
                 continue
             mass = max(body.total_mass_belief().mean, 1e-9)
@@ -80,13 +80,13 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
             dq = _quat_from_rotvec(new_ang_vel * dt)
             dR = quat_to_rotmat(dq)
 
-            # Rigidly transform ALL physels in the body (both positive solids and negative CSG cavities!)
-            for physel in body.physels:
-                rel = physel.pos - com
-                physel.pos = com + delta_pos + dR @ rel
-                physel.quat = quat_normalize(_quat_mul(dq, physel.quat))
-                physel.lin_vel = new_lin_vel.copy()
-                physel.ang_vel = new_ang_vel.copy()
+            # Rigidly transform ALL nuxels in the body (both positive solids and negative CSG cavities!)
+            for nuxel in body.nuxels:
+                rel = nuxel.pos - com
+                nuxel.pos = com + delta_pos + dR @ rel
+                nuxel.quat = quat_normalize(_quat_mul(dq, nuxel.quat))
+                nuxel.lin_vel = new_lin_vel.copy()
+                nuxel.ang_vel = new_ang_vel.copy()
 
         _apply_bonds(state, dt, crush_events)
         _apply_joints(state, dt)
@@ -96,7 +96,7 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
             ba, pa = a_id.split(".", 1)
             bb, pb = b_id.split(".", 1)
             body_a, body_b = state.get_body(ba), state.get_body(bb)
-            p_a, p_b = state.get_physel(ba, pa), state.get_physel(bb, pb)
+            p_a, p_b = state.get_nuxel(ba, pa), state.get_nuxel(bb, pb)
             penetration = max(contact.penetration_m, 0.0)
             if penetration <= 0.0:
                 contact.normal_force_n = 0.0
@@ -114,11 +114,11 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
             impulse = (fn * contact.normal - ft * tangent / max(t_norm, 1e-12)) * dt
             if body_a.regime != "fixed":
                 dv_a = impulse / max(body_a.total_mass_belief().mean, 1e-9)
-                for p in body_a.physels:
+                for p in body_a.nuxels:
                     p.lin_vel = p.lin_vel - dv_a
             if body_b.regime != "fixed":
                 dv_b = impulse / max(body_b.total_mass_belief().mean, 1e-9)
-                for p in body_b.physels:
+                for p in body_b.nuxels:
                     p.lin_vel = p.lin_vel + dv_b
             contact.normal_force_n, contact.tangential_force_n = fn, ft
             max_force = max(max_force, fn)
@@ -127,15 +127,15 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
 
         for bid, z0 in initial_z_axes.items():
             b_obj = state.get_body(bid)
-            p_ref = next((p for p in b_obj.physels if p.sign >= 0), b_obj.physels[0])
+            p_ref = next((p for p in b_obj.nuxels if p.sign >= 0), b_obj.nuxels[0])
             z_cur = quat_to_rotmat(p_ref.quat)[:, 2]
             ang = float(np.degrees(np.arccos(np.clip(np.dot(z_cur, z0), -1.0, 1.0))))
             if ang > 45.0 and bid not in tipping_events:
                 tipping_events.append(bid)
 
     kinetic = sum(
-        0.5 * b.total_mass_belief().mean * float(np.dot(b.physels[0].lin_vel, b.physels[0].lin_vel))
-        for b in state.bodies if b.regime != "fixed" and b.physels
+        0.5 * b.total_mass_belief().mean * float(np.dot(b.nuxels[0].lin_vel, b.nuxels[0].lin_vel))
+        for b in state.bodies if b.regime != "fixed" and b.nuxels
     )
     return state, {"max_contact_force_n": float(max_force), "crush_events": crush_events,
                    "tipping_events": tipping_events, "kinetic_energy_j": float(kinetic),
@@ -149,18 +149,18 @@ def _apply_bonds(world, dt, crush_events):
         ba, pa = bond.pair[0].split(".", 1)
         bb, pb = bond.pair[1].split(".", 1)
         body_a, body_b = world.get_body(ba), world.get_body(bb)
-        a, b = world.get_physel(ba, pa), world.get_physel(bb, pb)
+        a, b = world.get_nuxel(ba, pa), world.get_nuxel(bb, pb)
         current = b.pos - a.pos
         rest = np.asarray(bond.rest_rel_pos, dtype=float)
         delta = current - rest
         force = bond.stiffness_npm * delta
         if body_a.regime != "fixed":
             dv_a = force * dt / max(body_a.total_mass_belief().mean, 1e-9)
-            for p in body_a.physels:
+            for p in body_a.nuxels:
                 p.lin_vel = np.asarray(p.lin_vel, dtype=float) + dv_a
         if body_b.regime != "fixed":
             dv_b = force * dt / max(body_b.total_mass_belief().mean, 1e-9)
-            for p in body_b.physels:
+            for p in body_b.nuxels:
                 p.lin_vel = np.asarray(p.lin_vel, dtype=float) - dv_b
         strain = np.linalg.norm(delta) / max(np.linalg.norm(rest), 1e-9)
         if strain > bond.yield_strain:
@@ -175,7 +175,7 @@ def _apply_joints(world, dt):
         ba, pa = joint.pair[0].split(".", 1)
         bb, pb = joint.pair[1].split(".", 1)
         body_b = world.get_body(bb)
-        a, b = world.get_physel(ba, pa), world.get_physel(bb, pb)
+        a, b = world.get_nuxel(ba, pa), world.get_nuxel(bb, pb)
         axis = np.asarray(joint.axis, dtype=float)
         axis /= max(np.linalg.norm(axis), 1e-12)
         if joint.joint_type == "prismatic":
@@ -189,13 +189,13 @@ def _apply_joints(world, dt):
             if np.linalg.norm(v_proj) < (friction / m_b) * dt:
                 v_proj[:] = 0.0
             v_proj *= max(0.0, 1.0 - joint.damping_belief.mean * dt)
-            # Apply prismatic shift and projected velocity rigidly to ALL physels of body_b (including cavities!)
-            for p in body_b.physels:
+            # Apply prismatic shift and projected velocity rigidly to ALL nuxels of body_b (including cavities!)
+            for p in body_b.nuxels:
                 p.pos = np.asarray(p.pos, dtype=float) + shift
                 p.lin_vel = v_proj.copy()
         elif joint.joint_type == "revolute":
             w_proj = float(np.dot(b.ang_vel, axis)) * axis
-            for p in body_b.physels:
+            for p in body_b.nuxels:
                 p.ang_vel = w_proj.copy()
 
 
@@ -247,7 +247,7 @@ class HierarchicalBayesianCalibrator:
         raise ValueError(f"unknown probe_type {probe_type}")
 
     def predict_probe_observation(self, world, body_id, pid, probe_action, log_space: bool = False):
-        p = world.get_physel(body_id, pid)
+        p = world.get_nuxel(body_id, pid)
         b = p.belief
         typ = probe_action.get("probe_type")
         force = float(probe_action.get("force_n", 0.0))
@@ -279,7 +279,7 @@ class HierarchicalBayesianCalibrator:
     def update(self, world, body_id, pid, probe_action, observation,
                sensor_std=None, local_contact_std=None, n_gn_iters: int = 5,
                enable_outlier_damping: bool = True):
-        p = world.get_physel(body_id, pid)
+        p = world.get_nuxel(body_id, pid)
         b = p.belief
         typ = probe_action.get("probe_type")
         force = float(probe_action.get("force_n", 0.0))
@@ -407,7 +407,7 @@ class HierarchicalBayesianCalibrator:
 class SafeActiveProber:
     def needs_probing(self, world, body_id, uncertainty_thresh=0.25):
         body = world.get_body(body_id)
-        if any(p.belief.max_relative_uncertainty() > uncertainty_thresh for p in body.physels):
+        if any(p.belief.max_relative_uncertainty() > uncertainty_thresh for p in body.nuxels):
             return True
         for other in world.bodies:
             if other.container_id == body_id and other.fill_ratio_belief is not None:
@@ -417,7 +417,7 @@ class SafeActiveProber:
 
     def select_safe_probe(self, world, body_id, pid=None, k_safe=2.0, candidate_forces=None):
         """Chance-constrained D-optimal active probe selector (abstains when no safe positive force exists)."""
-        p = world.get_physel(body_id, pid or world.get_body(body_id).physels[0].pid)
+        p = world.get_nuxel(body_id, pid or world.get_body(body_id).nuxels[0].pid)
         limit = float(p.belief.yield_force_n.lower_bound(k_safe))
         if limit <= 1e-6:
             rejected = 3 * (len(candidate_forces) if candidate_forces is not None else 6)

@@ -4,19 +4,19 @@ import json
 import numpy as np
 import pytest
 
-from physel3d import (
+from nuxel import (
     GaussianParam,
     JointEdge,
     MaterialBelief,
     MuJoCoVerifier,
-    Physel,
-    PhyselBody,
-    PhyselWorld,
+    Nuxel,
+    NuxelBody,
+    NuxelWorld,
     PhysicsCompilerLoop,
     PhysicsField,
     ScriptedTestBackend,
     bind_skin_to_body,
-    build_physir_system_prompt,
+    build_nuxir_system_prompt,
     compile_to_blender_script,
     compile_to_mujoco_xml,
     parse_llm_json,
@@ -28,10 +28,10 @@ from physel3d import (
 
 
 def _tabletop_world(field=None, cup_yield=8.0, cup_mass=0.25, cup_z=0.06):
-    table = PhyselBody(
+    table = NuxelBody(
         "table",
         "fixed",
-        [Physel("top", [0, 0, -0.05], [1, 0, 0, 0], [0.6, 0.6, 0.05], [0.1, 0.1])],
+        [Nuxel("top", [0, 0, -0.05], [1, 0, 0, 0], [0.6, 0.6, 0.05], [0.1, 0.1])],
     )
     belief = MaterialBelief(
         mass_kg=GaussianParam(cup_mass, 0.10),
@@ -40,20 +40,20 @@ def _tabletop_world(field=None, cup_yield=8.0, cup_mass=0.25, cup_z=0.06):
         damping_ratio=GaussianParam(0.8, 0.1),
         yield_force_n=GaussianParam(cup_yield, 1.0),
     )
-    cup = PhyselBody(
+    cup = NuxelBody(
         "cup",
         "elastoplastic",
-        [Physel("wall", [0.1, 0.0, cup_z], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0], belief=belief)],
+        [Nuxel("wall", [0.1, 0.0, cup_z], [1, 0, 0, 0], [0.04, 0.04, 0.06], [0.2, 1.0], belief=belief)],
     )
-    water = PhyselBody(
+    water = NuxelBody(
         "water",
         "fluid",
-        [Physel("proxy", [0.1, 0.0, 0.03], [1, 0, 0, 0], [0.035, 0.035, 0.03], [0.2, 1.0],
+        [Nuxel("proxy", [0.1, 0.0, 0.03], [1, 0, 0, 0], [0.035, 0.035, 0.03], [0.2, 1.0],
                 belief=MaterialBelief(mass_kg=GaussianParam(0.15, 0.08)))],
         container_id="cup",
         fill_ratio_belief=GaussianParam(0.5, 0.3),
     )
-    return PhyselWorld(field=field or PhysicsField.earth(), bodies=[table, cup, water])
+    return NuxelWorld(field=field or PhysicsField.earth(), bodies=[table, cup, water])
 
 
 def test_mujoco_xml_gravity_fluid_mass_and_joint():
@@ -65,8 +65,8 @@ def test_mujoco_xml_gravity_fluid_mass_and_joint():
     assert 'type="cylinder"' in xml
 
     # Articulated slide joint emitted cleanly
-    drw = PhyselBody("drawer", "articulated", [Physel("box", [0, 0, 0.2], [1, 0, 0, 0], [0.1, 0.1, 0.05], [0.1, 0.1])])
-    w_j = PhyselWorld(
+    drw = NuxelBody("drawer", "articulated", [Nuxel("box", [0, 0, 0.2], [1, 0, 0, 0], [0.1, 0.1, 0.05], [0.1, 0.1])])
+    w_j = NuxelWorld(
         bodies=[drw],
         interactions=[JointEdge("j_slide", ("table.top", "drawer.box"), "prismatic",
                                 np.array([1, 0, 0]), np.zeros(3), (0.0, 0.35),
@@ -78,7 +78,7 @@ def test_mujoco_xml_gravity_fluid_mass_and_joint():
 
 def test_blender_mesh_script_and_decoupled_skin():
     world = _tabletop_world()
-    vertices, faces = superquadric_mesh_arrays(world.get_physel("cup", "wall"))
+    vertices, faces = superquadric_mesh_arrays(world.get_nuxel("cup", "wall"))
     assert np.isfinite(vertices).all() and faces.shape[1] == 3 and len(faces) > 100
     script = compile_to_blender_script(world, output_png="/tmp/demo.png", output_blend="/tmp/demo.blend")
     ast.parse(script)
@@ -86,11 +86,11 @@ def test_blender_mesh_script_and_decoupled_skin():
 
     cup = world.get_body("cup")
     d_before = cup.sdf([0.1, 0.0, 0.06])
-    skin = bind_skin_to_body(cup, n_surfels_per_physel=32)
+    skin = bind_skin_to_body(cup, n_surfels_per_nuxel=32)
     pts0, colors0 = transform_skin_world(cup, skin)
     assert pts0.shape == (32, 3) and colors0.shape == (32, 3)
     assert cup.sdf([0.1, 0.0, 0.06]) == pytest.approx(d_before)
-    cup.physels[0].pos += np.array([0.2, -0.1, 0.05])
+    cup.nuxels[0].pos += np.array([0.2, -0.1, 0.05])
     pts1, _ = transform_skin_world(cup, skin)
     assert np.allclose(pts1 - pts0, [0.2, -0.1, 0.05], atol=1e-6)
 
@@ -98,7 +98,7 @@ def test_blender_mesh_script_and_decoupled_skin():
 def test_llm_parser_and_compiler_loop_probe_and_self_repair():
     text = "<think>reasoning</think>\n```json\n{\"decision\": \"execute\", \"execute_action\": {\"grip_force_n\": 3.0}}\n```"
     assert parse_llm_json(text)["decision"] == "execute"
-    assert "strict JSON" in build_physir_system_prompt()
+    assert "strict JSON" in build_nuxir_system_prompt()
 
     # Case A: probe -> Bayesian update -> safe execute succeeds
     w1 = _tabletop_world(cup_mass=0.15, cup_yield=10.0)
@@ -118,7 +118,7 @@ def test_llm_parser_and_compiler_loop_probe_and_self_repair():
                                       "diagnostics_text": "ok"},
     )
     assert res_a["success"] is True and res_a["probes_used"] == 1 and res_a["crushed"] is False
-    assert abs(res_a["final_world"].get_physel("cup", "wall").belief.mass_kg.mean - true_m) < 0.08
+    assert abs(res_a["final_world"].get_nuxel("cup", "wall").belief.mass_kg.mean - true_m) < 0.08
 
     # Case B: first execute fails with crush diagnostics -> compiler loop self-repairs on round 2
     w2 = _tabletop_world(cup_yield=6.0)
@@ -145,8 +145,8 @@ def test_mujoco_real_rollout_cross_gravity_crush_and_render(tmp_path):
 
     # 1. Earth vs Moon free fall displacement ratio (~9.81 / 1.62 = 6.055)
     def free_drop(field):
-        ball = PhyselBody("ball", "rigid", [Physel("p", [0, 0, 2.0], [1, 0, 0, 0], [0.05] * 3, [1.0, 1.0])])
-        out = verifier.verify_rollout(PhyselWorld(field=field, bodies=[ball]), duration_s=0.3, include_floor=False)
+        ball = NuxelBody("ball", "rigid", [Nuxel("p", [0, 0, 2.0], [1, 0, 0, 0], [0.05] * 3, [1.0, 1.0])])
+        out = verifier.verify_rollout(NuxelWorld(field=field, bodies=[ball]), duration_s=0.3, include_floor=False)
         return 2.0 - out["final_poses"]["ball"]["pos"][2]
 
     dz_earth = free_drop(PhysicsField.earth())
@@ -160,7 +160,7 @@ def test_mujoco_real_rollout_cross_gravity_crush_and_render(tmp_path):
     assert res_ok["passed"] is True
     assert res_ok["render_path"] == png_path
     synced = sync_back_to_world(w, res_ok["final_poses"])
-    assert abs(synced.get_physel("cup", "wall").pos[2] - 0.06) < 0.01
+    assert abs(synced.get_nuxel("cup", "wall").pos[2] - 0.06) < 0.01
 
     # 3. Excessive downward force triggers real crush diagnostic
     w_fragile = _tabletop_world(cup_yield=5.0, cup_z=0.062)

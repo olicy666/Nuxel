@@ -31,15 +31,15 @@ from experiments.eval_bench10 import (
     gt_dynamic_objects_unquantized,
 )
 from experiments.eval_bench11 import REQUIRED_SEEDS, type_safe_clustered_paired_diff_ci
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.tokenizer import decode_world_codec
-from physel3d.v05_multimodal import (
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.tokenizer import decode_world_codec
+from nuxel.v05_multimodal import (
     compute_hollow_constant_baselines,
     compute_wall_region_sdf_agreement,
     extract_hollow_wall_m,
     render_mm_world_views_bpy,
 )
-from physel3d.world import PhyselWorld
+from nuxel.world import NuxelWorld
 
 
 VCF_TYPES = ("vis_cf_hollow_vs_solid", "vis_cf_stacked_vs_side", "vis_cf_thin_vs_thick_wall")
@@ -138,10 +138,10 @@ def evaluate_mm_world_row(
     ev["id"] = gt_record["id"]
     ev["archetype"] = gt_record["archetype"]
 
-    gt_w = PhyselWorld.from_physir(gt_record["physir_json"], fmt="json")
+    gt_w = NuxelWorld.from_nuxir((gt_record.get("nuxir_json") or gt_record["physir_json"]), fmt="json")
     gt_dyn = [b for b in gt_w.bodies if b.regime != "fixed"]
-    gt_tbl = next(b for b in gt_w.bodies if b.regime == "fixed").physels[0]
-    gt_hollow_flags = [any(p.sign < 0 for p in b.physels) for b in gt_dyn]
+    gt_tbl = next(b for b in gt_w.bodies if b.regime == "fixed").nuxels[0]
+    gt_hollow_flags = [any(p.sign < 0 for p in b.nuxels) for b in gt_dyn]
 
     ev.update({
         "unmatched_objects": False,
@@ -167,19 +167,19 @@ def evaluate_mm_world_row(
     p_dyn = [b for b in pw.bodies if b.regime != "fixed"]
     p_tbls = [b for b in pw.bodies if b.regime == "fixed"]
     if p_tbls:
-        ev["vis_table_ext_err_mm"] = float(np.linalg.norm(_world_oriented_extents(p_tbls[0].physels[0]) - _world_oriented_extents(gt_tbl)) * 1000.0)
+        ev["vis_table_ext_err_mm"] = float(np.linalg.norm(_world_oriented_extents(p_tbls[0].nuxels[0]) - _world_oriented_extents(gt_tbl)) * 1000.0)
 
     if len(p_dyn) != len(gt_dyn):
         ev["unmatched_objects"] = True
-        ev["hollow_fp"] = sum(int(any(p.sign < 0 for p in b.physels)) for b in p_dyn)
+        ev["hollow_fp"] = sum(int(any(p.sign < 0 for p in b.nuxels)) for b in p_dyn)
         return ev
 
     # Hungarian matching by 3D outer solid center distance
     cost = np.zeros((len(gt_dyn), len(p_dyn)))
     for i, gb in enumerate(gt_dyn):
-        gp = next(p for p in gb.physels if p.sign >= 0)
+        gp = next(p for p in gb.nuxels if p.sign >= 0)
         for j, pb in enumerate(p_dyn):
-            pp = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+            pp = next((p for p in pb.nuxels if p.sign >= 0), pb.nuxels[0])
             cost[i, j] = float(np.linalg.norm(pp.pos - gp.pos))
     ri, ci = linear_sum_assignment(cost)
 
@@ -187,16 +187,16 @@ def evaluate_mm_world_row(
     tp = fp = fn = 0
     for i, j in zip(ri, ci):
         gb, pb = gt_dyn[i], p_dyn[j]
-        gp = next(p for p in gb.physels if p.sign >= 0)
-        pp = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+        gp = next(p for p in gb.nuxels if p.sign >= 0)
+        pp = next((p for p in pb.nuxels if p.sign >= 0), pb.nuxels[0])
         diff = pp.pos - gp.pos
         pos_errs.append(float(np.linalg.norm(diff) * 1000.0))
         xy_errs.append(float(np.linalg.norm(diff[:2]) * 1000.0))
         z_errs.append(float(abs(diff[2]) * 1000.0))
         ext_errs.append(float(np.linalg.norm(_world_oriented_extents(pp) - _world_oriented_extents(gp)) * 1000.0))
 
-        gt_h = any(p.sign < 0 for p in gb.physels)
-        pr_h = any(p.sign < 0 for p in pb.physels)
+        gt_h = any(p.sign < 0 for p in gb.nuxels)
+        pr_h = any(p.sign < 0 for p in pb.nuxels)
         if gt_h and pr_h:
             tp += 1
             gt_wall = extract_hollow_wall_m(gb)
@@ -294,10 +294,10 @@ def evaluate_visual_cf24(preds: list[dict], vcf_records: list[dict], codec: str)
         db = [b for b in wb.bodies if b.regime != "fixed"]
         if ct == "vis_cf_hollow_vs_solid":
             if len(da) == 1 and len(db) == 1:
-                ha = any(p.sign < 0 for p in da[0].physels)
-                hb = any(p.sign < 0 for p in db[0].physels)
-                pa = next((p for p in da[0].physels if p.sign >= 0), da[0].physels[0])
-                pb = next((p for p in db[0].physels if p.sign >= 0), db[0].physels[0])
+                ha = any(p.sign < 0 for p in da[0].nuxels)
+                hb = any(p.sign < 0 for p in db[0].nuxels)
+                pa = next((p for p in da[0].nuxels if p.sign >= 0), da[0].nuxels[0])
+                pb = next((p for p in db[0].nuxels if p.sign >= 0), db[0].nuxels[0])
                 # Arm A MUST be hollow, Arm B MUST be solid, and outer 3D position consistent (< 25mm)!
                 passed = bool(ha and (not hb) and float(np.linalg.norm(pa.pos - pb.pos)) < 0.025)
             else:
@@ -358,8 +358,8 @@ def evaluate_mm_grounding_interventions(
                 pw = decode_world_codec(pmap[r["id"]], codec=codec, strict=True)
             except Exception:
                 continue
-            w_img = PhyselWorld.from_physir(r["image_gt_physir"], fmt="json")
-            w_txt = PhyselWorld.from_physir(r["text_gt_physir"], fmt="json")
+            w_img = NuxelWorld.from_nuxir((r.get("image_gt_nuxir") or r["image_gt_physir"]), fmt="json")
+            w_txt = NuxelWorld.from_nuxir((r.get("text_gt_nuxir") or r["text_gt_physir"]), fmt="json")
             p_dyn = [b for b in pw.bodies if b.regime != "fixed"]
             i_dyn = [b for b in w_img.bodies if b.regime != "fixed"]
             t_dyn = [b for b in w_txt.bodies if b.regime != "fixed"]
@@ -407,7 +407,7 @@ def evaluate_mm_grounding_interventions(
             cost = np.array([[np.linalg.norm(a.com_world() - b.com_world()) for b in do] for a in dp])
             ri, ci = linear_sum_assignment(cost)
             pos_diffs.append(float(np.mean([cost[i, j] for i, j in zip(ri, ci)]) * 1000.0))
-            if all(any(p.sign < 0 for p in dp[i].physels) == any(p.sign < 0 for p in do[j].physels) for i, j in zip(ri, ci)):
+            if all(any(p.sign < 0 for p in dp[i].nuxels) == any(p.sign < 0 for p in do[j].nuxels) for i, j in zip(ri, ci)):
                 hollow_same += 1
         out["color_perm_pos_drift_mm"] = round(float(np.mean(pos_diffs)), 2) if pos_diffs else None
         out["color_perm_hollow_same_n"] = int(hollow_same)
@@ -425,7 +425,7 @@ def evaluate_mm_grounding_interventions(
                 pw = decode_world_codec(pmap[r["id"]], codec=codec, strict=True)
             except Exception:
                 continue
-            gt_w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            gt_w = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
             pd = [b for b in pw.bodies if b.regime != "fixed"]
             gd = [b for b in gt_w.bodies if b.regime != "fixed"]
             if len(pd) != 2 or len(gd) != 2:
@@ -438,8 +438,8 @@ def evaluate_mm_grounding_interventions(
                 if cost[i, j] > 0.030:
                     ok = False
                     ok_strict = False
-                gp0 = next(p for p in gd[i].physels if p.sign >= 0)
-                pp0 = next(p for p in pd[j].physels if p.sign >= 0)
+                gp0 = next(p for p in gd[i].nuxels if p.sign >= 0)
+                pp0 = next(p for p in pd[j].nuxels if p.sign >= 0)
                 gm, pm = float(gd[i].total_mass_belief().mean), float(pd[j].total_mass_belief().mean)
                 if abs(pm - gm) / max(gm, 1e-6) > 0.08:
                     ok = False
@@ -484,7 +484,7 @@ def render_preregistered_gallery(
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     fig, axes = plt.subplots(len(PREREG_GALLERY_IDS), 4, figsize=(13.5, 3.3 * len(PREREG_GALLERY_IDS)), constrained_layout=True)
-    col_titles = ["Input View 1 (Oblique 448²)", "Input View 2 (TopDown 448²)", "Pred Physel-3D (Oblique)", "Pred Physel-3D (Unseen 3rd View)"]
+    col_titles = ["Input View 1 (Oblique 448²)", "Input View 2 (TopDown 448²)", "Pred Nuxel (Oblique)", "Pred Nuxel (Unseen 3rd View)"]
     for ci, ct in enumerate(col_titles):
         axes[0, ci].set_title(ct, fontsize=10, fontweight="bold")
 
@@ -587,7 +587,7 @@ def plot_bench12_figure_and_summary(out_dir: Path, report: dict) -> None:
     bpy_ver = rt_env.get("blender_version", "unavailable")
     hb = report.get("hollow_constant_baselines", {})
     lines = [
-        "# Physel-3D v0.5 — Bench 12 (Decorrelated Multimodal RGB → Physel-3D) 3-Seed Summary",
+        "# Nuxel v0.5 — Bench 12 (Decorrelated Multimodal RGB → Nuxel) 3-Seed Summary",
         "",
         f"- **Runtime Environment**: MuJoCo `{mj_ver}` (`{rt_env.get('mj_version_string', mj_ver)}`) on `{rt_env.get('platform', 'unknown')}` | **Synthetic RGB Renderer**: Blender `{bpy_ver}` Cycles (`448×448`, 0 clipping on audited views).",
         f"- **Gate 09 Wall Baselines (28 Hollow Objects, GT outer geometry)**: Fixed-10mm MAE=`{hb.get('fixed_10mm_wall_mae_mm')} mm` (Wall-Region SDF=`{hb.get('fixed_10mm_wall_region_sdf_pct')}%`), Solid-NoCavity=`{hb.get('solid_nocavity_wall_region_sdf_pct')}%`, Empty-Space=`{hb.get('empty_space_wall_region_sdf_pct')}%`.",
@@ -852,23 +852,23 @@ def main():
         d["kind"] = "binary"
         diffs["MM_FullDecimal - MM_FullDecimal_SingleView (Vis-CF-24)"] = d
 
-    # Audit true Raw PhysIR GT + codec GT ceilings on Bench 12 test-48 (Astra P0-1 regression proof!)
+    # Audit true Raw NuxIR GT + codec GT ceilings on Bench 12 test-48 (Astra P0-1 regression proof!)
     gt_oracle_ceilings = {}
     if verifier is not None:
         for gt_label, codec_key, pred_fn in (
-            ("Original_Raw_PhysIR_GT", "physir_json", lambda r: r["physir_json"]),
+            ("Original_Raw_NuxIR_GT", "nuxir_json", lambda r: (r.get("nuxir_json") or r["physir_json"])),
             ("FullDecimal_GT", "full_decimal", lambda r: r["targets"]["full_decimal"]),
             ("CompactJSON_GT", "compact_json", lambda r: r["targets"]["compact_json"]),
             ("Opaque10_GT", "opaque_10bit", lambda r: r["targets"]["opaque_10bit"]),
         ):
             n_pass = 0
             for r in test_records:
-                if codec_key == "physir_json":
+                if codec_key == "nuxir_json":
                     from experiments.eval_bench10 import evaluate_world_against_gt
                     r_e = dict(r)
                     r_e["id"] = f"mm|{r['id']}|{r['world_hash']}|{mj_ver}"
                     ev_gt = evaluate_world_against_gt(
-                        PhyselWorld.from_physir(r["physir_json"], fmt="json"),
+                        NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json"),
                         gt_record=r_e, verifier=verifier, gt_rollout_cache=gt_cache,
                     )
                 else:

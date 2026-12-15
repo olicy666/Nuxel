@@ -1,2 +1,2 @@
-"""Reproducible Physel-3D benchmark runners."""
+"""Reproducible Nuxel benchmark runners."""
 

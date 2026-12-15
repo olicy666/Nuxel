@@ -16,13 +16,13 @@ import numpy as np
 from PIL import Image
 from scipy.optimize import linear_sum_assignment
 
-from physel3d.bridges.blender_bridge import render_with_bpy
-from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.factory import GRAVITY_SPECS, MATERIAL_BANDS
-from physel3d.interactions import JointEdge
-from physel3d.primitives import GaussianParam, quat_to_rotmat
-from physel3d.tokenizer import decode_world_codec, encode_world_codec
-from physel3d.world import PhyselWorld
+from nuxel.bridges.blender_bridge import render_with_bpy
+from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+from nuxel.factory import GRAVITY_SPECS, MATERIAL_BANDS
+from nuxel.interactions import JointEdge
+from nuxel.primitives import GaussianParam, quat_to_rotmat
+from nuxel.tokenizer import decode_world_codec, encode_world_codec
+from nuxel.world import NuxelWorld
 
 
 PALETTE = ("#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9")
@@ -85,11 +85,11 @@ def hungarian_3d_match(gt_objs: list[dict], pr_dyn: list) -> tuple[list[tuple[in
     cost = np.zeros((n_g, n_p), dtype=float)
     for i, g in enumerate(gt_objs):
         for j, pb in enumerate(pr_dyn):
-            p_solid = next((p for p in pb.physels if p.sign >= 0), pb.physels[0])
+            p_solid = next((p for p in pb.nuxels if p.sign >= 0), pb.nuxels[0])
             d3 = float(np.linalg.norm(pb.com_world() - g["pos"]))
             dsz = float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"])))
             reg_pen = 0.0 if pb.regime == g["regime"] else 0.35
-            cav_pen = 0.0 if any(p.sign < 0 for p in pb.physels) == g["hollow"] else 0.25
+            cav_pen = 0.0 if any(p.sign < 0 for p in pb.nuxels) == g["hollow"] else 0.25
             cost[i, j] = d3 + 0.5 * dsz + reg_pen + cav_pen
     row_ind, col_ind = linear_sum_assignment(cost)
     pairs = [(int(i), gt_objs[i], pr_dyn[j]) for i, j in zip(row_ind, col_ind)]
@@ -109,15 +109,15 @@ def _in_train_bands(val: float, prop: str) -> bool:
     return any(lo - 1e-9 <= val <= hi + 1e-9 for lo, hi in MATERIAL_BANDS["train"][key])
 
 
-def _world_oriented_extents(physel) -> np.ndarray:
-    """World-frame axis-aligned half-extents of a rotated physel: |R| @ size."""
-    R = quat_to_rotmat(physel.quat)
-    return np.abs(R) @ np.asarray(physel.size, dtype=float)
+def _world_oriented_extents(nuxel) -> np.ndarray:
+    """World-frame axis-aligned half-extents of a rotated nuxel: |R| @ size."""
+    R = quat_to_rotmat(nuxel.quat)
+    return np.abs(R) @ np.asarray(nuxel.size, dtype=float)
 
 
 def _csg_body_sdf_agreement(gt_body, pred_body, grid_n: int = 6) -> float:
     """Deterministic 3D SDF inside/outside sign agreement across a body's world bounding box."""
-    gt_solid = next((p for p in gt_body.physels if p.sign >= 0), gt_body.physels[0])
+    gt_solid = next((p for p in gt_body.nuxels if p.sign >= 0), gt_body.nuxels[0])
     ext = _world_oriented_extents(gt_solid) * 1.25
     c = np.asarray(gt_solid.pos, dtype=float)
     xs = np.linspace(c[0] - ext[0], c[0] + ext[0], grid_n)
@@ -132,7 +132,7 @@ def _csg_body_sdf_agreement(gt_body, pred_body, grid_n: int = 6) -> float:
 
 def _get_gt_rollout_reference(
     gt_record: dict,
-    gt_world: PhyselWorld,
+    gt_world: NuxelWorld,
     gt_objs: list[dict],
     verifier: MuJoCoVerifier,
     cache: dict | None = None,
@@ -205,13 +205,13 @@ def _get_gt_rollout_reference(
 
 
 def evaluate_world_against_gt(
-    pred_world: PhyselWorld,
+    pred_world: NuxelWorld,
     gt_record: dict,
     verifier: MuJoCoVerifier | None = None,
     gt_rollout_cache: dict | None = None,
 ) -> dict:
-    """Evaluate any decoded or continuous PhyselWorld against exact continuous GT (PhysIR + meta)."""
-    gt_world = PhyselWorld.from_physir(gt_record["physir_json"], fmt="json")
+    """Evaluate any decoded or continuous NuxelWorld against exact continuous GT (NuxIR + meta)."""
+    gt_world = NuxelWorld.from_nuxir((gt_record.get("nuxir_json") or gt_record["physir_json"]), fmt="json")
     gt_objs = gt_dynamic_objects_unquantized(gt_record)
 
     # 1. Gravity accuracy strictly vs continuous GT
@@ -223,8 +223,8 @@ def evaluate_world_against_gt(
     # 2. Strict topology (regimes, cavities, joints, articulated link validity)
     gt_regimes = sorted(b.regime for b in gt_world.bodies)
     pr_regimes = sorted(b.regime for b in pred_world.bodies)
-    gt_cav_cnt = sum(1 for b in gt_world.bodies for p in b.physels if p.sign < 0)
-    pr_cav_cnt = sum(1 for b in pred_world.bodies for p in b.physels if p.sign < 0)
+    gt_cav_cnt = sum(1 for b in gt_world.bodies for p in b.nuxels if p.sign < 0)
+    pr_cav_cnt = sum(1 for b in pred_world.bodies for p in b.nuxels if p.sign < 0)
     gt_jnts = [e for e in gt_world.interactions if isinstance(e, JointEdge)]
     pr_jnts = [e for e in pred_world.interactions if isinstance(e, JointEdge)]
     pr_body_map = {b.id: b for b in pred_world.bodies}
@@ -246,9 +246,9 @@ def evaluate_world_against_gt(
     pr_fixed = [b for b in pred_world.bodies if b.regime == "fixed"]
     table_geom_ok = False
     table_world_ext_err_mm = None
-    if len(gt_fixed) == len(pr_fixed) == 1 and len(pr_fixed[0].physels) == 1:
-        gt_tp = gt_fixed[0].physels[0]
-        pr_tp = pr_fixed[0].physels[0]
+    if len(gt_fixed) == len(pr_fixed) == 1 and len(pr_fixed[0].nuxels) == 1:
+        gt_tp = gt_fixed[0].nuxels[0]
+        pr_tp = pr_fixed[0].nuxels[0]
         t_pos_err = float(np.linalg.norm(pr_tp.pos - gt_tp.pos))
         t_ext_err = float(np.linalg.norm(_world_oriented_extents(pr_tp) - _world_oriented_extents(gt_tp)))
         t_eps_err = float(np.max(np.abs(np.asarray(pr_tp.eps) - np.asarray(gt_tp.eps))))
@@ -274,9 +274,9 @@ def evaluate_world_against_gt(
 
     for g_idx, g, pb in pairs:
         gb = gt_body_by_idx[g_idx]
-        gt_solid = next((p for p in gb.physels if p.sign >= 0), gb.physels[0])
-        pos_physels = [p for p in pb.physels if p.sign >= 0]
-        p_solid = pos_physels[0] if pos_physels else pb.physels[0]
+        gt_solid = next((p for p in gb.nuxels if p.sign >= 0), gb.nuxels[0])
+        pos_nuxels = [p for p in pb.nuxels if p.sign >= 0]
+        p_solid = pos_nuxels[0] if pos_nuxels else pb.nuxels[0]
         pos_errs.append(float(np.linalg.norm(pb.com_world() - g["pos"])))
         size_errs.append(float(np.linalg.norm(np.sort(p_solid.size) - np.sort(g["size"]))))
         w_ext_err = float(np.linalg.norm(_world_oriented_extents(p_solid) - _world_oriented_extents(gt_solid)))
@@ -303,11 +303,11 @@ def evaluate_world_against_gt(
         obj_all4_5pct.append(all4_ok)
 
         # Strict per-body CSG cavity ownership, hierarchy, world-oriented geometry, eps & 3D SDF check
-        cavs = [p for p in pb.physels if p.sign < 0]
+        cavs = [p for p in pb.nuxels if p.sign < 0]
         if g["hollow"]:
-            if len(cavs) == 1 and len(pos_physels) == 1:
+            if len(cavs) == 1 and len(pos_nuxels) == 1:
                 c = cavs[0]
-                gt_cav = next(p for p in gb.physels if p.sign < 0)
+                gt_cav = next(p for p in gb.nuxels if p.sign < 0)
                 c_pos_err = float(np.linalg.norm(c.pos - g["cav_pos"]))
                 c_sz_err = float(np.linalg.norm(_world_oriented_extents(c) - _world_oriented_extents(gt_cav)))
                 c_eps_err = float(np.max(np.abs(np.asarray(c.eps) - np.asarray(gt_cav.eps))))
@@ -331,7 +331,7 @@ def evaluate_world_against_gt(
             csg_ok = (len(cavs) == 0)
         csg_checks.append(csg_ok)
         full_body_geom_checks.append(bool(
-            len(pos_physels) == 1
+            len(pos_nuxels) == 1
             and float(np.linalg.norm(pb.com_world() - g["pos"])) < 0.015
             and w_ext_err < 0.008
             and eps_err < 0.05
@@ -676,7 +676,7 @@ def summarize_rows(rows: list[dict], train_info: dict | None = None) -> dict:
     return out
 
 
-def build_diagnostic_oracle_worlds(train_records: list[dict], test_records: list[dict]) -> dict[str, list[PhyselWorld]]:
+def build_diagnostic_oracle_worlds(train_records: list[dict], test_records: list[dict]) -> dict[str, list[NuxelWorld]]:
     """Build Train_Median_Oracle and Nearest_Seen_Train_Oracle (exact GT geometry + baseline materials)."""
     seen_vals = {k: [] for k in ("mass", "friction", "stiffness", "yield_f")}
     for r in train_records:
@@ -689,13 +689,13 @@ def build_diagnostic_oracle_worlds(train_records: list[dict], test_records: list
     median_worlds = []
     nearest_worlds = []
     for r in test_records:
-        w_base = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        w_base = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
         w_med = copy.deepcopy(w_base)
         w_near = copy.deepcopy(w_base)
         for b in w_med.bodies:
             if b.regime == "fixed":
                 continue
-            for p in b.physels:
+            for p in b.nuxels:
                 if p.sign >= 0:
                     p.belief.mass_kg = GaussianParam(medians["mass"], 0.05 * medians["mass"])
                 p.belief.friction = GaussianParam(medians["friction"], 0.05 * medians["friction"])
@@ -704,7 +704,7 @@ def build_diagnostic_oracle_worlds(train_records: list[dict], test_records: list
         for b in w_near.bodies:
             if b.regime == "fixed":
                 continue
-            for p in b.physels:
+            for p in b.nuxels:
                 if p.sign >= 0:
                     nm = float(unique_sorted["mass"][np.argmin(np.abs(unique_sorted["mass"] - p.belief.mass_kg.mean))])
                     p.belief.mass_kg = GaussianParam(nm, 0.05 * nm)
@@ -748,12 +748,12 @@ def evaluate_counterfactual_pairs(
 
         ga = gt_dynamic_objects_unquantized(ra)[0]
         gb = gt_dynamic_objects_unquantized(rb)[0]
-        gt_wa = PhyselWorld.from_physir(ra["physir_json"], fmt="json")
-        gt_wb = PhyselWorld.from_physir(rb["physir_json"], fmt="json")
+        gt_wa = NuxelWorld.from_nuxir((ra.get("nuxir_json") or ra["physir_json"]), fmt="json")
+        gt_wb = NuxelWorld.from_nuxir((rb.get("nuxir_json") or rb["physir_json"]), fmt="json")
         gt_ba = next(b for b in gt_wa.bodies if b.regime != "fixed")
         gt_bb = next(b for b in gt_wb.bodies if b.regime != "fixed")
-        gt_pa = next(p for p in gt_ba.physels if p.sign >= 0)
-        gt_pb = next(p for p in gt_bb.physels if p.sign >= 0)
+        gt_pa = next(p for p in gt_ba.nuxels if p.sign >= 0)
+        gt_pb = next(p for p in gt_bb.nuxels if p.sign >= 0)
         da = [b for b in wa.bodies if b.regime != "fixed"]
         db = [b for b in wb.bodies if b.regime != "fixed"]
         if len(da) != 1 or len(db) != 1:
@@ -761,8 +761,8 @@ def evaluate_counterfactual_pairs(
             pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": False, "error": "body_count_mismatch"})
             continue
         ba, bb = da[0], db[0]
-        pa = next((p for p in ba.physels if p.sign >= 0), ba.physels[0])
-        pb = next((p for p in bb.physels if p.sign >= 0), bb.physels[0])
+        pa = next((p for p in ba.nuxels if p.sign >= 0), ba.nuxels[0])
+        pb = next((p for p in bb.nuxels if p.sign >= 0), bb.nuxels[0])
         abs_geom_ok = bool(
             float(np.linalg.norm(ba.com_world() - ga["pos"])) < 0.005
             and float(np.linalg.norm(bb.com_world() - gb["pos"])) < 0.005
@@ -824,15 +824,15 @@ def evaluate_counterfactual_pairs(
             })
 
         else:  # cavity_wall (wall 8mm vs 14mm -> exact absolute outer+cavity geometry AND delta shifts)
-            cav_a = [p for p in ba.physels if p.sign < 0]
-            cav_b = [p for p in bb.physels if p.sign < 0]
+            cav_a = [p for p in ba.nuxels if p.sign < 0]
+            cav_b = [p for p in bb.nuxels if p.sign < 0]
             if len(cav_a) != 1 or len(cav_b) != 1:
                 passed = False
                 pair_details.append({"pair_id": pid, "cf_type": cf_type, "passed": False, "error": "missing_cavity"})
             else:
                 ca, cb = cav_a[0], cav_b[0]
-                gt_ca = next(p for p in gt_ba.physels if p.sign < 0)
-                gt_cb = next(p for p in gt_bb.physels if p.sign < 0)
+                gt_ca = next(p for p in gt_ba.nuxels if p.sign < 0)
+                gt_cb = next(p for p in gt_bb.nuxels if p.sign < 0)
                 hier_ok = (
                     ca.level == 1 and ca.parent_pid == "p0" and cb.level == 1 and cb.parent_pid == "p0"
                     and abs(ca.belief.mass_kg.mean) < 1e-9 and abs(cb.belief.mass_kg.mean) < 1e-9
@@ -877,7 +877,7 @@ def evaluate_all_codec_gt_references(
     # 1. Continuous Original GT
     orig_rows = []
     for r in test_records:
-        w_orig = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+        w_orig = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
         ev = evaluate_world_against_gt(w_orig, r, verifier=verifier, gt_rollout_cache=gt_rollout_cache)
         ev["id"] = r["id"]
         orig_rows.append(ev)
@@ -1027,7 +1027,7 @@ def plot_v03_figures_and_summary(out_dir: Path, report: dict) -> None:
         "| Condition | Grammar (%) | CSG+SDF (%) | Mat <5% (%) | Band Hit (%) | Seen Snap (%) | GT-Ctrl Rollout (%) | S_joint_dyn (%) | S_joint_full (%) [95% CI] | Pos3D (mm) | Mass Err (%) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    lines = ["# Physel-3D v0.3 Benchmark 9 Verified Summary", "", "## 1. Codec GT References & Diagnostic Oracles (Fresh Held-Out N=48)", ""] + header
+    lines = ["# Nuxel v0.3 Benchmark 9 Verified Summary", "", "## 1. Codec GT References & Diagnostic Oracles (Fresh Held-Out N=48)", ""] + header
     for k, v in refs.items():
         lines.append(_fmt_row(k, v))
     for k, v in oracles.items():
@@ -1097,11 +1097,11 @@ def _build_cf_shortcut_baseline_preds(cf_records: list[dict]) -> list[dict]:
     for r in cf_records:
         if r["cf_type"] == "gravity_weight":
             # Ignores weight completely: predicts constant Earth=0.21 kg, Mars=0.55 kg on exact GT geometry
-            w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            w = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
             m_const = 0.21 if r["cf_arm"] == "A" else 0.55
             for b in w.bodies:
                 if b.regime != "fixed":
-                    for p in b.physels:
+                    for p in b.nuxels:
                         if p.sign >= 0:
                             p.belief.mass_kg = GaussianParam(m_const, 0.10 * m_const)
             preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": encode_world_codec(w, "full_decimal", canonicalize=False)})
@@ -1109,12 +1109,12 @@ def _build_cf_shortcut_baseline_preds(cf_records: list[dict]) -> list[dict]:
             preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": cav_tpl_a if r["cf_arm"] == "A" else cav_tpl_b})
         else:
             # Constant midpoints of low/high test bands
-            w = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            w = NuxelWorld.from_nuxir((r.get("nuxir_json") or r["physir_json"]), fmt="json")
             mu_c = 0.33 if r["cf_arm"] == "A" else 0.60
             k_c = 1500.0 if r["cf_arm"] == "A" else 2600.0
             for b in w.bodies:
                 if b.regime != "fixed":
-                    for p in b.physels:
+                    for p in b.nuxels:
                         p.belief.friction = GaussianParam(mu_c, 0.05 * mu_c)
                         p.belief.stiffness_npm = GaussianParam(k_c, 0.05 * k_c)
             preds.append({"id": r["id"], "archetype": r["archetype"], "prediction": encode_world_codec(w, "full_decimal", canonicalize=False)})
@@ -1239,7 +1239,7 @@ def main():
             for r in all_details[detail_key]:
                 if r["s_joint_v03"] and r["archetype"] not in chosen_archs:
                     chosen_archs.add(r["archetype"])
-                    gt_w = PhyselWorld.from_physir(test_map[r["id"]]["physir_json"], fmt="json")
+                    gt_w = NuxelWorld.from_nuxir(test_map[r["id"]]["nuxir_json"], fmt="json")
                     pr_w = decode_world_codec(pred_map[r["id"]], codec="full_decimal", strict=True)
                     entry = {"id": r["id"], "archetype": r["archetype"]}
                     try:
