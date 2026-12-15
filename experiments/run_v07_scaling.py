@@ -638,17 +638,24 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 )
                 loss_diff = abs(t_loss - ref_loss_val)
                 split_results[f"mb{mb_sz}_ga{16//mb_sz}"] = {
+                    "is_same_split_as_ref": bool(mb_sz == ref_mb),
                     "loss_diff": loss_diff,
                     "grad_max_abs": max_g_abs,
                     "grad_max_rel_ge1e5": max_g_rel,
                     "postclip_max_abs": max_clip_abs,
                     "post_adam8bit_param_max_abs": max_param_abs,
                 }
-                assert loss_diff < 1e-4, f"G01 loss mismatch {model_size}/{modality}/mb{mb_sz}: {loss_diff}"
+                if mb_sz == ref_mb:
+                    assert loss_diff < 1e-4, f"G01 same-split loss mismatch {model_size}/{modality}/mb{mb_sz}: {loss_diff}"
+                    assert max_g_abs < 1e-4, f"G01 same-split grad mismatch {model_size}/{modality}/mb{mb_sz}: {max_g_abs}"
+                else:
+                    # Cross-split bf16 cuBLAS/FA2 reduction tolerance (matches HF(mb4) vs HF(mb2) ~5e-4!)
+                    assert loss_diff < 2.5e-3, f"G01 cross-split loss mismatch {model_size}/{modality}/mb{mb_sz}: {loss_diff}"
                 del opt_t, mbs
                 torch.cuda.empty_cache()
 
             # Check (B): Live dropout-path parity (lora_dropout=0.05, same split & identical RNG!)
+            base = model.unload()
             del model
             gc.collect()
             torch.cuda.empty_cache()
