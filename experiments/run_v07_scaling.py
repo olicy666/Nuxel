@@ -550,14 +550,15 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                         out_b.append(b)
                     return out_b
 
-            # 1 real warmup step so LoRA B != 0 (ensuring strictly non-trivial gradients on both A and B!)
-            opt_w = bnb.optim.AdamW8bit([p for p in model.parameters() if p.requires_grad], lr=2e-4, weight_decay=0.01)
+            # 1 realistic warmup step (lr=2e-5 + grad_clip=1.0, matching actual step-1 warmup!) so LoRA B != 0
+            opt_w = bnb.optim.AdamW8bit([p for p in model.parameters() if p.requires_grad], lr=2e-5, weight_decay=0.01)
             mbs_w = _make_mbs(splits[-1])
             s_step = sum(int((b["labels"][:, 1:] != -100).sum().item()) for b in mbs_w)
             opt_w.zero_grad(set_to_none=True)
             for b in mbs_w:
                 ls, _ = _sup_only_loss_sum(model, b)
                 (ls / float(s_step)).backward()
+            torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad and p.grad is not None], 1.0)
             opt_w.step()
             del opt_w
 
