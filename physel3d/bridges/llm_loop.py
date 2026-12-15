@@ -58,21 +58,40 @@ def parse_llm_json(text: str) -> dict:
 
 
 def parse_strict_llm_json(text: str) -> dict:
-    """Strict single-JSON-object parser for Bench 4-v2 (v0.6.1, closes P1-3).
+    """Strict single-JSON-object parser for Bench 4-v2 (v0.6.1-final, closes P1-3 & P2-R2-1).
 
-    Accepts optional leading `<think>...</think>` blocks and an optional single markdown
-    code fence ONLY when the entire trimmed output is that single JSON object; rejects
-    trailing prose, multiple JSON objects, or extra tokens outside the JSON object.
+    Accepts optional LEADING `<think>...</think>` blocks only (never mid-JSON) and an
+    optional single markdown code fence ONLY when the entire trimmed output is that single
+    JSON object; strictly rejects trailing prose, multiple JSON objects, NaN/Infinity
+    constants, and duplicate JSON object keys.
     """
-    cleaned = re.sub(r"<think>.*?</think>", "", text or "", flags=re.IGNORECASE | re.DOTALL).strip()
+    cleaned = (text or "").lstrip()
+    while True:
+        m_th = re.match(r"<think>.*?</think>\s*", cleaned, flags=re.IGNORECASE | re.DOTALL)
+        if not m_th:
+            break
+        cleaned = cleaned[m_th.end():]
+    cleaned = cleaned.strip()
     if not cleaned:
         raise ValueError("LLM response is empty")
     fence_match = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL | re.IGNORECASE)
     candidate = fence_match.group(1).strip() if fence_match else cleaned
     if not (candidate.startswith("{") and candidate.endswith("}")):
         raise ValueError("LLM response must contain strictly one JSON object with no surrounding prose")
+
+    def _reject_const(tok: str):
+        raise ValueError(f"disallowed non-standard JSON constant: {tok}")
+
+    def _reject_dups(pairs: list[tuple[str, object]]) -> dict:
+        out: dict = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"duplicate JSON key: {k!r}")
+            out[k] = v
+        return out
+
     try:
-        value = json.loads(candidate)
+        value = json.loads(candidate, parse_constant=_reject_const, object_pairs_hook=_reject_dups)
     except json.JSONDecodeError as exc:
         raise ValueError(f"invalid strict LLM JSON: {exc.msg}") from exc
     if not isinstance(value, dict):

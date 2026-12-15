@@ -50,15 +50,25 @@
       "preds_MM_FullDecimal_SingleView_seed123.json": "35c657abb445687fb41f1ffd3a21533c4886d5bf5773ddaf3823d0fd0a56051f",
       "preds_MM_FullDecimal_SingleView_seed2026.json": "0694450cea84ef13ce95bf0be0dcb2c41104f25eb11ebe02ba6e9cde6a5a3909"
     },
-    "code_sha256": "954d876e2c032dd93a1995ff15707efb38a4ed740af68147dd3ea8c2e184d252"
+    "code_sha256": "5ea193df83608204342b50829f5e8a5ff1b048bb3c5f2bd1100e716de1f42592"
   },
   "expanded_layered_overlap_audit": {
+    "historical_v05_mm_files_checked": [
+      "mm_gnd_binding_swap.jsonl",
+      "mm_gnd_color_perm.jsonl",
+      "mm_gnd_rgb_shuffle.jsonl",
+      "mm_test.jsonl",
+      "mm_visual_cf24.jsonl"
+    ],
     "overlap_counts": {
       "world_hash_vs_mm_train": 0,
-      "physir_sha256_all4suites_vs_mm_train": 0,
-      "world_hash_vs_v05_old_test": 0,
-      "physir_sha256_all4suites_vs_v05_old_test": 0,
+      "physir_sha256_all4suites_incl_swapped_vs_mm_train": 0,
+      "binding_swapped_gt_physir_vs_mm_train": 0,
+      "world_hash_vs_all_v05_mm_old": 0,
+      "physir_sha256_all4suites_incl_swapped_vs_all_v05_mm_old": 0,
       "gravity_vs_mm_train": 0,
+      "probe_normal_n_vs_mm_train": 0,
+      "probe_dx_mm_vs_mm_train": 0,
       "raw_mass_vs_mm_train": 0,
       "raw_friction_vs_mm_train": 0,
       "raw_stiffness_vs_mm_train": 0,

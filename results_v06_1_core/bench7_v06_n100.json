@@ -6,12 +6,13 @@
   "per_ray_id_0p25mm_verification_n30": {
     "n_verified_shapes": 30,
     "total_matched_rays": 14700,
+    "total_both_hit_rays": 3144,
     "mean_hit_miss_agreement_pct": 100.0,
     "min_hit_miss_agreement_pct": 100.0,
     "total_missed_by_coarse": 0,
     "total_false_hit_by_coarse": 0,
-    "worst_p50_depth_diff_mm": 6.103515620692335e-05,
-    "worst_p99_depth_diff_mm": 9.059906019848185e-05,
+    "worst_shape_level_p50_depth_diff_mm": 6.103515620692335e-05,
+    "worst_shape_level_p99_depth_diff_mm": 9.059906019848185e-05,
     "worst_max_depth_diff_mm": 9.059906019848185e-05
   },
   "scope_note": "Evaluates CSG geometric cavity discovery and SDF fidelity using multi-view depth rays + simulated GT SDF normals (not depth-only); MuJoCo collision uses outer envelopes with cavity-carved inertia.",
@@ -64,8 +65,8 @@
       "n_obs": 50,
       "mean_diff": 88.58333333333334,
       "ci95": [
-        84.71666666666667,
-        91.78375
+        84.71666666666665,
+        91.78374999999998
       ],
       "excludes_zero": true
     },
@@ -85,17 +86,17 @@
       "mean_diff": -12.95,
       "ci95": [
         -18.23375,
-        -7.816666666666668
+        -7.816666666666667
       ],
       "excludes_zero": true
     },
     "Physel_minus_RayTSDF_IO_all100_pp": {
-      "n_units": 100,
+      "n_units": 85,
       "n_obs": 100,
       "mean_diff": 17.49375,
       "ci95": [
-        16.190624999999997,
-        18.768828125
+        15.759296875,
+        19.10625
       ],
       "excludes_zero": true
     }
@@ -129,7 +130,7 @@
         "depth_diff_p99_mm": 8.487701413928406e-05,
         "depth_diff_max_mm": 8.487701413928406e-05
       },
-      "fit_time_s": 31.237365955952555
+      "fit_time_s": 32.49304239498451
     },
     {
       "shape_id": "hollow_cup_001",
@@ -159,7 +160,7 @@
         "depth_diff_p99_mm": 8.77380370023495e-05,
         "depth_diff_max_mm": 8.77380370023495e-05
       },
-      "fit_time_s": 24.96100905491039
+      "fit_time_s": 32.08150159101933
     },
     {
       "shape_id": "hollow_cup_002",
@@ -189,7 +190,7 @@
         "depth_diff_p99_mm": 8.583068844547626e-05,
         "depth_diff_max_mm": 8.583068844547626e-05
       },
-      "fit_time_s": 45.32868334907107
+      "fit_time_s": 50.213416060083546
     },
     {
       "shape_id": "hollow_cup_003",
@@ -219,7 +220,7 @@
         "depth_diff_p99_mm": 8.106231697002642e-05,
         "depth_diff_max_mm": 8.106231697002642e-05
       },
-      "fit_time_s": 28.54150755389128
+      "fit_time_s": 37.22171804995742
     },
     {
       "shape_id": "hollow_cup_004",
@@ -249,7 +250,7 @@
         "depth_diff_p99_mm": 8.392333983309186e-05,
         "depth_diff_max_mm": 8.392333983309186e-05
       },
-      "fit_time_s": 25.371910794987343
+      "fit_time_s": 33.30239037598949
     },
     {
       "shape_id": "hollow_cup_005",
@@ -279,7 +280,7 @@
         "depth_diff_p99_mm": 9.059906008745955e-05,
         "depth_diff_max_mm": 9.059906008745955e-05
       },
-      "fit_time_s": 36.812686754972674
+      "fit_time_s": 30.7785725510912
     },
     {
       "shape_id": "hollow_cup_006",
@@ -309,7 +310,7 @@
         "depth_diff_p99_mm": 9.059906019848185e-05,
         "depth_diff_max_mm": 9.059906019848185e-05
       },
-      "fit_time_s": 32.4236851510359
+      "fit_time_s": 34.329303390928544
     },
     {
       "shape_id": "hollow_cup_007",
@@ -339,7 +340,7 @@
         "depth_diff_p99_mm": 8.773803705786065e-05,
         "depth_diff_max_mm": 8.773803705786065e-05
       },
-      "fit_time_s": 41.87570086994674
+      "fit_time_s": 42.16196512908209
     },
     {
       "shape_id": "hollow_cup_008",
@@ -369,7 +370,7 @@
         "depth_diff_p99_mm": 8.67843628071796e-05,
         "depth_diff_max_mm": 8.67843628071796e-05
       },
-      "fit_time_s": 96.75152742606588
+      "fit_time_s": 93.78896985005122
     },
     {
       "shape_id": "hollow_cup_009",
@@ -399,7 +400,7 @@
         "depth_diff_p99_mm": 8.678436286269076e-05,
         "depth_diff_max_mm": 8.678436286269076e-05
       },
-      "fit_time_s": 90.31203515594825
+      "fit_time_s": 85.47121028706897
     },
     {
       "shape_id": "hollow_cup_010",
@@ -419,7 +420,7 @@
       "gt_rim_open_sdf_mm": 14.899685810518779,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 23.67424163792748
+      "fit_time_s": 27.603786227060482
     },
     {
       "shape_id": "hollow_cup_011",
@@ -439,7 +440,7 @@
       "gt_rim_open_sdf_mm": 4.812007029751708,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 47.28670951304957
+      "fit_time_s": 54.05270865699276
     },
     {
       "shape_id": "hollow_cup_012",
@@ -459,7 +460,7 @@
       "gt_rim_open_sdf_mm": 15.126462065356609,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 30.60560157697182
+      "fit_time_s": 25.274678936926648
     },
     {
       "shape_id": "hollow_cup_013",
@@ -479,7 +480,7 @@
       "gt_rim_open_sdf_mm": 15.714490887171245,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 37.772282616002485
+      "fit_time_s": 31.98172906099353
     },
     {
       "shape_id": "hollow_cup_014",
@@ -499,7 +500,7 @@
       "gt_rim_open_sdf_mm": 17.98401387013665,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 79.71650953695644
+      "fit_time_s": 69.34389791300055
     },
     {
       "shape_id": "hollow_cup_015",
@@ -519,7 +520,7 @@
       "gt_rim_open_sdf_mm": 14.757629819590813,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 63.277518243994564
+      "fit_time_s": 64.01047838991508
     },
     {
       "shape_id": "hollow_cup_016",
@@ -539,7 +540,7 @@
       "gt_rim_open_sdf_mm": 14.925350465364708,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 29.5326576520456
+      "fit_time_s": 24.461111429031007
     },
     {
       "shape_id": "hollow_cup_017",
@@ -559,7 +560,7 @@
       "gt_rim_open_sdf_mm": 15.081494127320404,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 24.023866200004704
+      "fit_time_s": 23.150397027959116
     },
     {
       "shape_id": "hollow_cup_018",
@@ -579,7 +580,7 @@
       "gt_rim_open_sdf_mm": 16.334614613743497,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 57.96635430492461
+      "fit_time_s": 74.79299581993837
     },
     {
       "shape_id": "hollow_cup_019",
@@ -599,7 +600,7 @@
       "gt_rim_open_sdf_mm": 12.634287048283586,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 42.34030909999274
+      "fit_time_s": 56.244281760999
     },
     {
       "shape_id": "hollow_cup_020",
@@ -619,7 +620,7 @@
       "gt_rim_open_sdf_mm": 28.450008746550612,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 23.495796979987063
+      "fit_time_s": 25.960034358897246
     },
     {
       "shape_id": "hollow_cup_021",
@@ -639,7 +640,7 @@
       "gt_rim_open_sdf_mm": 4.103904163266718,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 77.69526848895475
+      "fit_time_s": 73.56623424007557
     },
     {
       "shape_id": "hollow_cup_022",
@@ -659,7 +660,7 @@
       "gt_rim_open_sdf_mm": 32.56232695429517,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 33.013684973004274
+      "fit_time_s": 51.130623267032206
     },
     {
       "shape_id": "hollow_cup_023",
@@ -679,7 +680,7 @@
       "gt_rim_open_sdf_mm": 5.519448728871487,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 80.96096133696847
+      "fit_time_s": 68.45148437202442
     },
     {
       "shape_id": "hollow_cup_024",
@@ -699,7 +700,7 @@
       "gt_rim_open_sdf_mm": 16.797910896712043,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 88.82877276500221
+      "fit_time_s": 80.56421393505298
     },
     {
       "shape_id": "hollow_bowl_025",
@@ -729,7 +730,7 @@
         "depth_diff_p99_mm": 8.773803716888295e-05,
         "depth_diff_max_mm": 8.773803716888295e-05
       },
-      "fit_time_s": 40.475069658015855
+      "fit_time_s": 45.696765325032175
     },
     {
       "shape_id": "hollow_bowl_026",
@@ -759,7 +760,7 @@
         "depth_diff_p99_mm": 8.67843628071796e-05,
         "depth_diff_max_mm": 8.67843628071796e-05
       },
-      "fit_time_s": 47.02045043592807
+      "fit_time_s": 45.06774442899041
     },
     {
       "shape_id": "hollow_bowl_027",
@@ -789,7 +790,7 @@
         "depth_diff_p99_mm": 8.296966558241081e-05,
         "depth_diff_max_mm": 8.296966558241081e-05
       },
-      "fit_time_s": 26.73875347606372
+      "fit_time_s": 24.3153938309988
     },
     {
       "shape_id": "hollow_bowl_028",
@@ -819,7 +820,7 @@
         "depth_diff_p99_mm": 7.534027102185092e-05,
         "depth_diff_max_mm": 7.534027102185092e-05
       },
-      "fit_time_s": 48.62543180398643
+      "fit_time_s": 57.081221945001744
     },
     {
       "shape_id": "hollow_bowl_029",
@@ -849,7 +850,7 @@
         "depth_diff_p99_mm": 8.67843628071796e-05,
         "depth_diff_max_mm": 8.67843628071796e-05
       },
-      "fit_time_s": 28.037156695965677
+      "fit_time_s": 25.343387390021235
     },
     {
       "shape_id": "hollow_bowl_030",
@@ -879,7 +880,7 @@
         "depth_diff_p99_mm": 8.96453858367785e-05,
         "depth_diff_max_mm": 8.96453858367785e-05
       },
-      "fit_time_s": 37.552507938002236
+      "fit_time_s": 44.77843679301441
     },
     {
       "shape_id": "hollow_bowl_031",
@@ -909,7 +910,7 @@
         "depth_diff_p99_mm": 8.964538567024505e-05,
         "depth_diff_max_mm": 8.964538567024505e-05
       },
-      "fit_time_s": 11.90174679493066
+      "fit_time_s": 17.53479031601455
     },
     {
       "shape_id": "hollow_bowl_032",
@@ -939,7 +940,7 @@
         "depth_diff_p99_mm": 8.010864260832307e-05,
         "depth_diff_max_mm": 8.010864260832307e-05
       },
-      "fit_time_s": 16.598441043053754
+      "fit_time_s": 15.004506664932705
     },
     {
       "shape_id": "hollow_bowl_033",
@@ -969,7 +970,7 @@
         "depth_diff_p99_mm": 8.201599133172977e-05,
         "depth_diff_max_mm": 8.201599133172977e-05
       },
-      "fit_time_s": 35.236704992945306
+      "fit_time_s": 35.128572570043616
     },
     {
       "shape_id": "hollow_bowl_034",
@@ -999,7 +1000,7 @@
         "depth_diff_p99_mm": 9.059905997643725e-05,
         "depth_diff_max_mm": 9.059905997643725e-05
       },
-      "fit_time_s": 26.84932980593294
+      "fit_time_s": 25.581277915043756
     },
     {
       "shape_id": "hollow_bowl_035",
@@ -1019,7 +1020,7 @@
       "gt_rim_open_sdf_mm": 16.545448587231192,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 27.894298300961964
+      "fit_time_s": 30.20408952096477
     },
     {
       "shape_id": "hollow_bowl_036",
@@ -1039,7 +1040,7 @@
       "gt_rim_open_sdf_mm": 3.3466268356488054,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 44.385966200963594
+      "fit_time_s": 40.47185248392634
     },
     {
       "shape_id": "hollow_bowl_037",
@@ -1059,7 +1060,7 @@
       "gt_rim_open_sdf_mm": 7.297695863830687,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 24.854983985074796
+      "fit_time_s": 27.90319712308701
     },
     {
       "shape_id": "hollow_bowl_038",
@@ -1079,7 +1080,7 @@
       "gt_rim_open_sdf_mm": 5.079422549340299,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 40.13504612899851
+      "fit_time_s": 34.6714481030358
     },
     {
       "shape_id": "hollow_bowl_039",
@@ -1099,7 +1100,7 @@
       "gt_rim_open_sdf_mm": 10.303385297929603,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 30.222615121048875
+      "fit_time_s": 23.9433246179251
     },
     {
       "shape_id": "hollow_bowl_040",
@@ -1119,7 +1120,7 @@
       "gt_rim_open_sdf_mm": 13.009647186466793,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 42.54009468795266
+      "fit_time_s": 51.61837191309314
     },
     {
       "shape_id": "hollow_bowl_041",
@@ -1139,7 +1140,7 @@
       "gt_rim_open_sdf_mm": 8.774530438383797,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 49.48372653196566
+      "fit_time_s": 48.52490876603406
     },
     {
       "shape_id": "hollow_bowl_042",
@@ -1159,7 +1160,7 @@
       "gt_rim_open_sdf_mm": 3.8178859485585512,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 56.42230164306238
+      "fit_time_s": 43.948392368038185
     },
     {
       "shape_id": "hollow_bowl_043",
@@ -1179,7 +1180,7 @@
       "gt_rim_open_sdf_mm": 5.798305979178312,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 28.22752648999449
+      "fit_time_s": 31.269052378018387
     },
     {
       "shape_id": "hollow_bowl_044",
@@ -1199,7 +1200,7 @@
       "gt_rim_open_sdf_mm": 1.3686336589169554,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 27.699600690975785
+      "fit_time_s": 35.85000365099404
     },
     {
       "shape_id": "hollow_bowl_045",
@@ -1219,7 +1220,7 @@
       "gt_rim_open_sdf_mm": 4.634016711217104,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 36.11957759503275
+      "fit_time_s": 44.61064976500347
     },
     {
       "shape_id": "hollow_bowl_046",
@@ -1239,7 +1240,7 @@
       "gt_rim_open_sdf_mm": 11.67711570718738,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 39.527830388979055
+      "fit_time_s": 47.12462449702434
     },
     {
       "shape_id": "hollow_bowl_047",
@@ -1259,7 +1260,7 @@
       "gt_rim_open_sdf_mm": 15.801649514896043,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 29.007740073953755
+      "fit_time_s": 43.80483396304771
     },
     {
       "shape_id": "hollow_bowl_048",
@@ -1279,7 +1280,7 @@
       "gt_rim_open_sdf_mm": 3.2437298031497876,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 35.59528537397273
+      "fit_time_s": 27.961163151077926
     },
     {
       "shape_id": "hollow_bowl_049",
@@ -1299,7 +1300,7 @@
       "gt_rim_open_sdf_mm": 9.064390269308197,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 26.55086024303455
+      "fit_time_s": 33.42702419497073
     },
     {
       "shape_id": "solid_box_050",
@@ -1319,7 +1320,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 4.33081694401335
+      "fit_time_s": 3.8786230450496078
     },
     {
       "shape_id": "solid_box_051",
@@ -1339,7 +1340,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.0896671490045264
+      "fit_time_s": 3.9781340750632808
     },
     {
       "shape_id": "solid_box_052",
@@ -1359,7 +1360,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.3065749859670177
+      "fit_time_s": 3.8664644920499995
     },
     {
       "shape_id": "solid_box_053",
@@ -1379,7 +1380,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.606522690039128
+      "fit_time_s": 5.572437915019691
     },
     {
       "shape_id": "solid_box_054",
@@ -1399,7 +1400,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.0454384119948372
+      "fit_time_s": 5.0057466010330245
     },
     {
       "shape_id": "solid_box_055",
@@ -1419,7 +1420,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 1.9103239059913903
+      "fit_time_s": 4.444542073993944
     },
     {
       "shape_id": "solid_box_056",
@@ -1439,7 +1440,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 5.690498862997629
+      "fit_time_s": 8.013173101004213
     },
     {
       "shape_id": "solid_box_057",
@@ -1459,7 +1460,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.6393264409853145
+      "fit_time_s": 4.327439556946047
     },
     {
       "shape_id": "solid_box_058",
@@ -1479,7 +1480,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.3334038939792663
+      "fit_time_s": 3.376890572020784
     },
     {
       "shape_id": "solid_box_059",
@@ -1499,7 +1500,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 6.433629331062548
+      "fit_time_s": 10.181704694987275
     },
     {
       "shape_id": "solid_box_060",
@@ -1519,7 +1520,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 5.852960998076014
+      "fit_time_s": 9.791365986922756
     },
     {
       "shape_id": "solid_box_061",
@@ -1539,7 +1540,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.5708309969631955
+      "fit_time_s": 2.5035264919279143
     },
     {
       "shape_id": "solid_box_062",
@@ -1559,7 +1560,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.030161725007929
+      "fit_time_s": 1.869600353995338
     },
     {
       "shape_id": "solid_box_063",
@@ -1579,7 +1580,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.7588402059627697
+      "fit_time_s": 4.968258396955207
     },
     {
       "shape_id": "solid_box_064",
@@ -1599,7 +1600,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.923359947046265
+      "fit_time_s": 3.969868049956858
     },
     {
       "shape_id": "solid_l_bracket_065",
@@ -1619,7 +1620,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 42.56699338904582
+      "fit_time_s": 59.878428636002354
     },
     {
       "shape_id": "solid_l_bracket_066",
@@ -1639,7 +1640,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 36.60195764596574
+      "fit_time_s": 60.58318072394468
     },
     {
       "shape_id": "solid_l_bracket_067",
@@ -1659,7 +1660,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 47.11999755492434
+      "fit_time_s": 71.49197240301874
     },
     {
       "shape_id": "solid_l_bracket_068",
@@ -1679,7 +1680,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 43.00210217596032
+      "fit_time_s": 59.964883837033994
     },
     {
       "shape_id": "solid_l_bracket_069",
@@ -1699,7 +1700,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 43.725156393949874
+      "fit_time_s": 75.47193267697003
     },
     {
       "shape_id": "solid_l_bracket_070",
@@ -1719,7 +1720,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 51.045869965921156
+      "fit_time_s": 67.68451635900419
     },
     {
       "shape_id": "solid_l_bracket_071",
@@ -1739,7 +1740,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 41.36789997701999
+      "fit_time_s": 89.3143678479828
     },
     {
       "shape_id": "solid_l_bracket_072",
@@ -1759,7 +1760,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 46.15215724206064
+      "fit_time_s": 55.377585925976746
     },
     {
       "shape_id": "solid_l_bracket_073",
@@ -1779,7 +1780,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 39.36286899494007
+      "fit_time_s": 80.85022280109115
     },
     {
       "shape_id": "solid_l_bracket_074",
@@ -1799,7 +1800,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 63.962536887964234
+      "fit_time_s": 72.34830191091169
     },
     {
       "shape_id": "solid_t_block_075",
@@ -1819,7 +1820,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 5.318910344038159
+      "fit_time_s": 4.037405929993838
     },
     {
       "shape_id": "solid_t_block_076",
@@ -1839,7 +1840,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 10.168998789042234
+      "fit_time_s": 5.067649821052328
     },
     {
       "shape_id": "solid_t_block_077",
@@ -1859,7 +1860,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 4.208349614054896
+      "fit_time_s": 3.4461207049898803
     },
     {
       "shape_id": "solid_t_block_078",
@@ -1879,7 +1880,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.786678364034742
+      "fit_time_s": 5.130698569933884
     },
     {
       "shape_id": "solid_t_block_079",
@@ -1899,7 +1900,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.6945514649851248
+      "fit_time_s": 3.4551825440721586
     },
     {
       "shape_id": "solid_t_block_080",
@@ -1919,7 +1920,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 5.007348321960308
+      "fit_time_s": 7.804473645053804
     },
     {
       "shape_id": "solid_t_block_081",
@@ -1939,7 +1940,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.2248307650443166
+      "fit_time_s": 5.665981351048686
     },
     {
       "shape_id": "solid_t_block_082",
@@ -1959,7 +1960,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.9984603319317102
+      "fit_time_s": 9.632462696987204
     },
     {
       "shape_id": "solid_t_block_083",
@@ -1979,7 +1980,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.5508669540286064
+      "fit_time_s": 8.593777835951187
     },
     {
       "shape_id": "solid_t_block_084",
@@ -1999,7 +2000,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": null,
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.1582118390360847
+      "fit_time_s": 11.681623865035363
     },
     {
       "shape_id": "solid_cup_envelope_085",
@@ -2029,7 +2030,7 @@
         "depth_diff_p99_mm": 8.487701413928406e-05,
         "depth_diff_max_mm": 8.487701413928406e-05
       },
-      "fit_time_s": 5.654881810070947
+      "fit_time_s": 5.226667491020635
     },
     {
       "shape_id": "solid_cup_envelope_086",
@@ -2059,7 +2060,7 @@
         "depth_diff_p99_mm": 8.77380370023495e-05,
         "depth_diff_max_mm": 8.77380370023495e-05
       },
-      "fit_time_s": 5.5843584859976545
+      "fit_time_s": 7.622941087000072
     },
     {
       "shape_id": "solid_cup_envelope_087",
@@ -2089,7 +2090,7 @@
         "depth_diff_p99_mm": 8.583068844547626e-05,
         "depth_diff_max_mm": 8.583068844547626e-05
       },
-      "fit_time_s": 6.955355084966868
+      "fit_time_s": 6.507352287997492
     },
     {
       "shape_id": "solid_cup_envelope_088",
@@ -2119,7 +2120,7 @@
         "depth_diff_p99_mm": 8.201599122070746e-05,
         "depth_diff_max_mm": 8.201599122070746e-05
       },
-      "fit_time_s": 3.517382314079441
+      "fit_time_s": 2.2089814570499584
     },
     {
       "shape_id": "solid_cup_envelope_089",
@@ -2149,7 +2150,7 @@
         "depth_diff_p99_mm": 8.392333983309186e-05,
         "depth_diff_max_mm": 8.392333983309186e-05
       },
-      "fit_time_s": 2.672186165000312
+      "fit_time_s": 2.940369497053325
     },
     {
       "shape_id": "solid_cup_envelope_090",
@@ -2179,7 +2180,7 @@
         "depth_diff_p99_mm": 9.059906008745955e-05,
         "depth_diff_max_mm": 9.059906008745955e-05
       },
-      "fit_time_s": 2.331247222959064
+      "fit_time_s": 2.4277944850036874
     },
     {
       "shape_id": "solid_cup_envelope_091",
@@ -2209,7 +2210,7 @@
         "depth_diff_p99_mm": 9.059906019848185e-05,
         "depth_diff_max_mm": 9.059906019848185e-05
       },
-      "fit_time_s": 4.734233853057958
+      "fit_time_s": 2.447711778921075
     },
     {
       "shape_id": "solid_cup_envelope_092",
@@ -2239,7 +2240,7 @@
         "depth_diff_p99_mm": 8.964538578126735e-05,
         "depth_diff_max_mm": 8.964538578126735e-05
       },
-      "fit_time_s": 6.292588810902089
+      "fit_time_s": 2.405809517018497
     },
     {
       "shape_id": "solid_bowl_envelope_093",
@@ -2269,7 +2270,7 @@
         "depth_diff_p99_mm": 8.964538567024505e-05,
         "depth_diff_max_mm": 8.964538567024505e-05
       },
-      "fit_time_s": 4.333117522997782
+      "fit_time_s": 3.1147701969603077
     },
     {
       "shape_id": "solid_bowl_envelope_094",
@@ -2299,7 +2300,7 @@
         "depth_diff_p99_mm": 8.296966552689966e-05,
         "depth_diff_max_mm": 8.296966552689966e-05
       },
-      "fit_time_s": 1.4071919999551028
+      "fit_time_s": 1.802186939981766
     },
     {
       "shape_id": "solid_bowl_envelope_095",
@@ -2319,7 +2320,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": "hollow_bowl_027",
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 3.742621765937656
+      "fit_time_s": 1.2048344749491662
     },
     {
       "shape_id": "solid_bowl_envelope_096",
@@ -2339,7 +2340,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": "hollow_bowl_028",
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 0.831436380976811
+      "fit_time_s": 2.5184836230473593
     },
     {
       "shape_id": "solid_bowl_envelope_097",
@@ -2359,7 +2360,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": "hollow_bowl_029",
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.1120457609649748
+      "fit_time_s": 1.8046826899517328
     },
     {
       "shape_id": "solid_bowl_envelope_098",
@@ -2379,7 +2380,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": "hollow_bowl_030",
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 2.5322594409808517
+      "fit_time_s": 1.1654322480317205
     },
     {
       "shape_id": "solid_bowl_envelope_099",
@@ -2399,7 +2400,7 @@
       "gt_rim_open_sdf_mm": null,
       "matched_hollow_shape_id": "hollow_bowl_031",
       "per_ray_verify_0p25mm": null,
-      "fit_time_s": 1.9312032599700615
+      "fit_time_s": 2.5863199199084193
     }
   ]
 }

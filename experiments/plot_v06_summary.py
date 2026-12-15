@@ -48,7 +48,7 @@ def make_figures(root: Path, version: str = "v06_1") -> None:
     ax = axes[0, 0]
     b4_order = [
         ("PointCloud_Summary", "PointCloud\n(Geom)", "#999999"),
-        ("3DGS_Summary", "3DGS\n(Geom)", "#999999"),
+        ("3DGS_Summary", "Gaussian\n(Geom)", "#999999"),
         ("Static_URDF", "URDF\n(Open)", "#56B4E9"),
         ("Blender_Code", "Blender\n(Open)", "#E69F00"),
         ("Physel3D_OpenLoop", "Physel-3D\n(Open)", "#0072B2"),

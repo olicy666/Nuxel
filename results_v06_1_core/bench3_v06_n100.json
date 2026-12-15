@@ -18,9 +18,11 @@
   },
   "n_cases": 100,
   "independent_path_parity_check": {
+    "total_integration_steps_checked": 32188,
     "max_force_diff_n": 7.105427357601002e-15,
     "max_traj_mae_diff_mm": 1.3300471835009375e-13,
-    "max_per_step_3d_traj_diff_mm": 1.3463600052204709e-12,
+    "max_all_integration_step_3d_traj_diff_clean_mm": 1.3463600052204709e-12,
+    "max_all_integration_step_3d_traj_diff_noisy15_mm": 8.192597790804524e-13,
     "within_1mm_equivalence_margin": true
   },
   "aggregate": {
@@ -119,7 +121,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 311,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -170,7 +174,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 311,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -221,7 +227,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -272,7 +280,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.7755575615628914e-14,
+      "n_integration_steps_per_rollout": 205,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.7755575615628914e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.6653345369377348e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -323,7 +333,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 205,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -374,7 +386,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -425,7 +439,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 126,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -476,7 +492,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 126,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -527,7 +545,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -578,7 +598,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 104,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -629,7 +651,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 104,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -680,7 +704,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -731,7 +757,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 117,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -782,7 +810,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 5.000338538839874e-13,
+      "n_integration_steps_per_rollout": 119,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 5.000338538839874e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 8.469999434971913e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -833,7 +863,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -884,7 +916,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 103,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -935,7 +969,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 100,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -986,7 +1022,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1037,7 +1075,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 133,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1088,7 +1128,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.5447867175859905e-13,
+      "n_integration_steps_per_rollout": 105,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.5447867175859905e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.1102230246251565e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1139,7 +1181,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -1190,7 +1234,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 8.326672684688674e-14,
+      "n_integration_steps_per_rollout": 105,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 8.326672684688674e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.3877787807814457e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1241,7 +1287,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 3.402889035897036e-13,
+      "n_integration_steps_per_rollout": 103,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 3.402889035897036e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.8609792490763984e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1292,7 +1340,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1343,7 +1393,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 135,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1394,7 +1446,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 5.551115123125783e-14,
+      "n_integration_steps_per_rollout": 283,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 5.594315114139762e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.962615573354719e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1445,7 +1499,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1496,7 +1552,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 186,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -1547,7 +1605,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 99,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -1598,7 +1658,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1649,7 +1711,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.7755575615628914e-14,
+      "n_integration_steps_per_rollout": 124,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.7755575615628914e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1700,7 +1764,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 3.727032294452644e-13,
+      "n_integration_steps_per_rollout": 337,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 3.7904402627041595e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 5.991605307709952e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1751,7 +1817,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1802,7 +1870,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 122,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1853,7 +1923,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 8.441528768080325e-14,
+      "n_integration_steps_per_rollout": 233,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 8.694409141350493e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 9.93498412932028e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1904,7 +1976,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -1955,7 +2029,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 168,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.3877787807814457e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -2006,7 +2082,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 6.206335383118183e-14,
+      "n_integration_steps_per_rollout": 157,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 6.206335383118183e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 3.538155541877297e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2057,7 +2135,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2108,7 +2188,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 104,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -2159,7 +2241,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 112,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -2210,7 +2294,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2261,7 +2347,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 152,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2312,7 +2400,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 8.777083671441753e-14,
+      "n_integration_steps_per_rollout": 237,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 8.777083671441753e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.5328517645723045e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2363,7 +2453,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2414,7 +2506,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 197,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -2465,7 +2559,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 9.639819490876586e-14,
+      "n_integration_steps_per_rollout": 153,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 9.639819490876586e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 3.469446951953614e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2516,7 +2612,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2567,7 +2665,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 173,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2618,7 +2718,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 5.594315114139762e-14,
+      "n_integration_steps_per_rollout": 253,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 5.594315114139762e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.443059973708341e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2669,7 +2771,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2720,7 +2824,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 265,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 5.551115123125783e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2771,7 +2877,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 331,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2822,7 +2930,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2873,7 +2983,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.7755575615628914e-14,
+      "n_integration_steps_per_rollout": 146,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.7755575615628914e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 6.938893903907228e-15,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2924,7 +3036,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 1.3329179921125023e-13,
+      "n_integration_steps_per_rollout": 296,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.3329179921125023e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -2975,7 +3089,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3026,7 +3142,9 @@
       "suite": "cross_gravity",
       "task": "lift_to_target",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 1.3877787807814457e-14,
+      "n_integration_steps_per_rollout": 391,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.3877787807814457e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 6.938893903907228e-15,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3077,7 +3195,9 @@
       "suite": "cross_gravity",
       "task": "push_without_overshoot",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 186,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3128,7 +3248,9 @@
       "suite": "cross_gravity",
       "task": "free_drop_prediction",
       "scale": 1.0,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3179,7 +3301,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 1.0779119814351363,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 131,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.163336342344337e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3230,7 +3354,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 0.969795458068524,
-      "per_step_dimless_vs_si_max_diff_mm": 6.437857749532317e-13,
+      "n_integration_steps_per_rollout": 124,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 6.437857749532317e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -3281,7 +3407,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "free_drop_prediction",
       "scale": 1.968050045284217,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 4.440892098500626e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.440892098500626e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -3332,7 +3460,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 1.7152368056087637,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 165,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3383,7 +3513,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 1.941184334128983,
-      "per_step_dimless_vs_si_max_diff_mm": 1.3463600052204709e-12,
+      "n_integration_steps_per_rollout": 176,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.3463600052204709e-12,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 5.275385075650455e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3434,7 +3566,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "free_drop_prediction",
       "scale": 1.4420799743150106,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -3485,7 +3619,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 1.3907895577968512,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 149,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3536,7 +3672,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 1.433726968381695,
-      "per_step_dimless_vs_si_max_diff_mm": 5.071092543272167e-13,
+      "n_integration_steps_per_rollout": 151,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 5.224024053540252e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 8.192597790804524e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3587,7 +3725,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "free_drop_prediction",
       "scale": 1.3972482935434738,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -3638,7 +3778,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 1.188826349131039,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 138,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.1102230246251565e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 3.3306690738754696e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3689,7 +3831,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 1.107610702710322,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 133,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3740,7 +3884,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "free_drop_prediction",
       "scale": 1.4269226280059522,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -3791,7 +3937,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 1.7815038901689322,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 168,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3842,7 +3990,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 0.7041460258672992,
-      "per_step_dimless_vs_si_max_diff_mm": 3.47014077196894e-13,
+      "n_integration_steps_per_rollout": 106,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 4.3138495671084387e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 3.8310298722988283e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3893,7 +4043,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "free_drop_prediction",
       "scale": 1.3556879314410932,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -3944,7 +4096,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 0.665175718174645,
-      "per_step_dimless_vs_si_max_diff_mm": 6.938893903907228e-14,
+      "n_integration_steps_per_rollout": 103,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 6.938893903907228e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -3995,7 +4149,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 1.5370608394076581,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1443916996305594e-13,
+      "n_integration_steps_per_rollout": 156,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.1443916996305594e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.8041124150158794e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4046,7 +4202,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "free_drop_prediction",
       "scale": 1.3957558006114485,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4097,7 +4255,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "lift_to_target",
       "scale": 1.8894302856624672,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 173,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4148,7 +4308,9 @@
       "suite": "cross_scale_exact_sim",
       "task": "push_without_overshoot",
       "scale": 1.6628557440800857,
-      "per_step_dimless_vs_si_max_diff_mm": 6.206335383118183e-14,
+      "n_integration_steps_per_rollout": 163,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 6.938893903907228e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 5.721958498152797e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4199,7 +4361,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 1.8369282124848254,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 4.440892098500626e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.440892098500626e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4250,7 +4414,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 0.6229628436296782,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 100,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4301,7 +4467,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "push_without_overshoot",
       "scale": 0.5764002994375517,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 96,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4352,7 +4520,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 1.7862606651215747,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 4.440892098500626e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.440892098500626e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4403,7 +4573,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 1.9956735991022578,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 178,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4454,7 +4626,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "push_without_overshoot",
       "scale": 1.7413563203871076,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 167,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4505,7 +4679,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 1.3385274172160626,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4556,7 +4732,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 1.712289720400566,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 165,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4607,7 +4785,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "push_without_overshoot",
       "scale": 0.9779758714135292,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 125,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4658,7 +4838,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 0.7714012938430528,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4709,7 +4891,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 1.7773991179369917,
-      "per_step_dimless_vs_si_max_diff_mm": 2.7755575615628914e-14,
+      "n_integration_steps_per_rollout": 168,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.7755575615628914e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.7755575615628914e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4760,7 +4944,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "push_without_overshoot",
       "scale": 1.697580506624291,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 164,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4811,7 +4997,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 1.1821124872431208,
-      "per_step_dimless_vs_si_max_diff_mm": 2.220446049250313e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 2.220446049250313e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4862,7 +5050,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 1.1896430526681976,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 138,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -4913,7 +5103,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "push_without_overshoot",
       "scale": 1.704397558786861,
-      "per_step_dimless_vs_si_max_diff_mm": 7.850462293418876e-14,
+      "n_integration_steps_per_rollout": 165,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 7.850462293418876e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.388541835720876e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -4964,7 +5156,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 1.8939171566901325,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 4.440892098500626e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 4.440892098500626e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -5015,7 +5209,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 0.957385736909586,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 123,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.1102230246251565e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 5.551115123125783e-14,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -5066,7 +5262,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "push_without_overshoot",
       "scale": 1.4801717754507187,
-      "per_step_dimless_vs_si_max_diff_mm": 0.0,
+      "n_integration_steps_per_rollout": 154,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 0.0,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 0.0,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,
@@ -5117,7 +5315,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "free_drop_prediction",
       "scale": 0.7147900244644683,
-      "per_step_dimless_vs_si_max_diff_mm": 1.1102230246251565e-13,
+      "n_integration_steps_per_rollout": 150,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 1.1102230246251565e-13,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 2.220446049250313e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": true,
@@ -5168,7 +5368,9 @@
       "suite": "cross_scale_material_preserving",
       "task": "lift_to_target",
       "scale": 1.379597124161406,
-      "per_step_dimless_vs_si_max_diff_mm": 5.551115123125783e-14,
+      "n_integration_steps_per_rollout": 148,
+      "all_step_dimless_vs_si_max_diff_clean_mm": 5.551115123125783e-14,
+      "all_step_dimless_vs_si_max_diff_noisy15_mm": 1.6653345369377348e-13,
       "clean": {
         "Earth-Hardcoded (w/o PhysicsField)": {
           "passed": false,

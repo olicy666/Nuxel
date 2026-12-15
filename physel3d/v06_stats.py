@@ -161,36 +161,40 @@ def paired_bootstrap_ci(
     if clusters is not None:
         cl_arr = np.asarray(clusters)
         uniq = list(dict.fromkeys(cl_arr.tolist()))
-        cl_diffs = np.array([float(np.mean(diffs[cl_arr == c])) for c in uniq], dtype=float)
-        cl_strata = (
+        unit_sums = np.array([float(np.sum(diffs[cl_arr == c])) for c in uniq], dtype=float)
+        unit_sizes = np.array([int(np.sum(cl_arr == c)) for c in uniq], dtype=float)
+        unit_strata = (
             [str(strata[int(np.where(cl_arr == c)[0][0])]) for c in uniq]
             if strata is not None
             else None
         )
-        unit_diffs = cl_diffs
-        unit_strata = cl_strata
     else:
-        unit_diffs = diffs
+        unit_sums = diffs
+        unit_sizes = np.ones(len(diffs), dtype=float)
         unit_strata = [str(s) for s in strata] if strata is not None else None
 
-    n_units = len(unit_diffs)
+    n_units = len(unit_sums)
     rng = np.random.default_rng(seed)
-    boot = np.empty(n_boot, dtype=float)
     if unit_strata is None:
         idx = rng.integers(0, n_units, size=(n_boot, n_units))
-        boot = np.mean(unit_diffs[idx], axis=1)
+        boot = np.sum(unit_sums[idx], axis=1) / np.sum(unit_sizes[idx], axis=1)
     else:
         st_arr = np.asarray(unit_strata)
         uniq_s = list(dict.fromkeys(unit_strata))
-        groups = [unit_diffs[st_arr == s] for s in uniq_s]
-        weights = np.array([len(g) / float(n_units) for g in groups], dtype=float)
-        boot[:] = 0.0
-        for g, w in zip(groups, weights):
-            idx = rng.integers(0, len(g), size=(n_boot, len(g)))
-            boot += w * np.mean(g[idx], axis=1)
+        tot_num = np.zeros(n_boot, dtype=float)
+        tot_den = np.zeros(n_boot, dtype=float)
+        for s in uniq_s:
+            m = st_arr == s
+            s_sums = unit_sums[m]
+            s_sizes = unit_sizes[m]
+            k_s = len(s_sums)
+            idx = rng.integers(0, k_s, size=(n_boot, k_s))
+            tot_num += np.sum(s_sums[idx], axis=1)
+            tot_den += np.sum(s_sizes[idx], axis=1)
+        boot = tot_num / tot_den
 
     lo, hi = np.percentile(boot, [2.5, 97.5])
-    mean_diff = float(np.mean(unit_diffs))
+    mean_diff = float(np.mean(diffs))
     return {
         "n_units": int(n_units),
         "n_obs": int(len(diffs)),
@@ -203,25 +207,63 @@ def paired_bootstrap_ci(
 def cluster_bootstrap_mean_ci95(
     vals: Sequence[float],
     clusters: Sequence[str],
+    strata: Sequence[str] | None = None,
     n_boot: int = 10000,
     seed: int = 202606,
 ) -> dict[str, Any]:
-    """Cluster-resampled percentile bootstrap 95% CI for a single-method mean (handles correlated twin pairs)."""
+    """Stratified case-weighted cluster-resampled percentile bootstrap 95% CI (exact ratio estimator for unequal cluster sizes).
+
+    Preserves all observations within each sampled cluster and computes
+    `sum(n_c * mean_c) / sum(n_c)`, matching the case-level estimand even when
+    twin clusters (size 2) and singleton clusters (size 1) are combined (closes P1-R2-2!).
+    Also provides a boundary-safe cluster-level Wilson 95% CI for zero/all-event cases (G07).
+    """
     arr = np.asarray(vals, dtype=float)
     cl_arr = np.asarray(clusters)
     assert len(arr) == len(cl_arr) and len(arr) > 0
     uniq = list(dict.fromkeys(cl_arr.tolist()))
-    cl_means = np.array([float(np.mean(arr[cl_arr == c])) for c in uniq], dtype=float)
-    n_cl = len(cl_means)
+    cl_sums = np.array([float(np.sum(arr[cl_arr == c])) for c in uniq], dtype=float)
+    cl_sizes = np.array([int(np.sum(cl_arr == c)) for c in uniq], dtype=float)
+    cl_strata = (
+        [str(strata[int(np.where(cl_arr == c)[0][0])]) for c in uniq]
+        if strata is not None
+        else None
+    )
+    n_cl = len(uniq)
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, n_cl, size=(n_boot, n_cl))
-    boot = np.mean(cl_means[idx], axis=1)
+
+    if cl_strata is None:
+        idx = rng.integers(0, n_cl, size=(n_boot, n_cl))
+        boot = np.sum(cl_sums[idx], axis=1) / np.sum(cl_sizes[idx], axis=1)
+    else:
+        st_arr = np.asarray(cl_strata)
+        uniq_s = list(dict.fromkeys(cl_strata))
+        tot_num = np.zeros(n_boot, dtype=float)
+        tot_den = np.zeros(n_boot, dtype=float)
+        for s in uniq_s:
+            m = st_arr == s
+            s_sums = cl_sums[m]
+            s_sizes = cl_sizes[m]
+            k_s = len(s_sums)
+            idx = rng.integers(0, k_s, size=(n_boot, k_s))
+            tot_num += np.sum(s_sums[idx], axis=1)
+            tot_den += np.sum(s_sizes[idx], axis=1)
+        boot = tot_num / tot_den
+
     lo, hi = np.percentile(boot, [2.5, 97.5])
+    # Boundary-safe cluster-level Wilson reference when values represent 0/100 percentages
+    is_pct_binary = bool(np.all((np.abs(arr) < 1e-9) | (np.abs(arr - 100.0) < 1e-9)))
+    cl_wilson = None
+    if is_pct_binary:
+        cl_any = int(np.sum(cl_sums > 1e-9))
+        cl_wilson = list(wilson_ci95(cl_any, n_cl))
     return {
         "n_clusters": int(n_cl),
         "n_obs": int(len(arr)),
-        "mean": float(np.mean(cl_means)),
+        "mean": float(np.mean(arr)),
+        "boot_mean": float(np.mean(boot)),
         "ci95": [float(lo), float(hi)],
+        "boundary_safe_cluster_wilson95": cl_wilson,
     }
 
 

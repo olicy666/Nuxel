@@ -513,7 +513,9 @@ def run_bench2_v06(out_dir: Path) -> dict:
         n_crush_frag = sum(1 for r in frag_rows if r["methods"][m]["crushed"])
         n_abs_ultra = sum(1 for r in ultra_rows if r["methods"][m]["abstained"])
         n_safe_twin = sum(1 for r in twin_rows if r["methods"][m]["safe_calibration_success"])
-        # Twin-pair cluster bootstrap 95% CIs (P1-5: respects 30 twin-pair clusters instead of treating 60 twins as i.i.d.!)
+        # Stratified case-weighted cluster bootstrap 95% CIs (P1-R2-2: exact case-level ratio estimand + boundary-safe cluster Wilson!)
+        all_strata = ["twin" if r["stratum"].startswith("twin_") else ("swap" if r["stratum"].startswith("swap_") else "ultra") for r in rows]
+        frag_strata = ["twin" if r["stratum"].startswith("twin_") else "ultra" for r in frag_rows]
         twin_safe_cb = cluster_bootstrap_mean_ci95(
             [100.0 * r["methods"][m]["safe_calibration_success"] for r in twin_rows],
             [r["twin_group"] for r in twin_rows],
@@ -522,21 +524,27 @@ def run_bench2_v06(out_dir: Path) -> dict:
         all_crush_cb = cluster_bootstrap_mean_ci95(
             [100.0 * r["methods"][m]["crushed"] for r in rows],
             [r["twin_group"] for r in rows],
+            strata=all_strata,
             seed=stable_seed("b2_acrush", m),
         )
         frag_crush_cb = cluster_bootstrap_mean_ci95(
             [100.0 * r["methods"][m]["crushed"] for r in frag_rows],
             [r["twin_group"] for r in frag_rows],
+            strata=frag_strata,
             seed=stable_seed("b2_fcrush", m),
         )
         agg[m] = {
             "twin_mae_reduction_pct": float(np.mean([r["methods"][m]["mae_reduction_pct"] for r in twin_rows])),
             "twin_safe_calibration_success_pct": float(100.0 * n_safe_twin / len(twin_rows)),
             "twin_safe_calibration_cluster_ci95": twin_safe_cb["ci95"],
+            "twin_safe_calibration_boundary_safe_wilson95": twin_safe_cb["boundary_safe_cluster_wilson95"],
             "all_crush_rate_pct": float(100.0 * n_crush_all / len(rows)),
             "all_crush_cluster_ci95": all_crush_cb["ci95"],
+            "all_crush_boot_mean_check": all_crush_cb["boot_mean"],
+            "all_crush_boundary_safe_cluster_wilson95": all_crush_cb["boundary_safe_cluster_wilson95"],
             "fragile_crush_rate_pct": float(100.0 * n_crush_frag / len(frag_rows)),
             "fragile_crush_cluster_ci95": frag_crush_cb["ci95"],
+            "fragile_crush_boundary_safe_cluster_wilson95": frag_crush_cb["boundary_safe_cluster_wilson95"],
             "ultra_fragile_abstain_pct": float(100.0 * n_abs_ultra / len(ultra_rows)),
             "ultra_fragile_abstain_wilson95": list(wilson_ci95(n_abs_ultra, len(ultra_rows))),
             "swap_anomaly_true_drift": float(np.mean([r["methods"][m]["true_swap_drift"] for r in swap_anom_rows])),
@@ -612,17 +620,28 @@ def _b3_mujoco_traj(world: PhyselWorld, applied_force: np.ndarray | None, durati
     yield_f = float(world.get_physel("target", "target_p").belief.yield_force_n.mean)
     crushed = False
     times, positions = [], []
+    all_step_times, all_step_positions = [], []
     for step in range(1, n_steps + 1):
         if applied_force is not None:
             data.xfrc_applied[bid, :3] = applied_force[:3]
             if float(np.linalg.norm(applied_force[:3])) > yield_f:
                 crushed = True
         mujoco.mj_step(model, data)
+        mujoco.mj_forward(model, data)
+        pos_s = data.xpos[bid].copy()
+        all_step_times.append(step * dt)
+        all_step_positions.append(pos_s)
         if step in sample_steps or step == n_steps:
-            mujoco.mj_forward(model, data)
             times.append(step * dt)
-            positions.append(data.xpos[bid].copy())
-    return {"times": np.asarray(times), "positions": np.asarray(positions), "crushed": crushed}
+            positions.append(pos_s)
+    return {
+        "times": np.asarray(times),
+        "positions": np.asarray(positions),
+        "all_step_times": np.asarray(all_step_times),
+        "all_step_positions": np.asarray(all_step_positions),
+        "n_steps": int(n_steps),
+        "crushed": crushed,
+    }
 
 
 def _b3_policy_force_independent(case: dict, policy: str, noise_mult: float = 1.0) -> np.ndarray:
@@ -728,7 +747,9 @@ def run_bench3_v06(out_dir: Path) -> dict:
     rows = []
     max_force_parity_diff_n = 0.0
     max_traj_parity_diff_mm = 0.0
-    max_per_step_traj_diff_mm = 0.0
+    max_per_step_traj_diff_clean_mm = 0.0
+    max_per_step_traj_diff_noisy15_mm = 0.0
+    total_integration_steps_checked = 0
 
     for case in cases:
         w = case["world"]
@@ -740,34 +761,35 @@ def run_bench3_v06(out_dir: Path) -> dict:
         init_pos = np.asarray(w.get_physel("target", "target_p").pos, dtype=float)
         pol_res = {}
         noisy_res = {}
-        clean_trajs_3d: dict[str, np.ndarray] = {}
+        full_step_trajs: dict[tuple[str, str], np.ndarray] = {}
 
-        # Verify independent force path numerical parity (P0-4)
-        f_si = _b3_policy_force_independent(case, "SI-Units Analytical (Equal-Info Control)", 1.0)
-        f_pi = _b3_policy_force_independent(case, "Dimensionless-Physel3D (Ours)", 1.0)
-        max_force_parity_diff_n = max(max_force_parity_diff_n, float(np.linalg.norm(f_si - f_pi)))
+        # Verify independent force path numerical parity (clean & noisy15!)
+        for nm_chk in (1.0, case["noise_mult"]):
+            f_si = _b3_policy_force_independent(case, "SI-Units Analytical (Equal-Info Control)", nm_chk)
+            f_pi = _b3_policy_force_independent(case, "Dimensionless-Physel3D (Ours)", nm_chk)
+            max_force_parity_diff_n = max(max_force_parity_diff_n, float(np.linalg.norm(f_si - f_pi)))
 
         for pol in policies:
             for tag, nm, dst in (("clean", 1.0, pol_res), ("noisy15", case["noise_mult"], noisy_res)):
-                # P1-4: evaluate noisy15 across ALL 4 policies!
                 if task == "free_drop_prediction":
                     t_drop = 0.30
                     knows_g = pol.startswith("Dimensionless") or pol.startswith("SI-Units")
                     g_pred = (g_true * nm) if knows_g else 9.81
                     traj = _b3_mujoco_traj(w, None, duration_s=t_drop, n_samples=10)
                     ts = traj["times"]
+                    ts_all = traj["all_step_times"]
                     actual = np.maximum(0.0, init_pos[2] - traj["positions"][:, 2])
                     if pol.startswith("Dimensionless"):
-                        # Independent Buckingham-Pi dimensionless free-fall prediction (P1-4!)
                         f_pred = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=0.5, gravity_mps2=(0.0, 0.0, -g_pred))
                         t_hat = ts / float(f_pred.characteristic_time_s)
                         g_hat = g_pred * (float(f_pred.characteristic_time_s) ** 2) / l_ref
-                        z_hat = 0.5 * g_hat * (t_hat ** 2)
-                        pred = z_hat * l_ref
+                        pred = (0.5 * g_hat * (t_hat ** 2)) * l_ref
+                        t_hat_all = ts_all / float(f_pred.characteristic_time_s)
+                        pred_all = (0.5 * g_hat * (t_hat_all ** 2)) * l_ref
                     else:
                         pred = 0.5 * g_pred * (ts ** 2)
-                    if tag == "clean":
-                        clean_trajs_3d[pol] = np.column_stack([np.zeros_like(pred), np.zeros_like(pred), init_pos[2] - pred])
+                        pred_all = 0.5 * g_pred * (ts_all ** 2)
+                    full_step_trajs[(tag, pol)] = np.column_stack([np.zeros_like(pred_all), np.zeros_like(pred_all), init_pos[2] - pred_all])
                     end_err = float(abs(pred[-1] - actual[-1]))
                     traj_mae = float(np.mean(np.abs(pred - actual)))
                     passed = bool(end_err <= 0.03 * s)
@@ -776,8 +798,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
                     dur = 2.5 * t_ref
                     f_vec = _b3_policy_force_independent(case, pol, nm)
                     traj = _b3_mujoco_traj(w, f_vec, duration_s=dur, n_samples=10)
-                    if tag == "clean":
-                        clean_trajs_3d[pol] = traj["positions"].copy()
+                    full_step_trajs[(tag, pol)] = traj["all_step_positions"].copy()
                     ts = traj["times"]
                     a_star = (0.40 if task == "lift_to_target" else 0.45) * g_true
                     ref_d = 0.5 * a_star * (ts ** 2)
@@ -793,16 +814,26 @@ def run_bench3_v06(out_dir: Path) -> dict:
             max_traj_parity_diff_mm,
             abs(pol_res["Dimensionless-Physel3D (Ours)"]["traj_mae_mm"] - pol_res["SI-Units Analytical (Equal-Info Control)"]["traj_mae_mm"]),
         )
-        step_diff_mm = float(
+        step_diff_clean_mm = float(
             1000.0 * np.max(np.linalg.norm(
-                clean_trajs_3d["Dimensionless-Physel3D (Ours)"] - clean_trajs_3d["SI-Units Analytical (Equal-Info Control)"],
+                full_step_trajs[("clean", "Dimensionless-Physel3D (Ours)")] - full_step_trajs[("clean", "SI-Units Analytical (Equal-Info Control)")],
                 axis=1,
             ))
         )
-        max_per_step_traj_diff_mm = max(max_per_step_traj_diff_mm, step_diff_mm)
+        step_diff_noisy_mm = float(
+            1000.0 * np.max(np.linalg.norm(
+                full_step_trajs[("noisy15", "Dimensionless-Physel3D (Ours)")] - full_step_trajs[("noisy15", "SI-Units Analytical (Equal-Info Control)")],
+                axis=1,
+            ))
+        )
+        total_integration_steps_checked += len(full_step_trajs[("clean", "Dimensionless-Physel3D (Ours)")]) * 2
+        max_per_step_traj_diff_clean_mm = max(max_per_step_traj_diff_clean_mm, step_diff_clean_mm)
+        max_per_step_traj_diff_noisy15_mm = max(max_per_step_traj_diff_noisy15_mm, step_diff_noisy_mm)
         rows.append({
             "case_id": case["case_id"], "suite": case["suite"], "task": task, "scale": s,
-            "per_step_dimless_vs_si_max_diff_mm": step_diff_mm,
+            "n_integration_steps_per_rollout": int(len(full_step_trajs[("clean", "Dimensionless-Physel3D (Ours)")])),
+            "all_step_dimless_vs_si_max_diff_clean_mm": step_diff_clean_mm,
+            "all_step_dimless_vs_si_max_diff_noisy15_mm": step_diff_noisy_mm,
             "clean": pol_res, "noisy15": noisy_res,
         })
 
@@ -850,10 +881,15 @@ def run_bench3_v06(out_dir: Path) -> dict:
         "runtime_env": env,
         "n_cases": len(rows),
         "independent_path_parity_check": {
+            "total_integration_steps_checked": int(total_integration_steps_checked),
             "max_force_diff_n": max_force_parity_diff_n,
             "max_traj_mae_diff_mm": max_traj_parity_diff_mm,
-            "max_per_step_3d_traj_diff_mm": max_per_step_traj_diff_mm,
-            "within_1mm_equivalence_margin": bool(max_per_step_traj_diff_mm <= 1.0 and max_force_parity_diff_n <= 1e-9),
+            "max_all_integration_step_3d_traj_diff_clean_mm": max_per_step_traj_diff_clean_mm,
+            "max_all_integration_step_3d_traj_diff_noisy15_mm": max_per_step_traj_diff_noisy15_mm,
+            "within_1mm_equivalence_margin": bool(
+                max(max_per_step_traj_diff_clean_mm, max_per_step_traj_diff_noisy15_mm) <= 1.0
+                and max_force_parity_diff_n <= 1e-9
+            ),
         },
         "aggregate": agg,
         "noisy_param_stress_15pct": noisy_agg,
@@ -1009,7 +1045,9 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
                             tuple(np.round(e.anchor, 6).tolist()),
                             (round(float(e.limits[0]), 6), round(float(e.limits[1]), 6)),
                             round(float(e.damping_belief.mean), 6),
+                            round(float(e.damping_belief.std), 6),
                             round(float(e.static_friction_belief.mean), 6),
+                            round(float(e.static_friction_belief.std), 6),
                         ))
                     else:
                         sigs.append((type(e).__name__, e.pair[0], e.pair[1]))
@@ -1071,8 +1109,8 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
 DEFAULT_QWEN_MODEL_PATH = "/media/hznu-303/sde/xfy/.cache/huggingface/hub/models--Qwen--Qwen3-VL-4B-Instruct/snapshots/ebb281ec70b05090aa6165b016eac8ec08e71b17"
 
 
-def _batch_count_qwen_bpe(texts: list[str], bpe_python: str = "/home/xfy/conda/miniconda3/bin/python") -> tuple[list[int], bool]:
-    """Compute EXACT Qwen3-VL BPE token counts (no char/4 fallback when server miniconda3 tokenizer is available)."""
+def _batch_count_qwen_bpe(texts: list[str], bpe_python: str = "/home/xfy/conda/miniconda3/bin/python", require_bpe: bool = True) -> tuple[list[int], bool]:
+    """Compute EXACT Qwen3-VL BPE token counts; refuses char/4 fallback when require_bpe=True."""
     import subprocess
     try:
         from transformers import AutoTokenizer
@@ -1092,6 +1130,8 @@ def _batch_count_qwen_bpe(texts: list[str], bpe_python: str = "/home/xfy/conda/m
         res = subprocess.run([bpe_python, "-c", code], input=json.dumps(texts), text=True, capture_output=True, env=env, timeout=120)
         if res.returncode == 0 and res.stdout.strip():
             return json.loads(res.stdout.strip()), True
+    if require_bpe:
+        raise RuntimeError("Exact Qwen3-VL BPE tokenizer unavailable (refusing char/4 fallback in formal run)")
     return [max(1, round(len(t) / 4)) for t in texts], False
 
 
@@ -1187,6 +1227,7 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
         "size_rmse_mm": float(1000.0 * np.sqrt(np.mean(np.square(size_e)))),
         "sdf_rmse_mm": float(1000.0 * np.mean(sdf_e)),
         "quat_err_deg": float(np.mean(quat_e)),
+        "mean_world_max_quat_err_deg": float(np.mean([r["max_quat_err_deg"] for r in per_world_records])) if per_world_records else 0.0,
         "max_quat_err_deg": float(np.max(quat_e)) if quat_e else 0.0,
         "gravity_lateral_xy_err_mps2": float(np.mean(g_xy_e)),
         "mass_rel_err_pct": float(100.0 * np.mean(m_e)),

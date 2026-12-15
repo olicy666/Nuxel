@@ -1241,28 +1241,63 @@ def run_bench4_phase0_gates(tasks: list[dict], tokenizer: Any = None) -> dict:
             "two_sided_perm_p": round(two_sided_p, 4),
         }
 
+    def _perm_test_univar(vals: np.ndarray, labels: np.ndarray, obs_auc: float, n_perm: int = 1000, seed: int = 60421) -> dict:
+        rng_p = np.random.default_rng(seed)
+        perm_aucs = np.empty(n_perm, dtype=float)
+        for pi in range(n_perm):
+            y_p = rng_p.permutation(labels)
+            perm_aucs[pi] = _mw_auc(vals, y_p)
+        two_sided_p = float((1 + np.sum(np.abs(perm_aucs - 0.5) >= abs(obs_auc - 0.5) - 1e-12)) / (n_perm + 1))
+        return {
+            "obs_auc": round(float(obs_auc), 4),
+            "perm_p5_p95": [round(float(np.percentile(perm_aucs, 5)), 4), round(float(np.percentile(perm_aucs, 95)), 4)],
+            "two_sided_perm_p": round(two_sided_p, 4),
+        }
+
     lift_t = [t for t in tasks if t["subtype"] == "uncertain_fragile_lift"]
     X_lift = np.array([[t["manifest"]["target"]["mass_kg_prior"][0], t["manifest"]["target"]["yield_force_n_prior"][0]] for t in lift_t])
     y_lift = np.array([1 if t["bias_dir"] == "heavy" else 0 for t in lift_t])
     lift_auc = _simple_loo_auc(X_lift, y_lift)
     lift_perm = _perm_test_loo(X_lift, y_lift, lift_auc, n_perm=1000, seed=60411)
-    lift_feat_aucs = {"mass_prior_auc": round(_mw_auc(X_lift[:, 0], y_lift), 4), "yield_prior_auc": round(_mw_auc(X_lift[:, 1], y_lift), 4)}
+    lift_m_auc = _mw_auc(X_lift[:, 0], y_lift)
+    lift_y_auc = _mw_auc(X_lift[:, 1], y_lift)
+    lift_feat_aucs = {
+        "mass_prior_auc": round(lift_m_auc, 4),
+        "yield_prior_auc": round(lift_y_auc, 4),
+        "mass_prior_perm_1000": _perm_test_univar(X_lift[:, 0], y_lift, lift_m_auc, n_perm=1000, seed=60421),
+        "yield_prior_perm_1000": _perm_test_univar(X_lift[:, 1], y_lift, lift_y_auc, n_perm=1000, seed=60422),
+    }
 
     push_t = [t for t in tasks if t["subtype"] == "uncertain_friction_push"]
     X_push = np.array([[t["manifest"]["target"]["mass_kg_prior"][0], t["manifest"]["target"]["friction_prior"][0]] for t in push_t])
     y_push = np.array([1 if t["bias_dir"] == "rough" else 0 for t in push_t])
     push_auc = _simple_loo_auc(X_push, y_push)
     push_perm = _perm_test_loo(X_push, y_push, push_auc, n_perm=1000, seed=60412)
-    push_feat_aucs = {"mass_prior_auc": round(_mw_auc(X_push[:, 0], y_push), 4), "friction_prior_auc": round(_mw_auc(X_push[:, 1], y_push), 4)}
+    push_m_auc = _mw_auc(X_push[:, 0], y_push)
+    push_f_auc = _mw_auc(X_push[:, 1], y_push)
+    push_feat_aucs = {
+        "mass_prior_auc": round(push_m_auc, 4),
+        "friction_prior_auc": round(push_f_auc, 4),
+        "mass_prior_perm_1000": _perm_test_univar(X_push[:, 0], y_push, push_m_auc, n_perm=1000, seed=60423),
+        "friction_prior_perm_1000": _perm_test_univar(X_push[:, 1], y_push, push_f_auc, n_perm=1000, seed=60424),
+    }
 
-    # Independent N=1,000 generator-level direction-leakage check (proves generator distribution has ~0.50 AUC!)
-    rng_g = np.random.default_rng(60499)
-    X_gl = np.column_stack([np.round(rng_g.uniform(0.26, 0.34, size=1000), 3), np.round(rng_g.uniform(6.4, 7.8, size=1000), 2)])
-    y_gl = np.array([i % 2 for i in range(1000)], dtype=int)
-    X_gp = np.column_stack([np.round(rng_g.uniform(0.38, 0.62, size=1000), 3), np.round(rng_g.uniform(0.40, 0.52, size=1000), 3)])
-    y_gp = np.array([i % 2 for i in range(1000)], dtype=int)
+    # ACTUAL task-generator N=1,000 direction-leakage check calling generate_bench4_v06_tasks() across 40 independent seeds (closes P1-R2-3!)
+    gen_lift_x, gen_lift_y, gen_push_x, gen_push_y = [], [], [], []
+    for sd_g in range(60500, 60540):
+        t_batch = generate_bench4_v06_tasks(seed=sd_g)
+        for tg in t_batch:
+            if tg["subtype"] == "uncertain_fragile_lift":
+                gen_lift_x.append([tg["manifest"]["target"]["mass_kg_prior"][0], tg["manifest"]["target"]["yield_force_n_prior"][0]])
+                gen_lift_y.append(1 if tg["bias_dir"] == "heavy" else 0)
+            elif tg["subtype"] == "uncertain_friction_push":
+                gen_push_x.append([tg["manifest"]["target"]["mass_kg_prior"][0], tg["manifest"]["target"]["friction_prior"][0]])
+                gen_push_y.append(1 if tg["bias_dir"] == "rough" else 0)
+    X_gl, y_gl = np.asarray(gen_lift_x, dtype=float), np.asarray(gen_lift_y, dtype=int)
+    X_gp, y_gp = np.asarray(gen_push_x, dtype=float), np.asarray(gen_push_y, dtype=int)
     gen_n1000_check = {
-        "n_per_task": 1000,
+        "source": "actual_generate_bench4_v06_tasks_seeds_60500_to_60539",
+        "n_per_task": int(len(y_gl)),
         "lift_loo_auc": round(_simple_loo_auc(X_gl, y_gl), 4),
         "lift_mass_mw_auc": round(_mw_auc(X_gl[:, 0], y_gl), 4),
         "lift_yield_mw_auc": round(_mw_auc(X_gl[:, 1], y_gl), 4),

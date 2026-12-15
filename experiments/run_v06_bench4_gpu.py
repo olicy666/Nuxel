@@ -489,6 +489,7 @@ def main():
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--mj-python", default="", help="Optional path to .venv/bin/python hosting MuJoCo 4.1.0")
     parser.add_argument("--phase0-only", action="store_true")
+    parser.add_argument("--phase0-out", default="phase0_bench4_v06_1.json", help="Output filename for Phase 0 audit inside --out-dir")
     parser.add_argument("--skip-phase0", action="store_true")
     args = parser.parse_args()
 
@@ -503,10 +504,19 @@ def main():
 
     tasks = generate_bench4_v06_tasks(seed=60400)
     tasks_sha = compute_bench4_tasks_sha256(tasks)
-    code_sha = sha256_text(
-        sha256_file(Path("physel3d/v06_bench4.py")) + sha256_file(Path("experiments/run_v06_bench4_gpu.py"))
-    )
-    p0_path = out_dir / "phase0_bench4_v06_1.json"
+    code_deps = [
+        Path("physel3d/v06_bench4.py"),
+        Path("experiments/run_v06_bench4_gpu.py"),
+        Path("physel3d/bridges/mujoco_bridge.py"),
+        Path("physel3d/bridges/llm_loop.py"),
+        Path("physel3d/dynamics.py"),
+        Path("physel3d/v06_stats.py"),
+        Path("experiments/bench4_mj_worker.py"),
+    ]
+    code_dep_map = {str(p): sha256_file(p) for p in code_deps if p.exists()}
+    decoding_cfg = {"do_sample": False, "max_new_tokens": int(args.max_new_tokens), "batch_size": int(args.batch_size), "model_path": str(args.model_path)}
+    code_sha = sha256_text("".join(code_dep_map.values()) + json.dumps(decoding_cfg, sort_keys=True))
+    p0_path = out_dir / args.phase0_out
     p0 = None
     if args.skip_phase0 and p0_path.exists():
         cand = json.loads(p0_path.read_text(encoding="utf-8"))
@@ -519,6 +529,8 @@ def main():
         print(f"Running Bench 4-v2 v0.6.1 Phase 0 gates on N={len(tasks)} tasks (MuJoCo {env['mujoco_version']})...")
         p0 = run_bench4_phase0_gates(tasks)
         p0["code_sha256"] = code_sha
+        p0["code_dep_sha256_map"] = code_dep_map
+        p0["decoding_config"] = decoding_cfg
         p0_path.write_text(json.dumps({"runtime_env": env, **p0}, indent=2), encoding="utf-8")
         print("Phase 0 summary:", json.dumps(p0, indent=2))
 

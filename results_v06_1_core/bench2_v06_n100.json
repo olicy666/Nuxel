@@ -32,15 +32,28 @@
         10.0,
         26.666666666666668
       ],
+      "twin_safe_calibration_boundary_safe_wilson95": [
+        21.873920806100706,
+        54.486436345205114
+      ],
       "all_crush_rate_pct": 0.0,
       "all_crush_cluster_ci95": [
         0.0,
         0.0
       ],
+      "all_crush_boot_mean_check": 0.0,
+      "all_crush_boundary_safe_cluster_wilson95": [
+        0.0,
+        5.202306241026692
+      ],
       "fragile_crush_rate_pct": 0.0,
       "fragile_crush_cluster_ci95": [
         0.0,
         0.0
+      ],
+      "fragile_crush_boundary_safe_cluster_wilson95": [
+        0.0,
+        11.351339317396876
       ],
       "ultra_fragile_abstain_pct": 0.0,
       "ultra_fragile_abstain_wilson95": [
@@ -67,15 +80,28 @@
         75.0,
         91.66666666666667
       ],
+      "twin_safe_calibration_boundary_safe_wilson95": [
+        88.64866068260312,
+        99.99999999999999
+      ],
       "all_crush_rate_pct": 30.0,
       "all_crush_cluster_ci95": [
-        25.714285714285715,
-        46.42857142857143
+        25.0,
+        35.0
+      ],
+      "all_crush_boot_mean_check": 29.9879,
+      "all_crush_boundary_safe_cluster_wilson95": [
+        31.93530887999687,
+        54.5221634401498
       ],
       "fragile_crush_rate_pct": 100.0,
       "fragile_crush_cluster_ci95": [
         100.0,
         100.0
+      ],
+      "fragile_crush_boundary_safe_cluster_wilson95": [
+        88.64866068260312,
+        99.99999999999999
       ],
       "ultra_fragile_abstain_pct": 0.0,
       "ultra_fragile_abstain_wilson95": [
@@ -102,15 +128,28 @@
         78.33333333333333,
         93.33333333333333
       ],
+      "twin_safe_calibration_boundary_safe_wilson95": [
+        88.64866068260312,
+        99.99999999999999
+      ],
       "all_crush_rate_pct": 2.0,
       "all_crush_cluster_ci95": [
         0.0,
-        3.5714285714285716
+        5.0
+      ],
+      "all_crush_boot_mean_check": 1.9898,
+      "all_crush_boundary_safe_cluster_wilson95": [
+        0.7870611945441225,
+        9.832256118423901
       ],
       "fragile_crush_rate_pct": 6.666666666666667,
       "fragile_crush_cluster_ci95": [
         0.0,
         16.666666666666668
+      ],
+      "fragile_crush_boundary_safe_cluster_wilson95": [
+        1.8477023791270377,
+        21.323458362616922
       ],
       "ultra_fragile_abstain_pct": 0.0,
       "ultra_fragile_abstain_wilson95": [
@@ -137,15 +176,28 @@
         91.66666666666667,
         100.0
       ],
+      "twin_safe_calibration_boundary_safe_wilson95": [
+        88.64866068260312,
+        99.99999999999999
+      ],
       "all_crush_rate_pct": 2.0,
       "all_crush_cluster_ci95": [
         0.0,
-        3.5714285714285716
+        5.0
+      ],
+      "all_crush_boot_mean_check": 2.0265,
+      "all_crush_boundary_safe_cluster_wilson95": [
+        0.7870611945441225,
+        9.832256118423901
       ],
       "fragile_crush_rate_pct": 6.666666666666667,
       "fragile_crush_cluster_ci95": [
         0.0,
         16.666666666666668
+      ],
+      "fragile_crush_boundary_safe_cluster_wilson95": [
+        1.8477023791270377,
+        21.323458362616922
       ],
       "ultra_fragile_abstain_pct": 100.0,
       "ultra_fragile_abstain_wilson95": [
@@ -172,15 +224,28 @@
         91.66666666666667,
         100.0
       ],
+      "twin_safe_calibration_boundary_safe_wilson95": [
+        88.64866068260312,
+        99.99999999999999
+      ],
       "all_crush_rate_pct": 2.0,
       "all_crush_cluster_ci95": [
         0.0,
-        3.5714285714285716
+        5.0
+      ],
+      "all_crush_boot_mean_check": 1.9936,
+      "all_crush_boundary_safe_cluster_wilson95": [
+        0.7870611945441225,
+        9.832256118423901
       ],
       "fragile_crush_rate_pct": 6.666666666666667,
       "fragile_crush_cluster_ci95": [
         0.0,
         16.666666666666668
+      ],
+      "fragile_crush_boundary_safe_cluster_wilson95": [
+        1.8477023791270377,
+        21.323458362616922
       ],
       "ultra_fragile_abstain_pct": 100.0,
       "ultra_fragile_abstain_wilson95": [
@@ -207,15 +272,28 @@
         91.66666666666667,
         100.0
       ],
+      "twin_safe_calibration_boundary_safe_wilson95": [
+        88.64866068260312,
+        99.99999999999999
+      ],
       "all_crush_rate_pct": 2.0,
       "all_crush_cluster_ci95": [
         0.0,
-        3.5714285714285716
+        5.0
+      ],
+      "all_crush_boot_mean_check": 1.988,
+      "all_crush_boundary_safe_cluster_wilson95": [
+        0.7870611945441225,
+        9.832256118423901
       ],
       "fragile_crush_rate_pct": 6.666666666666667,
       "fragile_crush_cluster_ci95": [
         0.0,
         16.666666666666668
+      ],
+      "fragile_crush_boundary_safe_cluster_wilson95": [
+        1.8477023791270377,
+        21.323458362616922
       ],
       "ultra_fragile_abstain_pct": 100.0,
       "ultra_fragile_abstain_wilson95": [

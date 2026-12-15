@@ -384,6 +384,7 @@ class MuJoCoVerifier:
         max_force = 0.0
         max_penetration = 0.0
         crush_events, tipping_events = [], []
+        crush_details: list[dict] = []
         all_finite = True
         initial_z = {
             body.id: quat_to_rotmat(_body_frame_quat(body))[:, 2]
@@ -394,13 +395,19 @@ class MuJoCoVerifier:
             body.id: min((p.belief.yield_force_n.mean for p in body.physels if p.sign >= 0), default=np.inf)
             for body in world.bodies
         }
-        for _ in range(max(1, int(round(duration_s / timestep)))):
+        for step_idx in range(max(1, int(round(duration_s / timestep)))):
             for body_id, force in forces.items():
                 value = np.asarray(force, dtype=float).reshape(-1)
                 data.xfrc_applied[names[body_id], :min(6, value.size)] = value[:6]
-                if np.linalg.norm(value[:3]) > thresholds.get(body_id, np.inf):
+                f_app = float(np.linalg.norm(value[:3]))
+                if f_app > thresholds.get(body_id, np.inf):
                     if body_id not in crush_events:
                         crush_events.append(body_id)
+                        crush_details.append({
+                            "body_id": body_id, "step": int(step_idx), "time_s": round(float(step_idx * timestep), 5),
+                            "source": "applied_force", "force_n": round(f_app, 6),
+                            "yield_threshold_n": round(float(thresholds[body_id]), 6),
+                        })
             mujoco.mj_step(model, data)
             if not (np.all(np.isfinite(data.qpos)) and np.all(np.isfinite(data.qvel))):
                 all_finite = False
@@ -417,6 +424,11 @@ class MuJoCoVerifier:
                                                  model.geom_bodyid[geom_id])
                     if body_id in thresholds and fn > thresholds[body_id] and body_id not in crush_events:
                         crush_events.append(body_id)
+                        crush_details.append({
+                            "body_id": body_id, "step": int(step_idx), "time_s": round(float((step_idx + 1) * timestep), 5),
+                            "source": "contact_force", "force_n": round(float(fn), 6),
+                            "yield_threshold_n": round(float(thresholds[body_id]), 6),
+                        })
             for body_id in initial_z:
                 bid = names.get(body_id)
                 if bid is None:
@@ -469,7 +481,7 @@ class MuJoCoVerifier:
                 "min_body_z_m": float(min_body_z) if np.isfinite(min_body_z) else 0.0,
                 "initial_poses": initial_poses,
                 "final_poses": final_poses,
-                "crush_events": crush_events, "tipping_events": tipping_events,
+                "crush_events": crush_events, "crush_details": crush_details, "tipping_events": tipping_events,
                 "penetration_violations": violations, "diagnostics_text": diagnostics,
                 "render_path": rendered, "xml": xml}
 

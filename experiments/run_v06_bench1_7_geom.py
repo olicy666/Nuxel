@@ -145,50 +145,117 @@ class SurfaceInitGaussianProxyRep:
 
 
 class SignedRepAdapter:
-    """Uniform evaluation wrapper for PhyselBody (true Euclidean zero-level surface distance!), MeshRep, VoxelRep."""
+    """Uniform evaluation wrapper for PhyselBody (exact KKT closest-point Euclidean distance!), MeshRep, VoxelRep."""
 
     def __init__(self, rep: Any, is_body: bool = False):
         self.rep = rep
         self.is_body = is_body
         self.supports_io = True
+        self._surf_pts = None
         self._surf_tree = None
+        self._part_clouds: list[tuple[np.ndarray, cKDTree]] = []
         if is_body:
-            # Build dense zero-level surface point cloud via Newton projection onto |body.sdf| < 2e-4 (closes P0-E!)
+            # Build dense zero-level surface point cloud projected onto |body.sdf| < 1e-5 via true directional Newton (closes P0-R2-1!)
             raw_parts = []
-            per_p = max(1024, 2400 // max(1, len(rep.physels)))
+            per_p = max(2048, 4096 // max(1, len(rep.physels)))
             for i, p in enumerate(rep.physels):
                 if p.sign >= 0:
-                    raw_parts.append(p.sample_surface(per_p, seed=901 + 37 * i)[0])
+                    pts_i = p.sample_surface(per_p, seed=901 + 37 * i)[0]
+                    pts_i = self._project_to_zero_level(pts_i, n_iters=6)
+                    v_i = pts_i[np.abs(rep.sdf(pts_i)) < 1e-4]
+                    if len(v_i) >= 32:
+                        self._part_clouds.append((v_i, cKDTree(v_i)))
+                        raw_parts.append(v_i)
+                    else:
+                        raw_parts.append(pts_i)
             surf = np.vstack(raw_parts) if raw_parts else np.zeros((1, 3), dtype=float)
-            for _ in range(5):
-                d_s, n_s = rep.sdf_and_normal(surf)
-                n_s = n_s / np.maximum(np.linalg.norm(n_s, axis=1, keepdims=True), 1e-12)
-                surf = surf - d_s[:, None] * n_s
-            d_fin = np.abs(rep.sdf(surf))
-            valid = surf[d_fin < 5e-4]
-            if len(valid) >= 64:
-                surf = valid
+            self._surf_pts = surf
             self._surf_tree = cKDTree(surf)
+
+    def _project_to_zero_level(self, x: np.ndarray, n_iters: int = 5) -> np.ndarray:
+        """True directional-derivative Newton projection onto {x : body.sdf(x) == 0}.
+
+        Using the exact directional derivative g_dir = (f(x + h*n) - f(x)) / h guarantees
+        quadratic convergence even when ||grad f|| != 1 on highly anisotropic superquadrics.
+        """
+        out = x.copy()
+        h = 1e-5
+        for _ in range(n_iters):
+            df, nf = self.rep.sdf_and_normal(out)
+            nf = nf / np.maximum(np.linalg.norm(nf, axis=1, keepdims=True), 1e-12)
+            active = np.abs(df) > 1e-11
+            if not np.any(active):
+                break
+            xa = out[active]
+            na = nf[active]
+            dfa = df[active]
+            df_plus = self.rep.sdf(xa + h * na)
+            g_dir = (df_plus - dfa) / h
+            # Fall back cleanly to unit slope only where directional derivative is degenerate
+            g_safe = np.where(np.abs(g_dir) > 0.15, g_dir, np.where(g_dir >= 0.0, 1.0, -1.0))
+            step = np.clip(dfa / g_safe, -0.06, 0.06)
+            out[active] = xa - step[:, None] * na
+        return out
+
+    def _refine_kkt_from_seed(self, pts: np.ndarray, x_init: np.ndarray, n_iters: int = 20) -> tuple[np.ndarray, np.ndarray]:
+        """Vectorized damped Riemannian tangent-plane SQP minimizing 0.5*||x - q||^2 s.t. f(x)=0."""
+        x = self._project_to_zero_level(x_init, n_iters=5)
+        f_ok0 = np.abs(self.rep.sdf(x)) < 5e-5
+        best_d = np.where(f_ok0, np.linalg.norm(pts - x, axis=1), np.inf)
+        for _ in range(n_iters):
+            _, nx = self.rep.sdf_and_normal(x)
+            nx = nx / np.maximum(np.linalg.norm(nx, axis=1, keepdims=True), 1e-12)
+            r = pts - x
+            # Tangent-plane component of (q - x): vanishes identically at exact KKT closest point!
+            t_vec = r - np.sum(r * nx, axis=1, keepdims=True) * nx
+            t_norm = np.linalg.norm(t_vec, axis=1)
+            need = (t_norm >= 1e-6) & np.isfinite(best_d)
+            if not np.any(need):
+                break
+            improved_any = False
+            for alpha in (1.0, 0.5, 0.25, 0.1, 0.03, 0.01):
+                if not np.any(need):
+                    break
+                idxs = np.where(need)[0]
+                x_try = self._project_to_zero_level(x[idxs] + alpha * t_vec[idxs], n_iters=4)
+                f_ok = np.abs(self.rep.sdf(x_try)) < 2e-5
+                d_try = np.linalg.norm(pts[idxs] - x_try, axis=1)
+                accept = f_ok & (d_try < best_d[idxs] - 1e-9)
+                if np.any(accept):
+                    acc_i = idxs[accept]
+                    x[acc_i] = x_try[accept]
+                    best_d[acc_i] = d_try[accept]
+                    need[acc_i] = False
+                    improved_any = True
+            if not improved_any:
+                break
+        return best_d, x
 
     def euclid_dist_and_normal(self, pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         pts = np.asarray(pts, dtype=float)
+        if len(pts) == 0:
+            return np.zeros((0,), dtype=float), np.zeros((0, 3), dtype=float)
         d, n = self.rep.sdf_and_normal(pts)
         n = np.asarray(n, dtype=float)
         n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
         if not self.is_body:
             return np.abs(np.asarray(d, dtype=float)), n
-        # True Euclidean distance to fitted PhyselBody zero-level surface:
-        # min(nearest zero-level tree point, Newton-projected zero-level footpoint) -> tight to <0.1 mm!
-        d_tree, _ = self._surf_tree.query(pts, k=1)
-        foot = pts.copy()
-        for _ in range(5):
-            df, nf = self.rep.sdf_and_normal(foot)
-            nf = nf / np.maximum(np.linalg.norm(nf, axis=1, keepdims=True), 1e-12)
-            foot = foot - np.clip(df, -0.08, 0.08)[:, None] * nf
-        d_foot_res = np.abs(self.rep.sdf(foot))
-        d_newton = np.where(d_foot_res < 3e-4, np.linalg.norm(pts - foot, axis=1), np.inf)
-        euclid_d = np.minimum(np.asarray(d_tree, dtype=float), np.asarray(d_newton, dtype=float))
-        return euclid_d, n
+
+        # Exact KKT closest-point Euclidean distance to zero-level surface {x : body.sdf(x) == 0} (closes P0-R2-1!):
+        # Multi-seed initialization (global tree + direct Newton footpoint + per-lobe seeds for composites) -> KKT SQP!
+        d_tree, idx_tree = self._surf_tree.query(pts, k=1)
+        best_d = np.asarray(d_tree, dtype=float).copy()
+        seeds = [self._surf_pts[idx_tree], self._project_to_zero_level(pts, n_iters=6)]
+        if len(self._part_clouds) > 1:
+            for p_arr, p_tree in self._part_clouds:
+                _, p_idx = p_tree.query(pts, k=1)
+                seeds.append(p_arr[p_idx])
+
+        for x_seed in seeds:
+            d_cand, _ = self._refine_kkt_from_seed(pts, x_seed, n_iters=20)
+            best_d = np.minimum(best_d, d_cand)
+
+        return best_d, n
 
     def raw_radial_sdf_abs(self, pts: np.ndarray) -> np.ndarray:
         return np.abs(np.asarray(self.rep.sdf(pts), dtype=float))
@@ -695,7 +762,9 @@ def run_bench1_v06(out_dir: Path, n_iters: int = 120, n_workers: int = 12) -> di
     res = {
         "benchmark": "bench1_v06_1_geometry_n100",
         "protocol_version": "v0.6.1",
-        "distance_metric": "unified_euclidean_zero_level_surface_distance_with_separate_implicit_radial_sdf",
+        "distance_metric": "exact_kkt_closest_point_euclidean_zero_level_surface_distance_with_separate_implicit_radial_sdf",
+        "euclid_distance_solver": "multi_seed_directional_newton_riemannian_tangent_sqp_kkt",
+        "freespace_condition_note": "Auxiliary condition using additional simulated GT-distance-screened free-space points; primary equal-input-budget comparison is Surface-Only.",
         "max_gt_eval_surface_sdf_res_mm": float(max(r["gt_eval_surface_max_sdf_res_mm"] for r in scene_rows)),
         "mean_realized_outlier_fraction_of_total_pct": float(np.mean([r["realized_outlier_fraction_of_total_pct"] for r in scene_rows])),
         "runtime_env": runtime_metadata(require_mujoco_410=False),
@@ -1190,6 +1259,14 @@ def run_bench7_v06(out_dir: Path, n_iters: int = 140, n_workers: int = 12) -> di
         "hollow_gt_rim_mean_sdf_mm": float(np.mean([r["gt_rim_open_sdf_mm"] for r in hol])),
     }
 
+    # Cluster by shared outer envelope (15 matched hollow/solid pairs + 35 unpaired hollow + 35 unpaired solid = 85 geometric sources!)
+    matched_h_ids = {r["matched_hollow_shape_id"] for r in rows if r.get("matched_hollow_shape_id")}
+    env_clusters = [r.get("matched_hollow_shape_id") or r["shape_id"] for r in rows]
+    env_strata = [
+        "paired_envelope" if (r.get("matched_hollow_shape_id") or r["shape_id"] in matched_h_ids)
+        else ("unpaired_hollow" if r["gt_has_cavity"] else "unpaired_solid")
+        for r in rows
+    ]
     cis = {
         "Physel_minus_ConvexHull_hollow_cavity_recall_pp": paired_bootstrap_ci(
             [r["physel_cavity_recall_pct"] for r in hol],
@@ -1212,7 +1289,8 @@ def run_bench7_v06(out_dir: Path, n_iters: int = 140, n_workers: int = 12) -> di
         "Physel_minus_RayTSDF_IO_all100_pp": paired_bootstrap_ci(
             [r["physel_io_acc_pct"] for r in rows],
             [r["tsdf_io_acc_pct"] for r in rows],
-            strata=[r["category"] for r in rows],
+            clusters=env_clusters,
+            strata=env_strata,
             seed=stable_seed("b7_ci3"),
         ),
     }
@@ -1221,12 +1299,13 @@ def run_bench7_v06(out_dir: Path, n_iters: int = 140, n_workers: int = 12) -> di
     per_ray_audit = {
         "n_verified_shapes": len(rv_rows),
         "total_matched_rays": int(sum(x["n_rays"] for x in rv_rows)),
+        "total_both_hit_rays": int(sum(x["both_hit_n"] for x in rv_rows)),
         "mean_hit_miss_agreement_pct": float(np.mean([x["hit_miss_agreement_pct"] for x in rv_rows])),
         "min_hit_miss_agreement_pct": float(np.min([x["hit_miss_agreement_pct"] for x in rv_rows])),
         "total_missed_by_coarse": int(sum(x["missed_by_coarse_n"] for x in rv_rows)),
         "total_false_hit_by_coarse": int(sum(x["false_hit_by_coarse_n"] for x in rv_rows)),
-        "worst_p50_depth_diff_mm": float(np.max([x["depth_diff_p50_mm"] for x in rv_rows])),
-        "worst_p99_depth_diff_mm": float(np.max([x["depth_diff_p99_mm"] for x in rv_rows])),
+        "worst_shape_level_p50_depth_diff_mm": float(np.max([x["depth_diff_p50_mm"] for x in rv_rows])),
+        "worst_shape_level_p99_depth_diff_mm": float(np.max([x["depth_diff_p99_mm"] for x in rv_rows])),
         "worst_max_depth_diff_mm": float(np.max([x["depth_diff_max_mm"] for x in rv_rows])),
     }
 
@@ -1250,16 +1329,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", default="results_v06_core")
     parser.add_argument("--n-workers", type=int, default=12)
+    parser.add_argument("--bench7-only", action="store_true")
     args = parser.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    t0 = time.perf_counter()
-    print("[1/2] Running Bench 1-v2 (N=100, incl. 20 out-of-family non-superquadrics)...")
-    b1 = run_bench1_v06(out, n_iters=120, n_workers=args.n_workers)
-    print(f"  Bench 1-v2 done in {time.perf_counter()-t0:.1f}s")
-    for k, v in b1["clean_aggregate_n100"].items():
-        print(f"    {k}: IO={v['inside_outside_acc_pct']}, RMSE={v['surface_rmse_mm']:.2f}mm, uNorm={v['unsigned_normal_err_deg']:.2f}deg, FC5mm={v['false_contact_5mm_pct']:.2f}%")
+    if not args.bench7_only:
+        t0 = time.perf_counter()
+        print("[1/2] Running Bench 1-v2 (N=100, incl. 20 out-of-family non-superquadrics)...")
+        b1 = run_bench1_v06(out, n_iters=120, n_workers=args.n_workers)
+        print(f"  Bench 1-v2 done in {time.perf_counter()-t0:.1f}s")
+        for k, v in b1["clean_aggregate_n100"].items():
+            print(f"    {k}: IO={v['inside_outside_acc_pct']}, RMSE={v['surface_rmse_mm']:.2f}mm, uNorm={v['unsigned_normal_err_deg']:.2f}deg, FC5mm={v['false_contact_5mm_pct']:.2f}%")
 
     t1 = time.perf_counter()
     print("[2/2] Running Bench 7-v2 (N=100, unified 10-cam ray sensor + Ray-Carved TSDF)...")

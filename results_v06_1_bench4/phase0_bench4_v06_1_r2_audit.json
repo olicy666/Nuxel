@@ -1,0 +1,124 @@
+{
+  "runtime_env": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "python": "3.11.16",
+    "executable": "/media/hznu-303/sde/xfy/physel3d/.venv/bin/python",
+    "mujoco_version": "4.1.0",
+    "torch_version": "2.7.0+cu128",
+    "transformers_version": null,
+    "peft_version": null
+  },
+  "protocol_version": "v0.6.1",
+  "tasks_sha256": "d021e08d2a057cae79c47b81f9bca5ac2c3eee810834cf4c9d437f5ad2fe887f",
+  "n_tasks": 100,
+  "manifest_roundtrip_pass": "100/100",
+  "manifest_roundtrip_type": "structured_3way_yaml_urdf_mockbpy_field_equality",
+  "hidden_truth_swap_all9conds_byte_identical": "900/900",
+  "hidden_truth_swap_all9conds_tokenized": "not_run_no_tokenizer",
+  "public_prior_direction_auc": {
+    "lift_loo_auc": 0.5385,
+    "push_loo_auc": 0.1859,
+    "lift_loo_perm_test_1000": {
+      "obs_auc": 0.5385,
+      "perm_mean_auc": 0.4575,
+      "perm_p5_p95": [
+        0.0833,
+        0.7115
+      ],
+      "two_sided_perm_p": 0.8332
+    },
+    "push_loo_perm_test_1000": {
+      "obs_auc": 0.1859,
+      "perm_mean_auc": 0.4551,
+      "perm_p5_p95": [
+        0.0705,
+        0.7179
+      ],
+      "two_sided_perm_p": 0.1129
+    },
+    "lift_feature_mw_auc": {
+      "mass_prior_auc": 0.5353,
+      "yield_prior_auc": 0.3974,
+      "mass_prior_perm_1000": {
+        "obs_auc": 0.5353,
+        "perm_p5_p95": [
+          0.3141,
+          0.7085
+        ],
+        "two_sided_perm_p": 0.7772
+      },
+      "yield_prior_perm_1000": {
+        "obs_auc": 0.3974,
+        "perm_p5_p95": [
+          0.3173,
+          0.6958
+        ],
+        "two_sided_perm_p": 0.4066
+      }
+    },
+    "push_feature_mw_auc": {
+      "mass_prior_auc": 0.5064,
+      "friction_prior_auc": 0.5865,
+      "mass_prior_perm_1000": {
+        "obs_auc": 0.5064,
+        "perm_p5_p95": [
+          0.3109,
+          0.6923
+        ],
+        "two_sided_perm_p": 0.973
+      },
+      "friction_prior_perm_1000": {
+        "obs_auc": 0.5865,
+        "perm_p5_p95": [
+          0.3204,
+          0.6989
+        ],
+        "two_sided_perm_p": 0.4555
+      }
+    },
+    "generator_n1000_direction_check": {
+      "source": "actual_generate_bench4_v06_tasks_seeds_60500_to_60539",
+      "n_per_task": 1000,
+      "lift_loo_auc": 0.4922,
+      "lift_mass_mw_auc": 0.4992,
+      "lift_yield_mw_auc": 0.4788,
+      "push_loo_auc": 0.4498,
+      "push_mass_mw_auc": 0.4981,
+      "push_friction_mw_auc": 0.4906
+    }
+  },
+  "layer1_hidden_gt_oracle_pass": 100,
+  "layer1_hidden_gt_oracle_fails": [],
+  "layer2_public_probe_oracle_pct": {
+    "uncertain_fragile_lift": 88.0,
+    "uncertain_friction_push": 100.0
+  },
+  "layer3_best_tested_constant_force_pct": {
+    "uncertain_fragile_lift": 48.0,
+    "uncertain_friction_push": 52.0,
+    "cross_gravity_lift": 44.0,
+    "articulated_drawer_pull": 53.84615384615385,
+    "drawer_constant_intersection_empty": true
+  },
+  "layer3_evaluated_prior_mean_analytical_pct": {
+    "uncertain_fragile_lift": 0.0,
+    "uncertain_friction_push": 8.0
+  },
+  "code_sha256": "cb24ab5789cbcb616e5889b32deddccb9c4e066a80f9cee939b2c6339a22a94f",
+  "code_dep_sha256_map": {
+    "physel3d/v06_bench4.py": "58bcd616390315c103e02bb38f289f1a845694df861a8aa8e6abe548a2e7c6b2",
+    "experiments/run_v06_bench4_gpu.py": "88f9658a48be00c2fc30b55fd196cc756aaa6b07151f42ced1773465de8c7782",
+    "physel3d/bridges/mujoco_bridge.py": "f08465ca29c670dc942f52eec30867d039c72ba0eb9ce672f97eec6c0bfe5ac4",
+    "physel3d/bridges/llm_loop.py": "d53f090e7c6661f4b86efaf14e003728f9147e2be7d3cf124b198f9c791eacf3",
+    "physel3d/dynamics.py": "fa55113b98b52efba71515d71378c2e6a4ea293d1ca456559f330ac67fa6152c",
+    "physel3d/v06_stats.py": "3194f1fbb47a18e52f529dd7f2c8bd856afc6bad7e7c6fe6a417be56c8e90572",
+    "experiments/bench4_mj_worker.py": "67e0ae4127a3b12f1a5ac85c90e76ad333856da7988e73d917130389738f04dd"
+  },
+  "decoding_config": {
+    "do_sample": false,
+    "max_new_tokens": 512,
+    "batch_size": 16,
+    "model_path": "/media/hznu-303/sde/xfy/.cache/huggingface/hub/models--Qwen--Qwen3-VL-4B-Instruct/snapshots/ebb281ec70b05090aa6165b016eac8ec08e71b17"
+  }
+}

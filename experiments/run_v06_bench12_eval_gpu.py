@@ -585,25 +585,41 @@ def _eval_v06_grounding_interventions(
 
 
 def _expanded_bench12_overlap_audit(te100: list[dict], vcf60: list[dict], cperm: list[dict], bswap: list[dict]) -> dict[str, Any]:
-    """Expanded automated layered overlap audit for Bench 12 across all suites vs mm_train & v0.5 old mm_test (closes P1-8!)."""
+    """Expanded automated layered overlap audit across ALL v0.6.1 suites (incl. swapped_gt_physir) vs mm_train & ALL historical v0.5 MM suites (closes P1-R2-7!)."""
     tr_mm = _load_jsonl(Path("results_v05_mm/mm_train.jsonl"))
-    te_old = _load_jsonl(Path("results_v05_mm/mm_test.jsonl"))
+    old_mm_paths = sorted(p for p in Path("results_v05_mm").glob("mm_*.jsonl") if p.name != "mm_train.jsonl")
+    te_old = [r for p in old_mm_paths for r in _load_jsonl(p)]
     all_main = te100 + vcf60
-    tr_wh = {r["world_hash"] for r in tr_mm}
-    tr_pj = {sha256_text(r["physir_json"]) for r in tr_mm}
-    old_wh = {r["world_hash"] for r in te_old}
-    old_pj = {sha256_text(r["physir_json"]) for r in te_old}
+    tr_wh = {r["world_hash"] for r in tr_mm if "world_hash" in r}
+    tr_pj = {sha256_text(r["physir_json"]) for r in tr_mm if "physir_json" in r}
+    old_wh = {r["world_hash"] for r in te_old if "world_hash" in r}
+    old_pj = set()
+    for r in te_old:
+        for pk in ("physir_json", "swapped_gt_physir", "image_gt_physir", "text_gt_physir"):
+            if pk in r:
+                old_pj.add(sha256_text(r[pk]))
 
     new_wh = {r["world_hash"] for r in all_main}
     new_pj = {sha256_text(r["physir_json"]) for r in all_main + cperm + bswap}
+    new_swapped_pj = {sha256_text(r["swapped_gt_physir"]) for r in bswap}
+    new_all_pj = new_pj | new_swapped_pj
     overlap = {
         "world_hash_vs_mm_train": len(new_wh & tr_wh),
-        "physir_sha256_all4suites_vs_mm_train": len(new_pj & tr_pj),
-        "world_hash_vs_v05_old_test": len(new_wh & old_wh),
-        "physir_sha256_all4suites_vs_v05_old_test": len(new_pj & old_pj),
+        "physir_sha256_all4suites_incl_swapped_vs_mm_train": len(new_all_pj & tr_pj),
+        "binding_swapped_gt_physir_vs_mm_train": len(new_swapped_pj & tr_pj),
+        "world_hash_vs_all_v05_mm_old": len(new_wh & old_wh),
+        "physir_sha256_all4suites_incl_swapped_vs_all_v05_mm_old": len(new_all_pj & old_pj),
         "gravity_vs_mm_train": len(
             {round(abs(float(r["meta"]["gravity_z"])), 2) for r in all_main}
             & {round(abs(float(r["meta"]["gravity_z"])), 2) for r in tr_mm}
+        ),
+        "probe_normal_n_vs_mm_train": len(
+            {round(float(o["probe_normal_n"]), 2) for r in all_main for o in r["meta"]["objects"]}
+            & {round(float(o["probe_normal_n"]), 2) for r in tr_mm for o in r["meta"]["objects"]}
+        ),
+        "probe_dx_mm_vs_mm_train": len(
+            {round(float(o["probe_dx_mm"]), 2) for r in all_main for o in r["meta"]["objects"]}
+            & {round(float(o["probe_dx_mm"]), 2) for r in tr_mm for o in r["meta"]["objects"]}
         ),
     }
     for prop in ("mass", "friction", "stiffness", "yield_f"):
@@ -611,7 +627,11 @@ def _expanded_bench12_overlap_audit(te100: list[dict], vcf60: list[dict], cperm:
             {o[prop] for r in all_main for o in r["meta"]["objects"]}
             & {o[prop] for r in tr_mm for o in r["meta"]["objects"]}
         )
-    return {"overlap_counts": overlap, "all_zero": all(v == 0 for v in overlap.values())}
+    return {
+        "historical_v05_mm_files_checked": [p.name for p in old_mm_paths],
+        "overlap_counts": overlap,
+        "all_zero": all(v == 0 for v in overlap.values()),
+    }
 
 
 def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) -> dict:

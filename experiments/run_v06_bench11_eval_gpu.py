@@ -176,10 +176,11 @@ def _load_existing_shards(shards_dir: Path) -> dict:
 
 
 def _expanded_bench11_overlap_audit(suites: dict[str, list[dict]], cf80: list[dict]) -> dict[str, Any]:
-    """Expanded automated layered overlap audit across ALL suites & ALL fields vs v0.4/v0.5 train + v0.5 old test (closes P1-8!)."""
+    """Expanded automated layered overlap audit across ALL suites & ALL fields vs v0.4/v0.5 train + ALL 7 historical v0.5 test suites (closes P1-R2-7!)."""
     tr_v04 = _load_jsonl(Path("results_v04/corpus_train.jsonl"))
     tr_v05 = _load_jsonl(Path("results_v05_arith/corpus_train_v05_noisy.jsonl"))
-    te_v05_old = _load_jsonl(Path("results_v05_arith/suite_clean4_elastic.jsonl"))
+    old_v05_paths = sorted(Path("results_v05_arith").glob("suite_*.jsonl"))
+    te_v05_old = [r for p in old_v05_paths for r in _load_jsonl(p)]
 
     all_new_recs = list(cf80)
     for srecs in suites.values():
@@ -196,8 +197,8 @@ def _expanded_bench11_overlap_audit(suites: dict[str, list[dict]], cf80: list[di
     overlap = {
         "world_hash_vs_v04_v05_train": len(new_wh & tr_wh),
         "physir_sha256_vs_v04_v05_train": len(new_pj & tr_pj),
-        "world_hash_vs_v05_old_test": len(new_wh & old_wh),
-        "physir_sha256_vs_v05_old_test": len(new_pj & old_pj),
+        "world_hash_vs_all7_v05_old_suites": len(new_wh & old_wh),
+        "physir_sha256_vs_all7_v05_old_suites": len(new_pj & old_pj),
         "gravity_vs_v04_v05_train": len(
             {round(abs(float(r["meta"]["gravity_z"])), 2) for r in all_new_recs}
             & {round(abs(float(r["meta"]["gravity_z"])), 2) for r in tr_all}
@@ -205,6 +206,10 @@ def _expanded_bench11_overlap_audit(suites: dict[str, list[dict]], cf80: list[di
         "dx_mm_vs_v04_v05_train": len(
             {round(float(o["probe_dx_mm"]), 2) for r in all_new_recs for o in r["meta"]["objects"]}
             & {round(float(o["probe_dx_mm"]), 2) for r in tr_all for o in r["meta"]["objects"]}
+        ),
+        "probe_normal_n_vs_v04_v05_train": len(
+            {round(float(o["probe_normal_n"]), 2) for r in all_new_recs for o in r["meta"]["objects"]}
+            & {round(float(o["probe_normal_n"]), 2) for r in tr_all for o in r["meta"]["objects"]}
         ),
     }
     for prop in ("mass", "friction", "stiffness", "yield_f"):
@@ -229,6 +234,7 @@ def _expanded_bench11_overlap_audit(suites: dict[str, list[dict]], cf80: list[di
 
     return {
         "suites_covered": sorted(list(suites.keys()) + ["stress_cf80"]),
+        "historical_v05_suites_checked": [p.name for p in old_v05_paths],
         "overlap_counts": overlap,
         "all_zero": all(v == 0 for v in overlap.values()),
         "realized_max_serialization_noise_pct": realized_noise,
@@ -298,6 +304,9 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
                     "s_joint_full": bool(ev_raw.get("s_joint_full")),
                     "mujoco_passed": bool(mj_diag["passed"]),
                     "mujoco_rest_stable": bool(mj_diag.get("rest_stable")),
+                    "mujoco_max_contact_force_n": float(mj_diag.get("max_contact_force_n", 0.0)),
+                    "mujoco_crush_events": list(mj_diag.get("crush_events", [])),
+                    "mujoco_crush_details": list(mj_diag.get("crush_details", [])),
                     "mujoco_max_final_speed_mps": float(mj_diag.get("max_final_speed_mps", 0.0)),
                     "mujoco_max_final_ang_speed_radps": float(mj_diag.get("max_final_ang_speed_radps", 0.0)),
                     "mujoco_max_penetration_m": float(mj_diag.get("max_penetration_m", 0.0)),
@@ -314,12 +323,26 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
                 "world_id": row["id"],
                 "archetype": row.get("archetype") or rec_lookup[row["id"]]["archetype"],
                 "grammar_valid": bool(row.get("grammar_valid")),
+                "gravity_ok": bool(row.get("gravity_ok")),
+                "table_geom_ok": bool(row.get("table_geom_ok")),
+                "csg_geometry_ok": bool(row.get("csg_geometry_ok")),
                 "full_scene_geom_ok": bool(row.get("full_scene_geom_ok")),
                 "acc_material_5pct": bool(row.get("acc_material_5pct")),
                 "mujoco_stable": bool(row.get("mujoco_stable")),
+                "gt_controlled_rollout_ok": bool(row.get("gt_controlled_rollout_ok")),
+                "s_joint_dyn": bool(row.get("s_joint_dyn")),
                 "s_joint_full": bool(row.get("s_joint_full")),
+                "mujoco_diag": row.get("mujoco_diag"),
+                "pos_err_mm": row.get("pos_err_mm"),
+                "size_err_mm": row.get("size_err_mm"),
+                "table_world_ext_err_mm": row.get("table_world_ext_err_mm"),
+                "mass_rel_err_pct": row.get("mass_rel_err_pct"),
+                "friction_rel_err_pct": row.get("friction_rel_err_pct"),
+                "stiffness_rel_err_pct": row.get("stiffness_rel_err_pct"),
+                "yield_rel_err_pct": row.get("yield_rel_err_pct"),
                 "e_arithmetic_pct": row.get("e_arithmetic_pct"),
                 "e_quant_all_pct": row.get("e_quant_all_pct"),
+                "eval_detail": {k: v for k, v in row.items() if isinstance(v, (bool, int, float, str, type(None)))},
             }
             for row in ev_o["rows"] if not row["s_joint_full"]
         ]

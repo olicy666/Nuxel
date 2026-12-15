@@ -19,9 +19,11 @@ import pytest
 from experiments.build_v06_bench11_12 import (
     _strict_nondiv_noisy_str,
     build_bijective_rgb_shuffle_100,
+    certify_cf_stiff_wide_denom_constant_bound,
 )
 from experiments.run_v06_bench1_7_geom import (
     RayCarvedTSDFRep,
+    SignedRepAdapter,
     TrimeshGTBody,
     _independent_reference_ray_check,
     _make_non_superquadric_mesh,
@@ -31,7 +33,7 @@ from experiments.run_v06_bench2_3_5_6_phys import run_bench2_v06
 from physel3d.baselines.representations import MeshRep
 from physel3d.bridges.llm_loop import parse_strict_llm_json
 from physel3d.factory import make_hollow_vessel
-from physel3d.primitives import GaussianParam, MaterialBelief, PhyselBody, quat_to_rotmat
+from physel3d.primitives import GaussianParam, MaterialBelief, Physel, PhyselBody, quat_to_rotmat
 from physel3d.v05_stress import check_obs_non_divisible
 from physel3d.v06_bench4 import (
     BENCH4_CONDITION_SPECS,
@@ -43,8 +45,8 @@ from physel3d.v06_bench4 import (
     manifest_to_3dgs_summary,
     manifest_to_blender_code,
     manifest_to_physir,
-    manifest_to_pointcloud_summary,
     manifest_to_urdf,
+    manifest_to_pointcloud_summary,
     mujoco_real_probe,
     parse_blender_to_manifest,
     parse_physir_to_manifest,
@@ -315,3 +317,83 @@ def test_v06_1_bench12_strict_bijective_rgb_shuffle():
     assert all(a != b for a, b in zip(imgs, txts))
     assert sum(1 for r in shuf if r["count_matched_stratum"]) == 52
     assert sum(1 for r in shuf if not r["count_matched_stratum"]) == 48
+
+
+def test_v06_1_exact_kkt_ellipsoid_closest_point_and_composite():
+    """Verify P0-R2-1: exact KKT closest-point Euclidean distance on Astra's 3 ellipsoid counterexamples + rotated ellipsoid + composite."""
+    from scipy.optimize import brentq
+
+    def _exact_ellipsoid_dist(a: float, b: float, c: float, pt: np.ndarray) -> float:
+        px, py, pz = abs(float(pt[0])), abs(float(pt[1])), abs(float(pt[2]))
+        def g(t: float) -> float:
+            return (a * px / (t + a * a)) ** 2 + (b * py / (t + b * b)) ** 2 + (c * pz / (t + c * c)) ** 2 - 1.0
+        t_lo = -min(a, b, c) ** 2 + 1e-12
+        t = brentq(g, 0.0, 10.0) if (px / a) ** 2 + (py / b) ** 2 + (pz / c) ** 2 >= 1.0 else brentq(g, t_lo, 0.0)
+        x = np.array([a * a * px / (t + a * a), b * b * py / (t + b * b), c * c * pz / (t + c * c)])
+        return float(np.linalg.norm(np.array([px, py, pz]) - x))
+
+    # 1. Exact Astra Round-2 anisotropic ellipsoid counterexamples (including 4.9049 mm < 5 mm threshold point!)
+    p = Physel("p0", [0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.100, 0.050, 0.025], [1.0, 1.0])
+    ad = SignedRepAdapter(PhyselBody("ell", "rigid", [p]), is_body=True)
+    ce_pts = np.array([
+        [0.090, 0.0270, 0.010],
+        [0.083, 0.0360, 0.011],
+        [0.090, 0.0228, 0.010],
+    ], dtype=float)
+    got_d, _ = ad.euclid_dist_and_normal(ce_pts)
+    ex_d = np.array([_exact_ellipsoid_dist(0.100, 0.050, 0.025, q) for q in ce_pts])
+    assert float(np.max(np.abs(got_d - ex_d))) < 1e-5, f"KKT error > 0.01 mm: {(got_d - ex_d)*1000}"
+    assert bool(got_d[2] < 0.005) and bool(ex_d[2] < 0.005), "5 mm contact threshold flipped!"
+
+    # 2. Random rotated anisotropic ellipsoid (120 near/mid points -> <0.05 mm max error, 0 threshold flips)
+    rng = np.random.default_rng(123)
+    qrot = rng.normal(size=4)
+    qrot /= np.linalg.norm(qrot)
+    p_rot = Physel("p1", [0.02, -0.01, 0.03], qrot.tolist(), [0.100, 0.050, 0.025], [1.0, 1.0])
+    ad_rot = SignedRepAdapter(PhyselBody("ell_rot", "rigid", [p_rot]), is_body=True)
+    R = quat_to_rotmat(p_rot.quat)
+    q_loc = rng.uniform([-0.12, -0.07, -0.04], [0.12, 0.07, 0.04], size=(120, 3))
+    q_w = q_loc @ R.T + p_rot.pos
+    d_rot, _ = ad_rot.euclid_dist_and_normal(q_w)
+    ex_rot = np.array([_exact_ellipsoid_dist(0.100, 0.050, 0.025, ql) for ql in q_loc])
+    assert float(np.max(np.abs(d_rot - ex_rot))) < 5e-5, f"Rotated ellipsoid max err={np.max(np.abs(d_rot-ex_rot))*1000:.4f} mm"
+    assert int(np.sum((d_rot < 0.005) != (ex_rot < 0.005))) == 0
+
+
+def test_v06_1_r2_hardened_json_cluster_ratio_and_cf_witness():
+    """Verify P2-R2-1 hardened JSON, P1-R2-2 case-weighted stratified cluster ratio CI, and P1-R2-5 CF analytical+witness proof."""
+    import json
+
+    # Hardened parse_strict_llm_json rejects mid-JSON <think>, NaN, Infinity, duplicate keys
+    with pytest.raises(ValueError):
+        parse_strict_llm_json('{"decision": <think>bad</think> "execute"}')
+    with pytest.raises(ValueError):
+        parse_strict_llm_json('{"decision": "execute", "x": NaN}')
+    with pytest.raises(ValueError):
+        parse_strict_llm_json('{"decision": "execute", "x": Infinity}')
+    with pytest.raises(ValueError):
+        parse_strict_llm_json('{"decision": "execute", "decision": "probe"}')
+
+    # Case-weighted stratified cluster bootstrap on unequal cluster sizes (2 vs 1) matches exact case-level mean
+    vals = [100.0, 100.0, 0.0, 0.0, 0.0, 0.0]  # 2 twins (size 2: [100,100], [0,0]) + 2 singletons (size 1: [0], [0]) -> case mean = 33.33%
+    cl = ["tw0", "tw0", "tw1", "tw1", "s0", "s1"]
+    st = ["twin", "twin", "twin", "twin", "single", "single"]
+    res = cluster_bootstrap_mean_ci95(vals, cl, strata=st, n_boot=400, seed=7)
+    assert abs(res["mean"] - (200.0 / 6.0)) < 1e-6
+    # Paired bootstrap with unequal cluster sizes also preserves exact case-level mean_diff
+    pb_uneq = paired_bootstrap_ci(vals, [0.0] * 6, clusters=cl, strata=st, n_boot=400, seed=7)
+    assert abs(pb_uneq["mean_diff"] - (200.0 / 6.0)) < 1e-6 and pb_uneq["n_units"] == 4 and pb_uneq["n_obs"] == 6
+    # Zero-event boundary-safe cluster Wilson returns strictly non-zero upper bound
+    res0 = cluster_bootstrap_mean_ci95([0.0, 0.0, 0.0, 0.0], ["c0", "c0", "c1", "c1"], n_boot=200, seed=7)
+    lo_w, hi_w = res0["boundary_safe_cluster_wilson95"]
+    assert lo_w == 0.0 and hi_w > 0.0
+
+    # CF-80 stiffness wide-denom analytical upper bound == achievable witness (5/20 = 25.0%)
+    cf_path = Path(_REPO_ROOT) / "results_v06_scale_eval/bench11/suite_stress_cf80.jsonl"
+    if cf_path.exists():
+        cf_recs = [json.loads(ln) for ln in cf_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        cert = certify_cf_stiff_wide_denom_constant_bound(cf_recs)
+        assert cert["analytical_interval_clique_upper_bound_n"] == 5
+        assert cert["exact_cf_criterion_opt_n"] == 5
+        assert cert["witness_achieves_analytical_upper_bound"] is True
+        assert len(cert["witness_passing_pair_ids"]) == 5

@@ -24,7 +24,7 @@
     "canon_mean_match_pct": 100.0,
     "topology_integrity_pct": 100.0,
     "worst_sdf_invariance_err_m": 4.440892098500626e-16,
-    "mean_ms_per_world": 4.4800413819612
+    "mean_ms_per_world": 4.325845451268833
   },
   "paired_bootstrap_ci95_world_unit": {
     "n_units": 100,
@@ -47,7 +47,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 2.042225649347529
+      "ms_per_world": 2.1570805518422276
     },
     {
       "world_id": "union_00",
@@ -59,7 +59,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.6848386516794562
+      "ms_per_world": 3.2403655000962317
     },
     {
       "world_id": "hollow_00",
@@ -71,7 +71,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.674449348589405
+      "ms_per_world": 5.598989798454568
     },
     {
       "world_id": "artstack_00",
@@ -83,7 +83,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 7.679508649744093
+      "ms_per_world": 7.325532200047746
     },
     {
       "world_id": "scc_00",
@@ -95,7 +95,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.8141332508530468
+      "ms_per_world": 3.8801746035460383
     },
     {
       "world_id": "single_01",
@@ -107,7 +107,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 4.440892098500626e-16,
-      "ms_per_world": 1.9538220949470997
+      "ms_per_world": 1.9539328990504146
     },
     {
       "world_id": "union_01",
@@ -119,7 +119,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.1630849465727806
+      "ms_per_world": 3.223897801944986
     },
     {
       "world_id": "hollow_01",
@@ -131,7 +131,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.815695447381586
+      "ms_per_world": 4.978444194421172
     },
     {
       "world_id": "artstack_01",
@@ -143,7 +143,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.436287245946005
+      "ms_per_world": 7.205374899785966
     },
     {
       "world_id": "scc_01",
@@ -155,7 +155,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9783739019185305
+      "ms_per_world": 3.9124988485127687
     },
     {
       "world_id": "single_02",
@@ -167,7 +167,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 2.184747700812295
+      "ms_per_world": 1.932636898709461
     },
     {
       "world_id": "union_02",
@@ -179,7 +179,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.3596469496842474
+      "ms_per_world": 3.182619600556791
     },
     {
       "world_id": "hollow_02",
@@ -191,7 +191,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.228046950651333
+      "ms_per_world": 5.02439885167405
     },
     {
       "world_id": "artstack_02",
@@ -203,7 +203,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.2153917455580086
+      "ms_per_world": 7.364868250442669
     },
     {
       "world_id": "scc_02",
@@ -215,7 +215,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.913476748857647
+      "ms_per_world": 3.907656349474564
     },
     {
       "world_id": "single_03",
@@ -227,7 +227,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 2.0330668019596487
+      "ms_per_world": 1.9459124014247209
     },
     {
       "world_id": "union_03",
@@ -239,7 +239,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.551133448490873
+      "ms_per_world": 3.1981267500668764
     },
     {
       "world_id": "hollow_03",
@@ -251,7 +251,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.124913802137598
+      "ms_per_world": 4.921537247719243
     },
     {
       "world_id": "artstack_03",
@@ -263,7 +263,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 7.442899147281423
+      "ms_per_world": 7.250983250560239
     },
     {
       "world_id": "scc_03",
@@ -275,7 +275,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.128287796629593
+      "ms_per_world": 3.8506770972162485
     },
     {
       "world_id": "single_04",
@@ -287,7 +287,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 2.1866520517505705
+      "ms_per_world": 1.8972801510244608
     },
     {
       "world_id": "union_04",
@@ -299,7 +299,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.3362281508743763
+      "ms_per_world": 7.431803946383297
     },
     {
       "world_id": "hollow_04",
@@ -311,7 +311,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 10.287904448341578
+      "ms_per_world": 5.041583505226299
     },
     {
       "world_id": "artstack_04",
@@ -323,7 +323,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 8.229648903943598
+      "ms_per_world": 7.379332848358899
     },
     {
       "world_id": "scc_04",
@@ -335,7 +335,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.325273149879649
+      "ms_per_world": 3.9691185986157507
     },
     {
       "world_id": "single_05",
@@ -347,7 +347,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 2.2403844981454313
+      "ms_per_world": 2.0022614509798586
     },
     {
       "world_id": "union_05",
@@ -359,7 +359,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.5302315023727715
+      "ms_per_world": 3.2255564525257796
     },
     {
       "world_id": "hollow_05",
@@ -371,7 +371,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.304073903243989
+      "ms_per_world": 5.053435702575371
     },
     {
       "world_id": "artstack_05",
@@ -383,7 +383,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.84438225091435
+      "ms_per_world": 7.328316703205928
     },
     {
       "world_id": "scc_05",
@@ -395,7 +395,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.29848040221259
+      "ms_per_world": 3.9991248049773276
     },
     {
       "world_id": "single_06",
@@ -407,7 +407,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 3.3306690738754696e-16,
-      "ms_per_world": 2.1997486997861415
+      "ms_per_world": 1.9311839016154408
     },
     {
       "world_id": "union_06",
@@ -419,7 +419,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.3222147030755877
+      "ms_per_world": 3.518048149999231
     },
     {
       "world_id": "hollow_06",
@@ -431,7 +431,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.0226781982928514
+      "ms_per_world": 5.062007496599108
     },
     {
       "world_id": "artstack_06",
@@ -443,7 +443,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 7.349136902485043
+      "ms_per_world": 7.190946995979175
     },
     {
       "world_id": "scc_06",
@@ -455,7 +455,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.0947788511402905
+      "ms_per_world": 3.914152452489361
     },
     {
       "world_id": "single_07",
@@ -467,7 +467,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 2.0106780051719397
+      "ms_per_world": 1.9555980514269322
     },
     {
       "world_id": "union_07",
@@ -479,7 +479,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 4.181932250503451
+      "ms_per_world": 3.2738718029577285
     },
     {
       "world_id": "hollow_07",
@@ -491,7 +491,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.161581403808668
+      "ms_per_world": 4.905496950959787
     },
     {
       "world_id": "artstack_07",
@@ -503,7 +503,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 7.38667284604162
+      "ms_per_world": 7.138192094862461
     },
     {
       "world_id": "scc_07",
@@ -515,7 +515,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9142656489275396
+      "ms_per_world": 3.929246950428933
     },
     {
       "world_id": "single_08",
@@ -527,7 +527,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.8946614465676248
+      "ms_per_world": 1.9783816998824477
     },
     {
       "world_id": "union_08",
@@ -539,7 +539,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.138280601706356
+      "ms_per_world": 3.284487355267629
     },
     {
       "world_id": "hollow_08",
@@ -551,7 +551,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.050631950143725
+      "ms_per_world": 5.87868940201588
     },
     {
       "world_id": "artstack_08",
@@ -563,7 +563,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 7.321721949847415
+      "ms_per_world": 7.3777715500909835
     },
     {
       "world_id": "scc_08",
@@ -575,7 +575,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.916728001786396
+      "ms_per_world": 3.9903325494378805
     },
     {
       "world_id": "single_09",
@@ -587,7 +587,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 1.977081544464454
+      "ms_per_world": 2.031460899161175
     },
     {
       "world_id": "union_09",
@@ -599,7 +599,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.266780899139121
+      "ms_per_world": 3.2869551971089095
     },
     {
       "world_id": "hollow_09",
@@ -611,7 +611,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.0752236507833
+      "ms_per_world": 5.192092549987137
     },
     {
       "world_id": "artstack_09",
@@ -623,7 +623,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.266956899547949
+      "ms_per_world": 7.348754251142964
     },
     {
       "world_id": "scc_09",
@@ -635,7 +635,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.8902495987713337
+      "ms_per_world": 3.975430299760774
     },
     {
       "world_id": "single_10",
@@ -647,7 +647,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9663862010929734
+      "ms_per_world": 1.950916147325188
     },
     {
       "world_id": "union_10",
@@ -659,7 +659,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 3.229220845969394
+      "ms_per_world": 3.239752253284678
     },
     {
       "world_id": "hollow_10",
@@ -671,7 +671,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.078300047898665
+      "ms_per_world": 5.049732403131202
     },
     {
       "world_id": "artstack_10",
@@ -683,7 +683,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.492731005186215
+      "ms_per_world": 7.393693755147979
     },
     {
       "world_id": "scc_10",
@@ -695,7 +695,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9829718531109393
+      "ms_per_world": 3.90122210374102
     },
     {
       "world_id": "single_11",
@@ -707,7 +707,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9874367979355156
+      "ms_per_world": 1.9440476491581649
     },
     {
       "world_id": "union_11",
@@ -719,7 +719,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.2472873979713768
+      "ms_per_world": 3.2305479515343904
     },
     {
       "world_id": "hollow_11",
@@ -731,7 +731,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.076454201480374
+      "ms_per_world": 4.932998900767416
     },
     {
       "world_id": "artstack_11",
@@ -743,7 +743,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.3921573522966355
+      "ms_per_world": 7.390445499913767
     },
     {
       "world_id": "scc_11",
@@ -755,7 +755,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9673541497904807
+      "ms_per_world": 3.8746654987335205
     },
     {
       "world_id": "single_12",
@@ -767,7 +767,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9861057517118752
+      "ms_per_world": 1.9409702974371612
     },
     {
       "world_id": "union_12",
@@ -779,7 +779,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.231293347198516
+      "ms_per_world": 3.1752205977682024
     },
     {
       "world_id": "hollow_12",
@@ -791,7 +791,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.925994348013774
+      "ms_per_world": 4.909430799307302
     },
     {
       "world_id": "artstack_12",
@@ -803,7 +803,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.315406098496169
+      "ms_per_world": 7.183916750364006
     },
     {
       "world_id": "scc_12",
@@ -815,7 +815,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.00502789998427
+      "ms_per_world": 3.8890598982106894
     },
     {
       "world_id": "single_13",
@@ -827,7 +827,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9790803489740938
+      "ms_per_world": 1.9545050046872348
     },
     {
       "world_id": "union_13",
@@ -839,7 +839,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.2282426487654448
+      "ms_per_world": 3.134833794320002
     },
     {
       "world_id": "hollow_13",
@@ -851,7 +851,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.021906248293817
+      "ms_per_world": 5.0021748000290245
     },
     {
       "world_id": "artstack_13",
@@ -863,7 +863,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 7.294440048281103
+      "ms_per_world": 7.186771248234436
     },
     {
       "world_id": "scc_13",
@@ -875,7 +875,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9548677508719265
+      "ms_per_world": 3.874114603968337
     },
     {
       "world_id": "single_14",
@@ -887,7 +887,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9560894987080246
+      "ms_per_world": 1.8954730476252735
     },
     {
       "world_id": "union_14",
@@ -899,7 +899,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.215221397113055
+      "ms_per_world": 3.2633038994390517
     },
     {
       "world_id": "hollow_14",
@@ -911,7 +911,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.07280234596692
+      "ms_per_world": 4.834396351361647
     },
     {
       "world_id": "artstack_14",
@@ -923,7 +923,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 7.658779597841203
+      "ms_per_world": 7.228120102081448
     },
     {
       "world_id": "scc_14",
@@ -935,7 +935,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.004402447026223
+      "ms_per_world": 3.9023104996886104
     },
     {
       "world_id": "single_15",
@@ -947,7 +947,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 3.3306690738754696e-16,
-      "ms_per_world": 1.993074151687324
+      "ms_per_world": 1.9485792028717697
     },
     {
       "world_id": "union_15",
@@ -959,7 +959,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.31592935253866
+      "ms_per_world": 3.2327243534382433
     },
     {
       "world_id": "hollow_15",
@@ -971,7 +971,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.240812798729166
+      "ms_per_world": 4.973705648444593
     },
     {
       "world_id": "artstack_15",
@@ -983,7 +983,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.4340437015052885
+      "ms_per_world": 7.0654638519044966
     },
     {
       "world_id": "scc_15",
@@ -995,7 +995,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9571602537762374
+      "ms_per_world": 3.903302049729973
     },
     {
       "world_id": "single_16",
@@ -1007,7 +1007,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9952793547417969
+      "ms_per_world": 1.9550379482097924
     },
     {
       "world_id": "union_16",
@@ -1019,7 +1019,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.2781826506834477
+      "ms_per_world": 3.0855566496029496
     },
     {
       "world_id": "hollow_16",
@@ -1031,7 +1031,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.105298949638382
+      "ms_per_world": 4.946067504351959
     },
     {
       "world_id": "artstack_16",
@@ -1043,7 +1043,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.392030296614394
+      "ms_per_world": 7.302815397270024
     },
     {
       "world_id": "scc_16",
@@ -1055,7 +1055,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.9731629542075098
+      "ms_per_world": 3.8797528482973576
     },
     {
       "world_id": "single_17",
@@ -1067,7 +1067,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9785452983342111
+      "ms_per_world": 1.928217097884044
     },
     {
       "world_id": "union_17",
@@ -1079,7 +1079,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.1492483045440167
+      "ms_per_world": 3.0908828019164503
     },
     {
       "world_id": "hollow_17",
@@ -1091,7 +1091,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.174024298321456
+      "ms_per_world": 4.862978251185268
     },
     {
       "world_id": "artstack_17",
@@ -1103,7 +1103,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.549205748364329
+      "ms_per_world": 7.1483191510196775
     },
     {
       "world_id": "scc_17",
@@ -1115,7 +1115,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.067091050092131
+      "ms_per_world": 3.884953400120139
     },
     {
       "world_id": "single_18",
@@ -1127,7 +1127,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.9942525017540902
+      "ms_per_world": 1.9375804986339062
     },
     {
       "world_id": "union_18",
@@ -1139,7 +1139,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.2942398509476334
+      "ms_per_world": 3.1986379995942116
     },
     {
       "world_id": "hollow_18",
@@ -1151,7 +1151,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.210632650414482
+      "ms_per_world": 4.9606739019509405
     },
     {
       "world_id": "artstack_18",
@@ -1163,7 +1163,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 7.129092002287507
+      "ms_per_world": 7.198121398687363
     },
     {
       "world_id": "scc_18",
@@ -1175,7 +1175,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 3.870312904473394
+      "ms_per_world": 3.873310302151367
     },
     {
       "world_id": "single_19",
@@ -1187,7 +1187,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 1.8725802539847791
+      "ms_per_world": 1.957292901352048
     },
     {
       "world_id": "union_19",
@@ -1199,7 +1199,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 1.1102230246251565e-16,
-      "ms_per_world": 3.0648220039438456
+      "ms_per_world": 3.1996570993214846
     },
     {
       "world_id": "hollow_19",
@@ -1211,7 +1211,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 4.861249245004728
+      "ms_per_world": 5.022204597480595
     },
     {
       "world_id": "artstack_19",
@@ -1223,7 +1223,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 2.220446049250313e-16,
-      "ms_per_world": 8.526665199315175
+      "ms_per_world": 7.321910100290552
     },
     {
       "world_id": "scc_19",
@@ -1235,7 +1235,7 @@
       "canon_match_pct": 100.0,
       "topology_integrity_pct": 100.0,
       "max_sdf_err_m": 0.0,
-      "ms_per_world": 5.8579491975251585
+      "ms_per_world": 3.8775535533204675
     }
   ]
 }

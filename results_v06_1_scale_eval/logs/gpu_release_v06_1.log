@@ -1,11 +1,12 @@
-2026年 12月 15日 星期二 12:10:24 UTC
-index, uuid, memory.used [MiB], memory.total [MiB], utilization.gpu [%]
-0, GPU-df9d8db3-c38d-92a6-8694-98d29988135f, 17552 MiB, 24564 MiB, 72 %
-1, GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40, 16 MiB, 24564 MiB, 0 %
-2, GPU-0976ec91-788d-58dc-cc63-0a63fe09da32, 2874 MiB, 24564 MiB, 0 %
-3, GPU-5d5cfc22-64f6-c344-06a8-1708ba82bcd5, 1125 MiB, 24564 MiB, 0 %
----COMPUTE_APPS---
-gpu_uuid, pid, used_gpu_memory [MiB], process_name
-GPU-df9d8db3-c38d-92a6-8694-98d29988135f, 2268943, 17512 MiB, python
-GPU-0976ec91-788d-58dc-cc63-0a63fe09da32, 907599, 2850 MiB, python
-GPU-5d5cfc22-64f6-c344-06a8-1708ba82bcd5, 2690095, 1091 MiB, /media/hznu-303/sde/xfy/physbelief_franka/venv_maniskill/bin/python
+2026年 12月 15日 星期二 13:19:39 UTC
+index, uuid, memory.used [MiB], utilization.gpu [%]
+0, GPU-df9d8db3-c38d-92a6-8694-98d29988135f, 17536 MiB, 5 %
+1, GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40, 16 MiB, 0 %
+2, GPU-0976ec91-788d-58dc-cc63-0a63fe09da32, 2874 MiB, 0 %
+3, GPU-5d5cfc22-64f6-c344-06a8-1708ba82bcd5, 14903 MiB, 23 %
+--- compute apps ---
+gpu_uuid, pid, process_name, used_gpu_memory [MiB]
+GPU-df9d8db3-c38d-92a6-8694-98d29988135f, 2268943, python, 17512 MiB
+GPU-0976ec91-788d-58dc-cc63-0a63fe09da32, 907599, python, 2850 MiB
+GPU-5d5cfc22-64f6-c344-06a8-1708ba82bcd5, 2747017, /media/hznu-303/sde/xfy/physbelief_franka/venv/bin/python, 726 MiB
+GPU-5d5cfc22-64f6-c344-06a8-1708ba82bcd5, 2747016, /media/hznu-303/sde/xfy/pi05_reproduction/.venv-model/bin/python, 13662 MiB
