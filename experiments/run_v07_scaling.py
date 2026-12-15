@@ -562,15 +562,15 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
             opt_w.step()
             del opt_w
 
-            # Snapshot non-zero LoRA weights
-            init_lora = {n: p.detach().clone() for n, p in model.named_parameters() if p.requires_grad}
+            # Snapshot non-zero LoRA weights on CPU to save VRAM on 8B!
+            init_lora = {n: p.detach().cpu().clone() for n, p in model.named_parameters() if p.requires_grad}
             assert any(p.abs().max().item() > 0 for n, p in init_lora.items() if "lora_B" in n), "LoRA B still zero!"
 
             def _restore():
                 with torch.no_grad():
                     for n, p in model.named_parameters():
                         if n in init_lora:
-                            p.copy_(init_lora[n])
+                            p.copy_(init_lora[n].to(p.device))
 
             # Reference: chunked full-logits HF forward+backward normalized by identical S_step!
             _restore()
@@ -589,14 +589,14 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 (ls / float(s_step)).backward()
                 ref_loss_val += float((ls / float(s_step)).item())
                 del logits, ls
-            ref_grads = {n: p.grad.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
+            ref_grads = {n: p.grad.detach().float().cpu().clone() for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
             assert len(ref_grads) > 0, "No trainable parameters received gradients!"
             if modality == "mm":
                 assert any("visual.merger" in n for n in ref_grads) and any("deepstack_merger_list" in n for n in ref_grads), "MM missing merger grads!"
             torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad and p.grad is not None], 1.0)
-            ref_postclip = {n: p.grad.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
+            ref_postclip = {n: p.grad.detach().float().cpu().clone() for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
             opt_ref.step()
-            ref_after = {n: p.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad}
+            ref_after = {n: p.detach().float().cpu().clone() for n, p in model.named_parameters() if p.requires_grad}
             del opt_ref, mbs_ref
             torch.cuda.empty_cache()
 
@@ -621,7 +621,7 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 for n, p in model.named_parameters():
                     if n not in ref_grads:
                         continue
-                    g = p.grad.detach().float()
+                    g = p.grad.detach().float().cpu()
                     rg = ref_grads[n]
                     diff = (g - rg).abs()
                     max_g_abs = max(max_g_abs, float(diff.max().item()))
@@ -634,12 +634,12 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 cos_sim = dot_g / max(math.sqrt(norm_g2 * norm_r2), 1e-12)
                 torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad and p.grad is not None], 1.0)
                 max_clip_abs = max(
-                    float((p.grad.detach().float() - ref_postclip[n]).abs().max().item())
+                    float((p.grad.detach().float().cpu() - ref_postclip[n]).abs().max().item())
                     for n, p in model.named_parameters() if n in ref_postclip
                 )
                 opt_t.step()
                 max_param_abs = max(
-                    float((p.detach().float() - ref_after[n]).abs().max().item())
+                    float((p.detach().float().cpu() - ref_after[n]).abs().max().item())
                     for n, p in model.named_parameters() if p.requires_grad
                 )
                 loss_diff = abs(t_loss - ref_loss_val)
@@ -669,7 +669,7 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
             model_d, _ = attach_and_audit_lora(base, vit_last4=False, lora_dropout=0.05)
             model_d.train()
             mbs_d = _make_mbs(ref_mb)
-            init_d = {n: p.detach().clone() for n, p in model_d.named_parameters() if p.requires_grad}
+            init_d = {n: p.detach().cpu().clone() for n, p in model_d.named_parameters() if p.requires_grad}
 
             # HF reference with dropout=0.05
             _seed_all(9901)
@@ -685,13 +685,13 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 (ls / float(s_step)).backward()
                 hf_d_loss += float((ls / float(s_step)).item())
                 del logits, ls
-            hf_d_grads = {n: p.grad.detach().float().clone() for n, p in model_d.named_parameters() if p.requires_grad and p.grad is not None}
+            hf_d_grads = {n: p.grad.detach().float().cpu().clone() for n, p in model_d.named_parameters() if p.requires_grad and p.grad is not None}
 
             # sup_only with identical dropout=0.05 & identical RNG
             with torch.no_grad():
                 for n, p in model_d.named_parameters():
                     if n in init_d:
-                        p.copy_(init_d[n])
+                        p.copy_(init_d[n].to(p.device))
             _seed_all(9901)
             model_d.zero_grad(set_to_none=True)
             sup_d_loss = 0.0
@@ -701,11 +701,11 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 sup_d_loss += float((ls / float(s_step)).item())
             drop_loss_diff = abs(sup_d_loss - hf_d_loss)
             drop_grad_max_abs = max(
-                float((p.grad.detach().float() - hf_d_grads[n]).abs().max().item())
+                float((p.grad.detach().float().cpu() - hf_d_grads[n]).abs().max().item())
                 for n, p in model_d.named_parameters() if n in hf_d_grads
             )
-            d_dot = sum(float((p.grad.detach().float() * hf_d_grads[n]).sum().item()) for n, p in model_d.named_parameters() if n in hf_d_grads)
-            d_ng = sum(float((p.grad.detach().float() ** 2).sum().item()) for n, p in model_d.named_parameters() if n in hf_d_grads)
+            d_dot = sum(float((p.grad.detach().float().cpu() * hf_d_grads[n]).sum().item()) for n, p in model_d.named_parameters() if n in hf_d_grads)
+            d_ng = sum(float((p.grad.detach().float().cpu() ** 2).sum().item()) for n, p in model_d.named_parameters() if n in hf_d_grads)
             d_nr = sum(float((hf_d_grads[n] ** 2).sum().item()) for n in hf_d_grads)
             drop_cos = d_dot / max(math.sqrt(d_ng * d_nr), 1e-12)
             assert drop_loss_diff < 1e-4 and drop_grad_max_abs < 5e-4 and drop_cos > 0.99995, (
@@ -719,13 +719,13 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 "lora_audit": lora_aud,
                 "s_step_tokens": s_step,
                 "deterministic_splits": split_results,
-                "live_dropout_005_parity": {"loss_diff": drop_loss_diff, "grad_max_abs": drop_grad_max_abs},
+                "live_dropout_005_parity": {"loss_diff": drop_loss_diff, "grad_max_abs": drop_grad_max_abs, "grad_global_cos_sim": drop_cos},
             }
 
         g01_report = {
             "4B_text": _g01_math_and_dropout_check("4B", "text", (8, 4, 2)),
             "4B_mm": _g01_math_and_dropout_check("4B", "mm", (4, 2)),
-            "8B_text": _g01_math_and_dropout_check("8B", "text", (4, 2)),
+            "8B_text": _g01_math_and_dropout_check("8B", "text", (4, 2, 1)),
             "8B_mm": _g01_math_and_dropout_check("8B", "mm", (2, 1)),
         }
         print("  [G01] Math-equivalence & live-dropout checks PASSED across 4B/8B Text & MM!", flush=True)
