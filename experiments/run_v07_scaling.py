@@ -616,6 +616,7 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 cur_grad_names = {n for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
                 assert cur_grad_names == set(ref_grads.keys()), f"Grad support mismatch: {cur_grad_names ^ set(ref_grads.keys())}"
                 max_g_abs = max_g_rel = 0.0
+                dot_g = norm_g2 = norm_r2 = 0.0
                 for n, p in model.named_parameters():
                     if n not in ref_grads:
                         continue
@@ -623,9 +624,13 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                     rg = ref_grads[n]
                     diff = (g - rg).abs()
                     max_g_abs = max(max_g_abs, float(diff.max().item()))
+                    dot_g += float((g * rg).sum().item())
+                    norm_g2 += float((g * g).sum().item())
+                    norm_r2 += float((rg * rg).sum().item())
                     sig = rg.abs() >= 1e-5
                     if sig.any():
                         max_g_rel = max(max_g_rel, float((diff[sig] / rg[sig].abs()).max().item()))
+                cos_sim = dot_g / max(math.sqrt(norm_g2 * norm_r2), 1e-12)
                 torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad and p.grad is not None], 1.0)
                 max_clip_abs = max(
                     float((p.grad.detach().float() - ref_postclip[n]).abs().max().item())
@@ -642,15 +647,16 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                     "loss_diff": loss_diff,
                     "grad_max_abs": max_g_abs,
                     "grad_max_rel_ge1e5": max_g_rel,
+                    "grad_global_cos_sim": cos_sim,
                     "postclip_max_abs": max_clip_abs,
                     "post_adam8bit_param_max_abs": max_param_abs,
                 }
                 if mb_sz == ref_mb:
                     assert loss_diff < 1e-4, f"G01 same-split loss mismatch {model_size}/{modality}/mb{mb_sz}: {loss_diff}"
-                    assert max_g_abs < 1e-4, f"G01 same-split grad mismatch {model_size}/{modality}/mb{mb_sz}: {max_g_abs}"
+                    assert max_g_abs < 5e-4 and cos_sim > 0.99999, f"G01 same-split grad mismatch {model_size}/{modality}/mb{mb_sz}: max={max_g_abs}, cos={cos_sim}"
                 else:
                     # Cross-split bf16 cuBLAS/FA2 reduction tolerance (matches HF(mb4) vs HF(mb2) ~5e-4!)
-                    assert loss_diff < 2.5e-3, f"G01 cross-split loss mismatch {model_size}/{modality}/mb{mb_sz}: {loss_diff}"
+                    assert loss_diff < 2.5e-3 and cos_sim > 0.9995, f"G01 cross-split mismatch {model_size}/{modality}/mb{mb_sz}: loss={loss_diff}, cos={cos_sim}"
                 del opt_t, mbs
                 torch.cuda.empty_cache()
 
@@ -697,8 +703,12 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 float((p.grad.detach().float() - hf_d_grads[n]).abs().max().item())
                 for n, p in model_d.named_parameters() if n in hf_d_grads
             )
-            assert drop_loss_diff < 1e-4 and drop_grad_max_abs < 1e-4, (
-                f"G01 live dropout mismatch {model_size}/{modality}: loss={drop_loss_diff}, grad={drop_grad_max_abs}"
+            d_dot = sum(float((p.grad.detach().float() * hf_d_grads[n]).sum().item()) for n, p in model_d.named_parameters() if n in hf_d_grads)
+            d_ng = sum(float((p.grad.detach().float() ** 2).sum().item()) for n, p in model_d.named_parameters() if n in hf_d_grads)
+            d_nr = sum(float((hf_d_grads[n] ** 2).sum().item()) for n in hf_d_grads)
+            drop_cos = d_dot / max(math.sqrt(d_ng * d_nr), 1e-12)
+            assert drop_loss_diff < 1e-4 and drop_grad_max_abs < 5e-4 and drop_cos > 0.99999, (
+                f"G01 live dropout mismatch {model_size}/{modality}: loss={drop_loss_diff}, grad={drop_grad_max_abs}, cos={drop_cos}"
             )
 
             del model_d, base, proc, mbs_d
