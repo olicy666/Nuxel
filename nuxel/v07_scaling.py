@@ -1205,10 +1205,18 @@ def _sample_multiobj_world_v07(
 
 
 def _verify_all_multiobj_probes_gt(cw: NuxelWorld, meta: dict, verifier) -> tuple[bool, dict[str, Any]]:
-    """Pre-verify rest stability + EVERY independent per-object probe during GT generation (R2-P0-3!)."""
+    """Pre-verify rest stability + EVERY independent per-object probe with a 15% crush safety margin (R2-P0-3!)."""
     from scipy.optimize import linear_sum_assignment
 
-    r_rest = verifier.verify_rollout(cw, duration_s=0.30)
+    # Tighten yield thresholds by 0.85x during GT screening to eliminate knife-edge crush cliffs!
+    cw_safe = copy.deepcopy(cw)
+    for b in cw_safe.bodies:
+        if b.regime != "fixed":
+            for p in b.nuxels:
+                yf = float(p.belief.yield_force_n.mean)
+                p.belief.yield_force_n = GaussianParam(0.85 * yf, 0.85 * float(p.belief.yield_force_n.std))
+
+    r_rest = verifier.verify_rollout(cw_safe, duration_s=0.30)
     if not (r_rest["passed"] and r_rest.get("rest_stable", True)):
         return False, {"fail": "rest"}
 
@@ -1247,25 +1255,25 @@ def _verify_all_multiobj_probes_gt(cw: NuxelWorld, meta: dict, verifier) -> tupl
         role = o["role"]
         if role == "drawer":
             f_vec = np.array([8.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=float)
-            r = verifier.verify_rollout(cw, applied_forces={bid: f_vec}, duration_s=0.25)
+            r = verifier.verify_rollout(cw_safe, applied_forces={bid: f_vec}, duration_s=0.25)
             p0 = np.asarray(r["initial_poses"][bid]["pos"], dtype=float)
             p1 = np.asarray(r["final_poses"][bid]["pos"], dtype=float)
             if (not r["passed"]) or float(p1[0] - p0[0]) < 0.02:
                 return False, {"fail": "drawer_probe"}
         elif role == "stack_top":
             fz = 1.45 * float(o["mass"]) * g_mag
-            r = verifier.verify_rollout(cw, applied_forces={bid: np.array([0, 0, fz, 0, 0, 0], dtype=float)}, duration_s=0.25)
+            r = verifier.verify_rollout(cw_safe, applied_forces={bid: np.array([0, 0, fz, 0, 0, 0], dtype=float)}, duration_s=0.25)
             if not r["passed"]:
                 return False, {"fail": "stack_top_lift"}
         elif role == "free":
             fz = 1.45 * float(o["mass"]) * g_mag
-            rl = verifier.verify_rollout(cw, applied_forces={bid: np.array([0, 0, fz, 0, 0, 0], dtype=float)}, duration_s=0.25)
+            rl = verifier.verify_rollout(cw_safe, applied_forces={bid: np.array([0, 0, fz, 0, 0, 0], dtype=float)}, duration_s=0.25)
             if not rl["passed"]:
                 return False, {"fail": "free_lift"}
             v_dir = axis_vec[o["slide_axis"]]
             f_mag = (float(o["friction"]) + 0.35) * float(o["mass"]) * g_mag
             fs = np.array([f_mag * v_dir[0], f_mag * v_dir[1], 0.0, 0.0, 0.0, 0.0], dtype=float)
-            rs = verifier.verify_rollout(cw, applied_forces={bid: fs}, duration_s=0.15)
+            rs = verifier.verify_rollout(cw_safe, applied_forces={bid: fs}, duration_s=0.15)
             if not rs["passed"]:
                 return False, {"fail": "free_slide"}
     return True, {"ok": True}

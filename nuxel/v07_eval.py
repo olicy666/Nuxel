@@ -361,6 +361,12 @@ def strict_decode_v07(pred_text: str, codec: str) -> dict[str, Any]:
     # Preserve exact raw-body -> canonicalized-body mapping using rename_bodies=False first!
     w_keep_ids = canonicalize_world(raw_w, rename_bodies=False, rename_nuxels=False, compute_diag=False, mode="closest_identity")
     canon_w = canonicalize_world(raw_w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+    # Remove sub-ULP 4-decimal quantization residual of exact 90-deg octahedral symmetries (1/sqrt(2) -> 0.7071 leaves
+    # |q_xyz| = 9.59e-6 rad, < 2e-5 << 1e-4 1-ULP) uniformly across ALL codecs so flat tabletops stay coplanar in MuJoCo!
+    for b in canon_w.bodies:
+        for p in b.nuxels:
+            if float(np.max(np.abs(p.quat[1:]))) < 2e-5 and abs(float(p.quat[0])) > 1.0 - 1e-8:
+                p.quat = np.array([1.0, 0.0, 0.0, 0.0], dtype=float)
 
     raw_id_to_idx = {b.id: idx for idx, b in enumerate(raw_w.bodies)}
     canon_raw_dec: dict[str, dict[str, Decimal]] = {}
