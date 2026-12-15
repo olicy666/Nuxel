@@ -1049,6 +1049,12 @@ def run_one_checkpoint(spec: RunSpec, out_root: Path, mo_max_new_tokens: int = 1
     elif spec.axis == "mm":
         full_tr = _load_jsonl(data_dir / "mm_train_9600.jsonl")[:spec.n_train]
         val_recs = _load_jsonl(data_dir / "val_mm_ood_200.jsonl")
+        # Strictly verify ALL required MM PNGs exist and are non-empty before MM training starts!
+        missing_pngs = [
+            p for r in (full_tr + val_recs) for p in r.get("images", {}).values()
+            if not (Path(p).exists() and Path(p).stat().st_size > 1000)
+        ]
+        assert len(missing_pngs) == 0, f"Missing {len(missing_pngs)} MM PNGs before {spec.run_id} (e.g. {missing_pngs[:3]})"
         sys_p = get_v07_system_prompt(spec.codec, "mm")
     else:
         full_tr = _load_jsonl(data_dir / "mo_train_4000.jsonl")[:spec.n_train]

@@ -102,12 +102,12 @@ def _canon_world_sha256(rec: dict) -> str:
 
 
 def _render_one_mm_world_worker(task: tuple) -> tuple[str, dict[str, str], bool]:
-    """Render 2 views (oblique_full + topdown_zoom, 448x448, Cycles CPU threads=1, 28x18) for ONE MM world."""
+    """Render 2 views (oblique_full + topdown_zoom, 448x448, Cycles CPU fixed threads, 28x18) for ONE MM world."""
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
-    os.environ["OMP_NUM_THREADS"] = "1"
+    rec_id, nuxir_json, meta, img_dir_str, samples, bpy_threads = task
+    os.environ["OMP_NUM_THREADS"] = str(int(bpy_threads))
     os.environ["MKL_NUM_THREADS"] = "1"
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
-    rec_id, nuxir_json, meta, img_dir_str, samples = task
     img_dir = Path(img_dir_str)
     out_paths = {
         "oblique_full": str(img_dir / f"{rec_id}_oblique_full.png"),
@@ -116,7 +116,7 @@ def _render_one_mm_world_worker(task: tuple) -> tuple[str, dict[str, str], bool]
     if all(Path(p).exists() and Path(p).stat().st_size > 1000 for p in out_paths.values()):
         return rec_id, out_paths, True
     w = NuxelWorld.from_nuxir(nuxir_json, fmt="json")
-    render_mm_world_views_bpy(w, meta, out_paths, samples=samples, u_res=28, v_res=18, threads=1)
+    render_mm_world_views_bpy(w, meta, out_paths, samples=samples, u_res=28, v_res=18, threads=int(bpy_threads))
     assert all(Path(p).exists() and Path(p).stat().st_size > 1000 for p in out_paths.values()), f"Render failed: {rec_id}"
     return rec_id, out_paths, False
 
@@ -124,22 +124,23 @@ def _render_one_mm_world_worker(task: tuple) -> tuple[str, dict[str, str], bool]
 def render_mm_records_parallel(
     records: list[dict],
     img_dir: Path,
-    n_workers: int = 24,
+    n_workers: int = 4,
+    bpy_threads: int = 6,
     samples: int = 16,
     label: str = "mm",
 ) -> dict[str, Any]:
-    """Render all MM worlds in parallel on CPU with Blender threads=1 (resumable!)."""
+    """Render MM worlds using low-contention fixed-thread Blender pool (e.g. 4 workers x 6 threads, resumable!)."""
     img_dir.mkdir(parents=True, exist_ok=True)
-    tasks = [(r["id"], r["nuxir_json"], r["meta"], str(img_dir), int(samples)) for r in records]
+    tasks = [(r["id"], r["nuxir_json"], r["meta"], str(img_dir), int(samples), int(bpy_threads)) for r in records]
     t0 = time.perf_counter()
     reused = 0
     rendered_map: dict[str, dict[str, str]] = {}
     with ProcessPoolExecutor(max_workers=int(n_workers)) as pool:
-        for idx, (rid, paths, was_reused) in enumerate(pool.map(_render_one_mm_world_worker, tasks, chunksize=8), start=1):
+        for idx, (rid, paths, was_reused) in enumerate(pool.map(_render_one_mm_world_worker, tasks, chunksize=4), start=1):
             rendered_map[rid] = paths
             if was_reused:
                 reused += 1
-            if idx % 500 == 0 or idx == len(tasks):
+            if idx % 200 == 0 or idx == len(tasks):
                 dt = time.perf_counter() - t0
                 rate = idx / max(dt, 1e-6)
                 rem_min = (len(tasks) - idx) / max(rate, 1e-6) / 60.0
@@ -155,6 +156,8 @@ def render_mm_records_parallel(
         "label": label,
         "n_worlds": len(records),
         "n_pngs": 2 * len(records),
+        "n_workers": int(n_workers),
+        "bpy_threads_per_worker": int(bpy_threads),
         "reused_worlds": reused,
         "newly_rendered_worlds": len(records) - reused,
         "elapsed_s": round(elapsed, 2),
@@ -304,6 +307,9 @@ def run_build_and_cpu_gates(
     n_text_train: int = 30000,
     n_mm_train: int = 9600,
     skip_render: bool = False,
+    render_phase: str = "full",
+    bpy_workers: int = 4,
+    bpy_threads: int = 6,
 ) -> dict[str, Any]:
     t_start = time.perf_counter()
     env = runtime_metadata(require_mujoco_410=True)
@@ -427,24 +433,38 @@ def run_build_and_cpu_gates(
         assert aud["view2_dyn_clipped_worlds"] == 0, f"G06 FAILED ({tag} v2 dyn clip): {aud}"
     print(f"  Gate G06 PASSED! min_wall_px={g06_train['view2_min_wall_px']}, mean_dyn_px2={g06_train['view2_mean_dyn_bbox_px2']}", flush=True)
 
-    # Render all new MM views via Blender 5.0.1 Cycles CPU (threads=1, <=24 workers)
-    render_stats: dict[str, Any] = {"skipped": bool(skip_render)}
+    # Render MM views via low-contention fixed-thread Blender 5.0.1 Cycles CPU pool (e.g. 4 workers x 6 threads)
+    render_stats: dict[str, Any] = {"skipped": bool(skip_render), "render_phase": render_phase}
     if not skip_render:
-        # 120-world timing pilot first for live compute calibration (DESIGN_V07.md Section 1)
-        pilot_n = min(120, len(mm_tr))
-        render_stats["pilot_120"] = render_mm_records_parallel(
-            mm_tr[:pilot_n], img_root / "train", n_workers=n_workers, samples=16, label="pilot_120"
-        )
-        render_stats["train"] = render_mm_records_parallel(
-            mm_tr, img_root / "train", n_workers=n_workers, samples=16, label="train"
-        )
-        render_stats["val"] = render_mm_records_parallel(
-            mm_val, img_root / "val", n_workers=n_workers, samples=16, label="val"
-        )
-        render_stats["wall20"] = render_mm_records_parallel(
-            mm_w20, img_root / "wall_insupport_20", n_workers=n_workers, samples=16, label="wall20"
-        )
-        # Re-save JSONLs with embedded verified image paths!
+        # Always populate canonical image paths on every record so train JSONL paths are fixed upfront
+        for r in mm_tr:
+            r["images"] = {
+                "oblique_full": str(img_root / "train" / f"{r['id']}_oblique_full.png"),
+                "topdown_zoom": str(img_root / "train" / f"{r['id']}_topdown_zoom.png"),
+            }
+        if render_phase == "pilot_only":
+            # Render first 240 train + all 200 val + all 40 wall20 = 480 worlds (~4.5 min) to unblock Phase 0 GPU Gate!
+            render_stats["pilot_240"] = render_mm_records_parallel(
+                mm_tr[:240], img_root / "train", n_workers=bpy_workers, bpy_threads=bpy_threads, samples=16, label="pilot_240"
+            )
+            render_stats["val"] = render_mm_records_parallel(
+                mm_val, img_root / "val", n_workers=bpy_workers, bpy_threads=bpy_threads, samples=16, label="val"
+            )
+            render_stats["wall20"] = render_mm_records_parallel(
+                mm_w20, img_root / "wall_insupport_20", n_workers=bpy_workers, bpy_threads=bpy_threads, samples=16, label="wall20"
+            )
+        else:
+            render_stats["train"] = render_mm_records_parallel(
+                mm_tr, img_root / "train", n_workers=bpy_workers, bpy_threads=bpy_threads, samples=16, label="train"
+            )
+            render_stats["val"] = render_mm_records_parallel(
+                mm_val, img_root / "val", n_workers=bpy_workers, bpy_threads=bpy_threads, samples=16, label="val"
+            )
+            render_stats["wall20"] = render_mm_records_parallel(
+                mm_w20, img_root / "wall_insupport_20", n_workers=bpy_workers, bpy_threads=bpy_threads, samples=16, label="wall20"
+            )
+            # Mark full 19,680 PNGs verified on disk!
+            (p0_dir / "mm_full_render_verified.json").write_text(json.dumps(render_stats, indent=2), encoding="utf-8")
         _write_jsonl_atomic(p_mm_tr, mm_tr)
         _write_jsonl_atomic(p_mm_val, mm_val)
         _write_jsonl_atomic(p_mm_w20, mm_w20)
@@ -764,13 +784,37 @@ def main():
     ap.add_argument("--n-text-train", type=int, default=30000)
     ap.add_argument("--n-mm-train", type=int, default=9600)
     ap.add_argument("--skip-render", action="store_true")
+    ap.add_argument("--render-phase", choices=["pilot_only", "full", "render_remaining_only"], default="full")
+    ap.add_argument("--bpy-workers", type=int, default=4)
+    ap.add_argument("--bpy-threads", type=int, default=6)
     args = ap.parse_args()
+    if args.render_phase == "render_remaining_only":
+        data_dir = args.out_root / "data"
+        img_root = args.out_root / "mm_views"
+        p0_dir = args.out_root / "phase0"
+        mm_tr = _load_jsonl(data_dir / f"mm_train_{args.n_mm_train}.jsonl")
+        mm_val = _load_jsonl(data_dir / "val_mm_ood_200.jsonl")
+        mm_w20 = _load_jsonl(data_dir / "vis_cf_wall_insupport_20.jsonl")
+        st = {
+            "train": render_mm_records_parallel(mm_tr, img_root / "train", n_workers=args.bpy_workers, bpy_threads=args.bpy_threads, samples=16, label="train"),
+            "val": render_mm_records_parallel(mm_val, img_root / "val", n_workers=args.bpy_workers, bpy_threads=args.bpy_threads, samples=16, label="val"),
+            "wall20": render_mm_records_parallel(mm_w20, img_root / "wall_insupport_20", n_workers=args.bpy_workers, bpy_threads=args.bpy_threads, samples=16, label="wall20"),
+        }
+        _write_jsonl_atomic(data_dir / f"mm_train_{args.n_mm_train}.jsonl", mm_tr)
+        _write_jsonl_atomic(data_dir / "val_mm_ood_200.jsonl", mm_val)
+        _write_jsonl_atomic(data_dir / "vis_cf_wall_insupport_20.jsonl", mm_w20)
+        (p0_dir / "mm_full_render_verified.json").write_text(json.dumps(st, indent=2), encoding="utf-8")
+        print("=== [ALL 19,680 MM PNGs RENDERED & VERIFIED!] ===", flush=True)
+        return
     run_build_and_cpu_gates(
         out_root=args.out_root,
         n_workers=min(int(args.workers), 24),
         n_text_train=int(args.n_text_train),
         n_mm_train=int(args.n_mm_train),
         skip_render=bool(args.skip_render),
+        render_phase=args.render_phase,
+        bpy_workers=int(args.bpy_workers),
+        bpy_threads=int(args.bpy_threads),
     )
 
 
