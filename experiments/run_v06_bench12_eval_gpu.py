@@ -891,8 +891,10 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
     }
     (out_dir / "bench12_v06_1_results.json").write_text(json.dumps(out_json, indent=2), encoding="utf-8")
 
-    ci_b = cis["MM_FullDecimal_minus_Blind_Hard100_full_vis_pp"]["ci95"]
-    ci_o = cis["MM_FullDecimal_minus_Opaque10_Hard100_full_vis_pp"]["ci95"]
+    ci_b_d = cis["MM_FullDecimal_minus_Blind_Hard100_full_vis_pp"]
+    ci_o_d = cis["MM_FullDecimal_minus_Opaque10_Hard100_full_vis_pp"]
+    ci_b = [ci_b_d["ci95_lo"], ci_b_d["ci95_hi"]]
+    ci_o = [ci_o_d["ci95_lo"], ci_o_d["ci95_hi"]]
     md = [
         "# Physel-3D v0.6.1 — Bench 12-v2 (N=100 Stratified MM-Hard + Balanced Vis-CF-60 + Bijective Grounding)",
         f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions (dynamic count): `{dynamic_total_preds:,}`, Truncated: `{inf_info['total_truncated']}`.",

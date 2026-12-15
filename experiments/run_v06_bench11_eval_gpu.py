@@ -291,9 +291,9 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
                     "world_id": r["id"],
                     "archetype": r["archetype"],
                     "gravity_z": r["meta"]["gravity_z"],
-                    "geom_ok": bool(ev_raw.get("geom_ok")),
-                    "mat_ok": bool(ev_raw.get("mat_ok")),
-                    "sim_ok": bool(ev_raw.get("sim_ok")),
+                    "full_scene_geom_ok": bool(ev_raw.get("full_scene_geom_ok")),
+                    "acc_material_5pct": bool(ev_raw.get("acc_material_5pct")),
+                    "mujoco_stable": bool(ev_raw.get("mujoco_stable")),
                     "s_joint_dyn": bool(ev_raw.get("s_joint_dyn")),
                     "s_joint_full": bool(ev_raw.get("s_joint_full")),
                     "mujoco_passed": bool(mj_diag["passed"]),
@@ -308,14 +308,15 @@ def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) ->
 
         o_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
         ev_o = evaluate_bench11_suite(o_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
+        rec_lookup = {r["id"]: r for r in srecs}
         oracle_failures = [
             {
                 "world_id": row["id"],
-                "archetype": row["archetype"],
+                "archetype": row.get("archetype") or rec_lookup[row["id"]]["archetype"],
                 "grammar_valid": bool(row.get("grammar_valid")),
-                "geom_ok": bool(row.get("geom_ok")),
-                "mat_ok": bool(row.get("mat_ok")),
-                "sim_ok": bool(row.get("sim_ok")),
+                "full_scene_geom_ok": bool(row.get("full_scene_geom_ok")),
+                "acc_material_5pct": bool(row.get("acc_material_5pct")),
+                "mujoco_stable": bool(row.get("mujoco_stable")),
                 "s_joint_full": bool(row.get("s_joint_full")),
                 "e_arithmetic_pct": row.get("e_arithmetic_pct"),
                 "e_quant_all_pct": row.get("e_quant_all_pct"),
