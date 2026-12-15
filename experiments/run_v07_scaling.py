@@ -26,7 +26,7 @@ import sys
 GPU1_UUID = "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40"
 os.environ["CUDA_VISIBLE_DEVICES"] = GPU1_UUID
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+os.environ["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
 os.environ["OMP_NUM_THREADS"] = "4"
 
 import argparse
@@ -588,9 +588,12 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 (ls / float(s_step)).backward()
                 ref_loss_val += float((ls / float(s_step)).item())
                 del logits, ls
-            ref_grads = {n: p.grad.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad}
-            torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
-            ref_postclip = {n: p.grad.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad}
+            ref_grads = {n: p.grad.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
+            assert len(ref_grads) > 0, "No trainable parameters received gradients!"
+            if modality == "mm":
+                assert any("visual.merger" in n for n in ref_grads) and any("deepstack_merger_list" in n for n in ref_grads), "MM missing merger grads!"
+            torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad and p.grad is not None], 1.0)
+            ref_postclip = {n: p.grad.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
             opt_ref.step()
             ref_after = {n: p.detach().float().clone() for n, p in model.named_parameters() if p.requires_grad}
             del opt_ref, mbs_ref
@@ -610,9 +613,11 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                     ls, _ = _sup_only_loss_sum(model, b)
                     (ls / float(s_step)).backward()
                     t_loss += float((ls / float(s_step)).item())
+                cur_grad_names = {n for n, p in model.named_parameters() if p.requires_grad and p.grad is not None}
+                assert cur_grad_names == set(ref_grads.keys()), f"Grad support mismatch: {cur_grad_names ^ set(ref_grads.keys())}"
                 max_g_abs = max_g_rel = 0.0
                 for n, p in model.named_parameters():
-                    if not p.requires_grad:
+                    if n not in ref_grads:
                         continue
                     g = p.grad.detach().float()
                     rg = ref_grads[n]
@@ -621,10 +626,10 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                     sig = rg.abs() >= 1e-5
                     if sig.any():
                         max_g_rel = max(max_g_rel, float((diff[sig] / rg[sig].abs()).max().item()))
-                torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
+                torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad and p.grad is not None], 1.0)
                 max_clip_abs = max(
                     float((p.grad.detach().float() - ref_postclip[n]).abs().max().item())
-                    for n, p in model.named_parameters() if p.requires_grad
+                    for n, p in model.named_parameters() if n in ref_postclip
                 )
                 opt_t.step()
                 max_param_abs = max(
@@ -666,7 +671,7 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
                 (ls / float(s_step)).backward()
                 hf_d_loss += float((ls / float(s_step)).item())
                 del logits, ls
-            hf_d_grads = {n: p.grad.detach().float().clone() for n, p in model_d.named_parameters() if p.requires_grad}
+            hf_d_grads = {n: p.grad.detach().float().clone() for n, p in model_d.named_parameters() if p.requires_grad and p.grad is not None}
 
             # sup_only with identical dropout=0.05 & identical RNG
             with torch.no_grad():
@@ -683,7 +688,7 @@ def run_phase0_gpu_gates(out_root: Path) -> dict[str, Any]:
             drop_loss_diff = abs(sup_d_loss - hf_d_loss)
             drop_grad_max_abs = max(
                 float((p.grad.detach().float() - hf_d_grads[n]).abs().max().item())
-                for n, p in model_d.named_parameters() if p.requires_grad
+                for n, p in model_d.named_parameters() if n in hf_d_grads
             )
             assert drop_loss_diff < 1e-4 and drop_grad_max_abs < 1e-4, (
                 f"G01 live dropout mismatch {model_size}/{modality}: loss={drop_loss_diff}, grad={drop_grad_max_abs}"
