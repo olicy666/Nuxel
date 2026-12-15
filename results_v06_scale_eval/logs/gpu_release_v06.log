@@ -1,0 +1,8 @@
+2026年 12月 15日 星期二 10:06:56 UTC
+0, GPU-df9d8db3-c38d-92a6-8694-98d29988135f, 17536 MiB, 24564 MiB, 0 %
+1, GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40, 16 MiB, 24564 MiB, 0 %
+2, GPU-0976ec91-788d-58dc-cc63-0a63fe09da32, 2874 MiB, 24564 MiB, 0 %
+3, GPU-5d5cfc22-64f6-c344-06a8-1708ba82bcd5, 16 MiB, 24564 MiB, 0 %
+=== Active physel3d GPU python processes ===
+GPU-df9d8db3-c38d-92a6-8694-98d29988135f, 2268943, 17512 MiB, python
+GPU-0976ec91-788d-58dc-cc63-0a63fe09da32, 907599, 2850 MiB, python

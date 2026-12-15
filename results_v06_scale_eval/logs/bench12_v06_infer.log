@@ -1,0 +1,47 @@
+>>> Inference-only MM loading results_v05_mm/adapters/MM_Blind_TextOnly_seed42 (view=none)...
+`torch_dtype` is deprecated! Use `dtype` instead!
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:25<00:25, 25.93s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:41<00:00, 20.07s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:41<00:00, 20.95s/it]
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+    Done MM_Blind_TextOnly s42 in 864.4s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_Blind_TextOnly_seed123 (view=none)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:22<00:22, 22.80s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:32<00:00, 15.28s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:32<00:00, 16.41s/it]
+    Done MM_Blind_TextOnly s123 in 910.0s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_Blind_TextOnly_seed2026 (view=none)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.38s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.33s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.34s/it]
+    Done MM_Blind_TextOnly s2026 in 719.7s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_Opaque10_seed42 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.42s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.30s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.32s/it]
+    Done MM_Opaque10 s42 in 631.7s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_Opaque10_seed123 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.39s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.28s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.30s/it]
+    Done MM_Opaque10 s123 in 631.9s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_Opaque10_seed2026 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.39s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.28s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.30s/it]
+    Done MM_Opaque10 s2026 in 593.9s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_FullDecimal_seed42 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.31s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.20s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.22s/it]
+    Done MM_FullDecimal s42 in 1806.2s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_FullDecimal_seed123 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.35s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.24s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.25s/it]
+    Done MM_FullDecimal s123 in 1822.4s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_FullDecimal_seed2026 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.40s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.28s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.30s/it]
+    Done MM_FullDecimal s2026 in 1813.2s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_CompactJSON_seed42 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.42s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.29s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.31s/it]
+    Done MM_CompactJSON s42 in 723.4s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_CompactJSON_seed123 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.36s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.27s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.28s/it]
+    Done MM_CompactJSON s123 in 724.1s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_CompactJSON_seed2026 (view=dual)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.39s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.29s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.30s/it]
+    Done MM_CompactJSON s2026 in 723.5s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_FullDecimal_SingleView_seed42 (view=oblique_only)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.38s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.27s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.28s/it]
+    Done MM_FullDecimal_SingleView s42 in 764.5s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_FullDecimal_SingleView_seed123 (view=oblique_only)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.40s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.27s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.29s/it]
+    Done MM_FullDecimal_SingleView s123 in 764.8s | trunc=0
+>>> Inference-only MM loading results_v05_mm/adapters/MM_FullDecimal_SingleView_seed2026 (view=oblique_only)...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.38s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.27s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.29s/it]
+    Done MM_FullDecimal_SingleView s2026 in 759.3s | trunc=0

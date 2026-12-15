@@ -1,0 +1,75 @@
+{
+  "runtime_env": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "python": "3.11.16",
+    "executable": "/media/hznu-303/sde/xfy/physel3d/.venv/bin/python",
+    "mujoco_version": "4.1.0",
+    "torch_version": "2.7.0+cu128",
+    "transformers_version": null,
+    "peft_version": null
+  },
+  "mm_train_sha256": "0b548b80a451f9786c7c02010b275d7741cff7dd5142e30111f756e55d9f01f8",
+  "n_test_100": 100,
+  "family_counts": {
+    "single_solid_box": 13,
+    "single_solid_cyl": 13,
+    "single_hollow_cup": 13,
+    "single_hollow_bowl": 13,
+    "two_obj_stacked": 24,
+    "two_obj_side_by_side": 24
+  },
+  "generation_stats": {
+    "attempts": 117,
+    "rejected": 17
+  },
+  "n_vis_cf_pairs": 60,
+  "vis_cf_direction_balance": {
+    "vis_cf_hollow_vs_solid": {
+      "forward": 10,
+      "reverse": 10
+    },
+    "vis_cf_stacked_vs_side": {
+      "forward": 10,
+      "reverse": 10
+    },
+    "vis_cf_thin_vs_thick_wall": {
+      "forward": 10,
+      "reverse": 10
+    }
+  },
+  "n_grounding": {
+    "rgb_shuffle": 100,
+    "color_perm": 48,
+    "binding_swap": 48
+  },
+  "geom_leaks": 0,
+  "camera_audit": {
+    "n_worlds_audited": 220,
+    "view1_table_clipped_worlds": 0,
+    "view1_dyn_clipped_worlds": 0,
+    "view2_dyn_clipped_worlds": 0,
+    "view2_min_dyn_bbox_px2": 1678.7,
+    "view2_mean_dyn_bbox_px2": 3738.3,
+    "view2_min_wall_px": 3.46,
+    "view2_mean_wall_px": 5.57
+  },
+  "hollow_constant_baselines": {
+    "n_hollow_objects": 50,
+    "fixed_10mm_wall_mae_mm": 1.46,
+    "fixed_10mm_wall_region_sdf_pct": 95.11,
+    "solid_nocavity_wall_region_sdf_pct": 71.78,
+    "empty_space_wall_region_sdf_pct": 55.67
+  },
+  "layered_overlap_audit": {
+    "hash_vs_mm_train": 0,
+    "hash_vs_v05_old_test": 0,
+    "gravity_vs_mm_train": 0,
+    "raw_mass_vs_mm_train": 0,
+    "raw_friction_vs_mm_train": 0,
+    "raw_stiffness_vs_mm_train": 0,
+    "raw_yield_f_vs_mm_train": 0
+  },
+  "render_time_s": 174.0,
+  "rendered_pngs": 536
+}

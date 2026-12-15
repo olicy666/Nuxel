@@ -1,0 +1,4003 @@
+{
+  "benchmark": "bench3_v06_cross_physics_n100",
+  "runtime_env": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "python": "3.11.16",
+    "executable": "/media/hznu-303/sde/xfy/physel3d/.venv/bin/python",
+    "mujoco_version": "4.1.0",
+    "torch_version": "2.7.0+cu128",
+    "transformers_version": null,
+    "peft_version": null
+  },
+  "n_cases": 100,
+  "independent_path_parity_check": {
+    "max_force_diff_n": 1.4210854715202004e-14,
+    "max_traj_mae_diff_mm": 1.3300471835009375e-13,
+    "within_1mm_equivalence_margin": true
+  },
+  "aggregate": {
+    "Earth-Hardcoded (w/o PhysicsField)": {
+      "overall_success_pct": 25.0,
+      "overall_wilson95": [
+        17.54521136228767,
+        34.304463548061605
+      ],
+      "cross_gravity_pct": 15.0,
+      "exact_similarity_scale_pct": 35.0,
+      "material_preserving_scale_pct": 45.0,
+      "overshoot_pct": 32.0,
+      "mean_traj_mae_mm": 125.49207519239597
+    },
+    "No-Gravity-Field-Update (Ablation)": {
+      "overall_success_pct": 54.0,
+      "overall_wilson95": [
+        44.264860323368225,
+        63.439191690975896
+      ],
+      "cross_gravity_pct": 23.333333333333332,
+      "exact_similarity_scale_pct": 100.0,
+      "material_preserving_scale_pct": 100.0,
+      "overshoot_pct": 31.0,
+      "mean_traj_mae_mm": 103.74535613661827
+    },
+    "SI-Units Analytical (Equal-Info Control)": {
+      "overall_success_pct": 100.0,
+      "overall_wilson95": [
+        96.30065017930143,
+        100.0
+      ],
+      "cross_gravity_pct": 100.0,
+      "exact_similarity_scale_pct": 100.0,
+      "material_preserving_scale_pct": 100.0,
+      "overshoot_pct": 0.0,
+      "mean_traj_mae_mm": 1.1855232723171105
+    },
+    "Dimensionless-Physel3D (Ours)": {
+      "overall_success_pct": 100.0,
+      "overall_wilson95": [
+        96.30065017930143,
+        100.0
+      ],
+      "cross_gravity_pct": 100.0,
+      "exact_similarity_scale_pct": 100.0,
+      "material_preserving_scale_pct": 100.0,
+      "overshoot_pct": 0.0,
+      "mean_traj_mae_mm": 1.185523272317109
+    }
+  },
+  "noisy_param_stress_15pct": {
+    "SI-Units Analytical (Equal-Info Control)": {
+      "success_pct": 77.0,
+      "mean_traj_mae_mm": 24.228635191255393
+    },
+    "Dimensionless-Physel3D (Ours)": {
+      "success_pct": 77.0,
+      "mean_traj_mae_mm": 24.228635191255393
+    }
+  },
+  "paired_bootstrap_ci95": {
+    "Physel3D_minus_EarthHardcoded_pp": {
+      "n_units": 100,
+      "n_obs": 100,
+      "mean_diff": 75.0,
+      "ci95": [
+        67.0,
+        83.0
+      ],
+      "excludes_zero": true
+    },
+    "Physel3D_minus_NoGravUpdate_pp": {
+      "n_units": 100,
+      "n_obs": 100,
+      "mean_diff": 46.0,
+      "ci95": [
+        39.0,
+        52.0
+      ],
+      "excludes_zero": true
+    }
+  },
+  "cases": [
+    {
+      "case_id": "grav_00_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 1785.6801913733086
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 859.0068003841544
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.22174566343820695
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.22174566343820695
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.702181352953936
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.702181352953936
+        }
+      }
+    },
+    {
+      "case_id": "grav_01_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 474.8911876558582
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 675.605693827162
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2494214901267655
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2494214901267655
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 19.145059082056708
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 19.145059082056708
+        }
+      }
+    },
+    {
+      "case_id": "grav_02_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 141.62445000000008
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 141.62445000000008
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.26729999999991827
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.26729999999991827
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 3.9426750000000785
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 3.9426750000000785
+        }
+      }
+    },
+    {
+      "case_id": "grav_03_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 119.4051497342247
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 277.97946956837666
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.33539518800830287
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.3353951880083182
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.10391409019299
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.10391409019293
+        }
+      }
+    },
+    {
+      "case_id": "grav_04_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 88.87837340899864
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 173.25239643258362
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2087037711553617
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2087037711553617
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.757389454546965
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.757389454546965
+        }
+      }
+    },
+    {
+      "case_id": "grav_05_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 104.89545000000025
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 104.89545000000025
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6137999999997754
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6137999999997754
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 10.281149999999776
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 10.281149999999776
+        }
+      }
+    },
+    {
+      "case_id": "grav_06_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 49.93027806867438
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5438665111417592
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5438665111417592
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5438665111417592
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.90496082552955
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.90496082552955
+        }
+      }
+    },
+    {
+      "case_id": "grav_07_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.88713209568829
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2131278809325081
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2131278809325081
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2131278809325081
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.202122675358396
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.202122675358396
+        }
+      }
+    },
+    {
+      "case_id": "grav_08_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618649999999402
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618649999999402
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618649999999402
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618649999999402
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.112387499999418
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.112387499999418
+        }
+      }
+    },
+    {
+      "case_id": "grav_09_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.58615037460861
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.08126937167208
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.66351956815164
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.66351956815164
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.07038436707113
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.07038436707113
+        }
+      }
+    },
+    {
+      "case_id": "grav_10_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 52.674434283733376
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 41.59201924052729
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.046895859733778
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.046895859733778
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 22.654935826777333
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 22.654935826777333
+        }
+      }
+    },
+    {
+      "case_id": "grav_11_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 83.64674999999936
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 83.64674999999936
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.392499999999361
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.392499999999361
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 40.07437499999937
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 40.07437499999937
+        }
+      }
+    },
+    {
+      "case_id": "grav_12_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.410651405691326
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.18635066777187
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5900452865456911
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5900452865456911
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.08213589832988
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.08213589832988
+        }
+      }
+    },
+    {
+      "case_id": "grav_13_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 51.13236784116397
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 12.210080225528475
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.7261668672329353
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.7261668672328023
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 17.774038932657543
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 17.77403893265757
+        }
+      }
+    },
+    {
+      "case_id": "grav_14_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 95.84732293950026
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 95.84732293950026
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6991596746936275
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6991596746936275
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 11.710924782564547
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 11.710924782564547
+        }
+      }
+    },
+    {
+      "case_id": "grav_15_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.795502746556785
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.408046753339725
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6735482295434534
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6735482295434534
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.185722238299345
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.185722238299345
+        }
+      }
+    },
+    {
+      "case_id": "grav_16_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 46.792955295609765
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 38.67967150628641
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6227151460505587
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6227151460505587
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.629312667808643
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.629312667808643
+        }
+      }
+    },
+    {
+      "case_id": "grav_17_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 115.08861517890034
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 115.08861517890034
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.517638082832963
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.517638082832963
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 7.635161427907046
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 7.635161427907046
+        }
+      }
+    },
+    {
+      "case_id": "grav_18_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 104.21191714020465
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 18.15457724801158
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5201308784454599
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5201308784454599
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.168493554050336
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.168493554050336
+        }
+      }
+    },
+    {
+      "case_id": "grav_19_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 48.635801712238575
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 40.46013547504587
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8718245792777803
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8718245792778698
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 20.258132737921038
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 20.258132737921002
+        }
+      }
+    },
+    {
+      "case_id": "grav_20_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 6.505941915000415
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 6.505941915000415
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6647564884521862
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6647564884521862
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.884671802434433
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.884671802434433
+        }
+      }
+    },
+    {
+      "case_id": "grav_21_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.28850393830816
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 49.745161894429664
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6556942967516799
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6556942967516467
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.981466366037992
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.98146636603805
+        }
+      }
+    },
+    {
+      "case_id": "grav_22_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 52.12647231879029
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 29.72636677924522
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.4315324255892272
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.4315324255891864
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 12.915982181051989
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 12.915982181051977
+        }
+      }
+    },
+    {
+      "case_id": "grav_23_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 101.09205273750028
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 101.09205273750028
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6496811075488075
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6496811075488075
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 10.88215853079145
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 10.88215853079145
+        }
+      }
+    },
+    {
+      "case_id": "grav_24_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 49.94148523925836
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.972720233867346
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5069414915775894
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5069414915775894
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.917547232473396
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.917547232473396
+        }
+      }
+    },
+    {
+      "case_id": "grav_25_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 89.77664679255479
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 569.2606992746124
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.5351575354719502
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.5351575354719709
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 20.113115530439615
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 20.113115530439607
+        }
+      }
+    },
+    {
+      "case_id": "grav_26_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 76.85573629799994
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 76.85573629799994
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.3284343400309218
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.3284343400309218
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 39.00126713372627
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 39.00126713372627
+        }
+      }
+    },
+    {
+      "case_id": "grav_27_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 29.78436749252682
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 198.40235441762832
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.37136229079860567
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.37136229079860567
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.193999948878865
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.193999948878865
+        }
+      }
+    },
+    {
+      "case_id": "grav_28_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 17.3089478342733
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 41.12687508893102
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.501254372179436
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.501254372179436
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 18.730647911799323
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 18.730647911799323
+        }
+      }
+    },
+    {
+      "case_id": "grav_29_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 98.49508086990046
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 98.49508086990046
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6741808455616208
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6741808455616208
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 11.29252908824231
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 11.29252908824231
+        }
+      }
+    },
+    {
+      "case_id": "grav_30_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.00026505019952
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 4.591542096130505
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5519575911576522
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5519575911576307
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 26.01584119605772
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 26.015841196057643
+        }
+      }
+    },
+    {
+      "case_id": "grav_31_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 950.325208504917
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 544.7831971779441
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7794539676910383
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7794539676910646
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.083400994800645
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.083400994800641
+        }
+      }
+    },
+    {
+      "case_id": "grav_32_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 37.9855562789993
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 37.9855562789993
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.9617337086058504
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.9617337086058504
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 28.935577176953146
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 28.935577176953146
+        }
+      }
+    },
+    {
+      "case_id": "grav_33_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 127.62792729303126
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 9.733944099889081
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5606143743885686
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5606143743885686
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.890617870545633
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.890617870545633
+        }
+      }
+    },
+    {
+      "case_id": "grav_34_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 171.10781738859316
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 249.7714938571423
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1234588484055248
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1234588484055175
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.527922673125826
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 14.527922673125818
+        }
+      }
+    },
+    {
+      "case_id": "grav_35_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 122.53179180330065
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 122.53179180330065
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4474194938749403
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4474194938749403
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 6.599436311548717
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 6.599436311548717
+        }
+      }
+    },
+    {
+      "case_id": "grav_36_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.480386794466526
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 131.97648233558542
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.40800643606865006
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4080064360685627
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.7971653285116
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.797165328511596
+        }
+      }
+    },
+    {
+      "case_id": "grav_37_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 51.058517770334674
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 83.09631844166296
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8001064846780144
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8001064846779868
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 21.127112921558584
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 21.127112921558595
+        }
+      }
+    },
+    {
+      "case_id": "grav_38_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 24.17197701600025
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 24.17197701600025
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8314174384262272
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8314174384262272
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 30.676238875062342
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 30.676238875062342
+        }
+      }
+    },
+    {
+      "case_id": "grav_39_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 61.17423317771041
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 49.90957447036783
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6622305964237737
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6622305964237737
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.02168528280241
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.02168528280241
+        }
+      }
+    },
+    {
+      "case_id": "grav_40_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 27.346784486251963
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 23.31183159837185
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.4484314948378125
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.4484314948378125
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.29040465165185
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.29040465165185
+        }
+      }
+    },
+    {
+      "case_id": "grav_41_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 89.84452913699965
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 89.84452913699965
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.450970292242776
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.450970292242776
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 36.151801034470736
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 36.151801034470736
+        }
+      }
+    },
+    {
+      "case_id": "grav_42_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 50.23175047796709
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 76.34737337594277
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4543343435607449
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4543343435607449
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 26.089551460962358
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 26.089551460962358
+        }
+      }
+    },
+    {
+      "case_id": "grav_43_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 201.73689168108638
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 275.72457681772977
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1648994574668905
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1648994574668952
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.249500997603702
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.249500997603633
+        }
+      }
+    },
+    {
+      "case_id": "grav_44_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 39.46292783400028
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 39.46292783400028
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.9756708581586515
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.9756708581586515
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 33.092496904534904
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 33.092496904534904
+        }
+      }
+    },
+    {
+      "case_id": "grav_45_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 6.531440310956994
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 243.9267822040198
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.3488087181030814
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.3488087181030814
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.082303420431476
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.082303420431476
+        }
+      }
+    },
+    {
+      "case_id": "grav_46_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 47.17753178876673
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 54.787729774569655
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.399219754187564
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.3992197541875326
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.985004082806766
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.98500408280678
+        }
+      }
+    },
+    {
+      "case_id": "grav_47_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 71.42180353440017
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 71.42180353440017
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.9295891752598929
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.9295891752598929
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 13.711439418291091
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 13.711439418291091
+        }
+      }
+    },
+    {
+      "case_id": "grav_48_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 130.94254699109237
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 149.34853017445744
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.3977242479667112
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.3977242479667112
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.887329198403187
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.887329198403187
+        }
+      }
+    },
+    {
+      "case_id": "grav_49_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 119.67713216180553
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 371.868045046024
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2007113672119254
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.2007113672119236
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 19.262662586635738
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 19.26266258663575
+        }
+      }
+    },
+    {
+      "case_id": "grav_50_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 116.94700760819994
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 116.94700760819994
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5001060163272683
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5001060163272683
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 7.376564439993652
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 7.376564439993652
+        }
+      }
+    },
+    {
+      "case_id": "grav_51_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 838.4681309496779
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 577.4690743847897
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.25905423462641475
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.25905423462641475
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.10198065278659
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.101980652786573
+        }
+      }
+    },
+    {
+      "case_id": "grav_52_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 650.7068998336217
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 586.7275041946627
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.9170845911899674
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.9170845911899674
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.958196639030403
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 15.958196639030403
+        }
+      }
+    },
+    {
+      "case_id": "grav_53_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 116.57798347470005
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 116.57798347470005
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.503587360583804
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.503587360583804
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 7.427914514123621
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 7.427914514123621
+        }
+      }
+    },
+    {
+      "case_id": "grav_54_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 314.47464270688624
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 57.15940671518287
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4731467515094338
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4731467515094234
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 26.090408023951927
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 26.090408023951927
+        }
+      }
+    },
+    {
+      "case_id": "grav_55_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 473.849873975175
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 505.9635519848258
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1217156996413449
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1217156996413913
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 17.89905503304324
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 17.89905503304324
+        }
+      }
+    },
+    {
+      "case_id": "grav_56_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 35.213601158999616
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 35.213601158999616
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.9355835676885889
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.9355835676885889
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 28.549856571008043
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 28.549856571008043
+        }
+      }
+    },
+    {
+      "case_id": "grav_57_lift_to_target",
+      "suite": "cross_gravity",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 581.9362890139465
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 1454.6134168374647
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.17630347191140308
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.17630347191139473
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.6183846364202
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.6183846364202
+        }
+      }
+    },
+    {
+      "case_id": "grav_58_push_without_overshoot",
+      "suite": "cross_gravity",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 38.71192266093914
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 178.03177326367253
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8048985804350766
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.8048985804350766
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 20.898240089026512
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 20.898240089026512
+        }
+      }
+    },
+    {
+      "case_id": "grav_59_free_drop_prediction",
+      "suite": "cross_gravity",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 32.209135734599904
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 32.209135734599904
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.299519926667545
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.299519926667545
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 19.167919224142338
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 19.167919224142338
+        }
+      }
+    },
+    {
+      "case_id": "exsim_00_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 55.6027264943073
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5783976100008589
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5783976100008589
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5783976100008561
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 29.38766004828375
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 29.387660048283525
+        }
+      }
+    },
+    {
+      "case_id": "exsim_01_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 17.421613495485445
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1335996937351691
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1335996937351691
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.1335996937351691
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 13.983895168378757
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 13.983895168378757
+        }
+      }
+    },
+    {
+      "case_id": "exsim_02_free_drop_prediction",
+      "suite": "cross_scale_exact_sim",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505829967854
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505829967854
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505829967854
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505829967854
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 23.875086917003184
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 23.875086917003184
+        }
+      }
+    },
+    {
+      "case_id": "exsim_03_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 92.43133307792597
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7384968494612307
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7384968494612307
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7384968494612155
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.60247569178685
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.60247569178685
+        }
+      }
+    },
+    {
+      "case_id": "exsim_04_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 111.78978083241262
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.0508658918347487
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.0508658918347487
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.050865891834737
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 29.34323973519474
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 29.343239735194803
+        }
+      }
+    },
+    {
+      "case_id": "exsim_05_free_drop_prediction",
+      "suite": "cross_scale_exact_sim",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186532989946787
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186532989946787
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186532989946787
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186532989946787
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.112390798994696
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.112390798994696
+        }
+      }
+    },
+    {
+      "case_id": "exsim_06_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 73.66079629834066
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6600163271747425
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6600163271747425
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6600163271747604
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 38.108514056158874
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 38.108514056158896
+        }
+      }
+    },
+    {
+      "case_id": "exsim_07_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 80.87236694055684
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.5865617580405997
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.5865617580405997
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.586561758040597
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 18.855842446560246
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 18.85584244656022
+        }
+      }
+    },
+    {
+      "case_id": "exsim_08_free_drop_prediction",
+      "suite": "cross_scale_exact_sim",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186468697563816
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186468697563816
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186468697563816
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186468697563816
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.1123843697564
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.1123843697564
+        }
+      }
+    },
+    {
+      "case_id": "exsim_09_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 62.55685111151139
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6082205634740049
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6082205634740049
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6082205634740049
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 31.26564672690104
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 31.26564672690104
+        }
+      }
+    },
+    {
+      "case_id": "exsim_10_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 59.112852044740706
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.821463605906968
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.821463605906968
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.821463605906933
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.209372770728127
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 24.209372770728088
+        }
+      }
+    },
+    {
+      "case_id": "exsim_11_free_drop_prediction",
+      "suite": "cross_scale_exact_sim",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186528519415289
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186528519415289
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186528519415289
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186528519415289
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.112390351941546
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.112390351941546
+        }
+      }
+    },
+    {
+      "case_id": "exsim_12_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 95.57232726366361
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7510532594470722
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7510532594470722
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7510532594470722
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.698378486697
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.698378486697
+        }
+      }
+    },
+    {
+      "case_id": "exsim_13_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 146.91315219999325
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.8763764893883731
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.8763764893883731
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.876376489388385
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 8.218381846018028
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 8.21838184601804
+        }
+      }
+    },
+    {
+      "case_id": "exsim_14_free_drop_prediction",
+      "suite": "cross_scale_exact_sim",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186458061834852
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186458061834852
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186458061834852
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186458061834852
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875091693816483
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875091693816483
+        }
+      }
+    },
+    {
+      "case_id": "exsim_15_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 275.77493891897416
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4449818177731595
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4449818177731595
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4449818177731484
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.639015496521395
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.639015496521413
+        }
+      }
+    },
+    {
+      "case_id": "exsim_16_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 86.78307687467868
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.5608339496720145
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.5608339496720145
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.5608339496720145
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 34.0256907060447
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 34.0256907060447
+        }
+      }
+    },
+    {
+      "case_id": "exsim_17_free_drop_prediction",
+      "suite": "cross_scale_exact_sim",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186478863727949
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186478863727949
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186478863727949
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186478863727949
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875089613627175
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875089613627175
+        }
+      }
+    },
+    {
+      "case_id": "exsim_18_lift_to_target",
+      "suite": "cross_scale_exact_sim",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 102.19021054316664
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7769523268442623
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7769523268442623
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7769523268442623
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 52.58022692656331
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 52.58022692656331
+        }
+      }
+    },
+    {
+      "case_id": "exsim_19_push_without_overshoot",
+      "suite": "cross_scale_exact_sim",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 94.82087809705419
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.34259125287476
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.34259125287476
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.34259125287476
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 28.028238048648234
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 28.028238048648234
+        }
+      }
+    },
+    {
+      "case_id": "matsc_20_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505263455242
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505263455242
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505263455242
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186505263455242
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875086973654444
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875086973654444
+        }
+      }
+    },
+    {
+      "case_id": "matsc_21_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 342.8873633081266
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.42771613753737475
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.42771613753737475
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.4277161375373643
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.187481157248097
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.187481157248087
+        }
+      }
+    },
+    {
+      "case_id": "matsc_22_push_without_overshoot",
+      "suite": "cross_scale_material_preserving",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 258.5093501856888
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.8894265485690547
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.8894265485690547
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.8894265485690809
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 10.638328877393821
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 10.638328877393837
+        }
+      }
+    },
+    {
+      "case_id": "matsc_23_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186533694922642
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186533694922642
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186533694922642
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186533694922642
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875084130507705
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875084130507705
+        }
+      }
+    },
+    {
+      "case_id": "matsc_24_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 108.13576434035807
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7981412952117705
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7981412952117705
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7981412952117344
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 55.469899124097076
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 55.46989912409703
+        }
+      }
+    },
+    {
+      "case_id": "matsc_25_push_without_overshoot",
+      "suite": "cross_scale_material_preserving",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 99.3746637333204
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.7058200639313563
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.7058200639313563
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.705820063931411
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 38.28529808057055
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 38.28529808057061
+        }
+      }
+    },
+    {
+      "case_id": "matsc_26_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186543007689647
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186543007689647
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186543007689647
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186543007689647
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875083199231003
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875083199231003
+        }
+      }
+    },
+    {
+      "case_id": "matsc_27_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 92.56068940226596
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7384967691242659
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7384967691242659
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7384967691242659
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 46.125482063203116
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 46.125482063203116
+        }
+      }
+    },
+    {
+      "case_id": "matsc_28_push_without_overshoot",
+      "suite": "cross_scale_material_preserving",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.201628714022423
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6277019651029698
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6277019651029698
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6277019651029698
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.417374321563724
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 16.417374321563724
+        }
+      }
+    },
+    {
+      "case_id": "matsc_29_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186500033711937
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186500033711937
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186500033711937
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186500033711937
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.11238750337121
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.11238750337121
+        }
+      }
+    },
+    {
+      "case_id": "matsc_30_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 95.77841719729824
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7510536014515483
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7510536014515483
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.7510536014515483
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.698378203931064
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 47.698378203931064
+        }
+      }
+    },
+    {
+      "case_id": "matsc_31_push_without_overshoot",
+      "suite": "cross_scale_material_preserving",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 96.90560233164005
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.938240511535
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.938240511535
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.9382405115350583
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 33.18195743162786
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 33.18195743162781
+        }
+      }
+    },
+    {
+      "case_id": "matsc_32_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186467829437134
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186467829437134
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186467829437134
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186467829437134
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.11238428294373
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 27.11238428294373
+        }
+      }
+    },
+    {
+      "case_id": "matsc_33_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 62.57591170170906
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6082193492272352
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6082193492272352
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6082193492272352
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 31.26564775752747
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 31.26564775752747
+        }
+      }
+    },
+    {
+      "case_id": "matsc_34_push_without_overshoot",
+      "suite": "cross_scale_material_preserving",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 96.91962355874026
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.8846816610294237
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.8846816610294237
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.884681661029392
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 33.057123530236375
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 33.05712353023644
+        }
+      }
+    },
+    {
+      "case_id": "matsc_35_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618648227684707
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618648227684707
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618648227684707
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.618648227684707
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.87508927231526
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.87508927231526
+        }
+      }
+    },
+    {
+      "case_id": "matsc_36_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 6.149606991957416
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5438662795200472
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5438662795200472
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.5438662795200472
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.99269358577084
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 25.99269358577084
+        }
+      }
+    },
+    {
+      "case_id": "matsc_37_push_without_overshoot",
+      "suite": "cross_scale_material_preserving",
+      "task": "push_without_overshoot",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 83.04295719842483
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.2070980789184103
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.2070980789184103
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 2.207098078918445
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 28.48452049004923
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 28.48452049004936
+        }
+      }
+    },
+    {
+      "case_id": "matsc_38_free_drop_prediction",
+      "suite": "cross_scale_material_preserving",
+      "task": "free_drop_prediction",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186514652834736
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186514652834736
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186514652834736
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 1.6186514652834736
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875086034716496
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": false,
+          "overshoot": true,
+          "traj_mae_mm": 23.875086034716496
+        }
+      }
+    },
+    {
+      "case_id": "matsc_39_lift_to_target",
+      "suite": "cross_scale_material_preserving",
+      "task": "lift_to_target",
+      "clean": {
+        "Earth-Hardcoded (w/o PhysicsField)": {
+          "passed": false,
+          "overshoot": false,
+          "traj_mae_mm": 72.87951112240025
+        },
+        "No-Gravity-Field-Update (Ablation)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6560928822207147
+        },
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6560928822207147
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 0.6560928822207147
+        }
+      },
+      "noisy15": {
+        "SI-Units Analytical (Equal-Info Control)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 37.67526585577151
+        },
+        "Dimensionless-Physel3D (Ours)": {
+          "passed": true,
+          "overshoot": false,
+          "traj_mae_mm": 37.67526585577151
+        }
+      }
+    }
+  ]
+}

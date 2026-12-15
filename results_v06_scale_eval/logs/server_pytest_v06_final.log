@@ -1,0 +1,63 @@
+=== Command: MUJOCO_GL=egl CUDA_VISIBLE_DEVICES=GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40 .venv/bin/python -m pytest -W error::RuntimeWarning -vv ===
+============================= test session starts ==============================
+platform linux -- Python 3.11.16, pytest-9.1.1, pluggy-1.6.0 -- /media/hznu-303/sde/xfy/physel3d/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /media/hznu-303/sde/xfy/physel3d
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.12.0, anyio-4.14.2
+collecting ... collected 51 items
+
+tests/test_baselines.py::test_representations_have_real_metrics PASSED   [  1%]
+tests/test_baselines.py::test_serialized_baselines PASSED                [  3%]
+tests/test_baselines.py::test_benchmark_factories PASSED                 [  5%]
+tests/test_bridges.py::test_mujoco_xml_gravity_fluid_mass_and_joint PASSED [  7%]
+tests/test_bridges.py::test_blender_mesh_script_and_decoupled_skin PASSED [  9%]
+tests/test_bridges.py::test_llm_parser_and_compiler_loop_probe_and_self_repair PASSED [ 11%]
+tests/test_bridges.py::test_mujoco_real_rollout_cross_gravity_crush_and_render PASSED [ 13%]
+tests/test_bridges.py::test_blender_real_headless_cycles_render PASSED   [ 15%]
+tests/test_fitting_and_dynamics.py::test_numpy_fit_solid_rounded_box_anti_floater PASSED [ 17%]
+tests/test_fitting_and_dynamics.py::test_torch_fit_solid_and_normals PASSED [ 19%]
+tests/test_fitting_and_dynamics.py::test_dimensionless_free_fall_earth_moon_and_scale_equivalence PASSED [ 21%]
+tests/test_fitting_and_dynamics.py::test_contact_crush_and_prismatic_joint_limits PASSED [ 23%]
+tests/test_fitting_and_dynamics.py::test_hierarchical_bayesian_calibration_and_swap_outlier_robustness PASSED [ 25%]
+tests/test_fitting_and_dynamics.py::test_safe_active_prober_cbf_and_modality_selection PASSED [ 27%]
+tests/test_math_core.py::test_field_buckingham_pi_invariance_and_roundtrip PASSED [ 29%]
+tests/test_math_core.py::test_superquadric_volume_exact_limits PASSED    [ 31%]
+tests/test_math_core.py::test_sdf_sign_origin_and_finite_diff_normals[eps0] PASSED [ 33%]
+tests/test_math_core.py::test_sdf_sign_origin_and_finite_diff_normals[eps1] PASSED [ 35%]
+tests/test_math_core.py::test_sdf_sign_origin_and_finite_diff_normals[eps2] PASSED [ 37%]
+tests/test_math_core.py::test_sdf_sign_origin_and_finite_diff_normals[eps3] PASSED [ 39%]
+tests/test_math_core.py::test_shell_sdf_inner_outer_and_normals PASSED   [ 41%]
+tests/test_math_core.py::test_smooth_min_stability_and_exact_normal[40.0] PASSED [ 43%]
+tests/test_math_core.py::test_smooth_min_stability_and_exact_normal[1000.0] PASSED [ 45%]
+tests/test_math_core.py::test_compliance_tensor_modes PASSED             [ 47%]
+tests/test_math_core.py::test_contact_detection_spheres_table_rotated_and_filtering PASSED [ 49%]
+tests/test_math_core.py::test_physir_lossless_roundtrip_patch_and_diagnostics PASSED [ 50%]
+tests/test_math_core.py::test_p0_deep_interior_sdf_coincident_contact_rigid_cavity_and_cbf_abstain PASSED [ 52%]
+tests/test_v02_scaling.py::test_csg_cavity_sdf_finite_diff_gradient_and_mass_exclusion PASSED [ 54%]
+tests/test_v02_scaling.py::test_canonicalization_uniqueness_symmetry_invariance_and_cycle_safety PASSED [ 56%]
+tests/test_v02_scaling.py::test_tokenizer_smallest3_qw_zero_and_strict_bounds PASSED [ 58%]
+tests/test_v02_scaling.py::test_adaptive_auto_lod_hollow_cup_and_l_bracket PASSED [ 60%]
+tests/test_v02_scaling.py::test_factory_corpus_disjoint_splits_and_bridges PASSED [ 62%]
+tests/test_v03_hybrid.py::test_v03_all_codecs_string_idempotence_and_half_mm_cavities PASSED [ 64%]
+tests/test_v03_hybrid.py::test_v03_quaternion_edge_cases_and_strict_parser_rejections PASSED [ 66%]
+tests/test_v03_hybrid.py::test_v03_derived_prompts_zero_leakage_and_counterfactuals PASSED [ 68%]
+tests/test_v03_hybrid.py::test_v03_gt_controlled_rollout_catches_mass_error PASSED [ 70%]
+tests/test_v04_ood.py::test_v04_closest_identity_canonicalization_and_45deg_fixed_point PASSED [ 72%]
+tests/test_v04_ood.py::test_v04_ood_corpus_disjointness_stratified_schedule_and_cf48 PASSED [ 74%]
+tests/test_v04_ood.py::test_v04_ood_mujoco_gt_passes_both_interp_and_extrap PASSED [ 76%]
+tests/test_v04_ood.py::test_v04_astra_h3_h5_symmetry_promotion_and_tiebreak_regressions PASSED [ 78%]
+tests/test_v04_ood.py::test_v04_astra_h1_h2_h4_cf_strict_invariance_and_elastic_cap PASSED [ 80%]
+tests/test_v05_arith_and_mm.py::test_v05_bench11_non_divisible_elastic_and_wide_stiff_cf40 PASSED [ 82%]
+tests/test_v05_arith_and_mm.py::test_v05_bench12_decorrelated_zero_leak_vcf24_and_zero_clipping_cameras PASSED [ 84%]
+tests/test_v05_arith_and_mm.py::test_v05_gate11_type_safe_bootstrap_binary_float_median_f1_and_seed_guard PASSED [ 86%]
+tests/test_v05_arith_and_mm.py::test_v05_astra_p0_p1_regressions PASSED  [ 88%]
+tests/test_v06_regressions.py::test_v06_stats_wilson_mcnemar_holm_chi2 PASSED [ 90%]
+tests/test_v06_regressions.py::test_bench4_half_angle_quat_manifest_and_swap_invariance PASSED [ 92%]
+tests/test_v06_regressions.py::test_bench4_strict_action_enforcement_and_xy_lock PASSED [ 94%]
+tests/test_v06_regressions.py::test_meshrep_convex_watertight_and_empty_query_no_rtree_crash PASSED [ 96%]
+tests/test_v06_regressions.py::test_bench7_conservative_raymarch_no_tunneling_and_tsdf_carving PASSED [ 98%]
+tests/test_v06_regressions.py::test_strict_nondiv_noisy_str_enforces_bounds PASSED [100%]
+
+======================== 51 passed in 125.74s (0:02:05) ========================

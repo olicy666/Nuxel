@@ -1,0 +1,200 @@
+"""Shared statistical, deterministic-seeding, and provenance utilities for Physel-3D v0.6."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import platform
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+from scipy.stats import binomtest, chi2, norm
+
+
+def stable_seed(*parts: Any) -> int:
+    """Cross-process deterministic 31-bit integer seed derived from SHA-256 (never Python hash())."""
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(str(p).encode("utf-8"))
+        h.update(b"\x1f")
+    return int.from_bytes(h.digest()[:4], "big") & 0x7FFFFFFF
+
+
+def sha256_file(path: str | Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def runtime_metadata(require_mujoco_410: bool = False) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "python": platform.python_version(),
+        "executable": sys.executable,
+    }
+    try:
+        import mujoco
+        info["mujoco_version"] = str(mujoco.__version__)
+        if require_mujoco_410 and str(mujoco.__version__) != "4.1.0":
+            raise RuntimeError(f"Expected MuJoCo 4.1.0, got {mujoco.__version__}")
+    except ImportError as exc:
+        if require_mujoco_410:
+            raise RuntimeError("MuJoCo 4.1.0 is strictly required (no analytical fallback)") from exc
+        info["mujoco_version"] = None
+    try:
+        import torch
+        info["torch_version"] = str(torch.__version__)
+    except ImportError:
+        info["torch_version"] = None
+    try:
+        import transformers
+        info["transformers_version"] = str(transformers.__version__)
+    except ImportError:
+        info["transformers_version"] = None
+    try:
+        import peft
+        info["peft_version"] = str(peft.__version__)
+    except ImportError:
+        info["peft_version"] = None
+    return info
+
+
+def wilson_ci95(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
+    """Boundary-safe Wilson score confidence interval (in %) for k successes out of n."""
+    if n <= 0:
+        return (0.0, 0.0)
+    z = float(norm.ppf(1.0 - alpha / 2.0))
+    p = float(k) / float(n)
+    denom = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + z * z / (4.0 * n)) / n)) / denom
+    return (100.0 * max(0.0, center - half), 100.0 * min(1.0, center + half))
+
+
+def exact_mcnemar(a_ok: Sequence[bool], b_ok: Sequence[bool]) -> dict[str, Any]:
+    """Exact two-sided McNemar test + Newcombe-style paired proportion CI (in pp)."""
+    a = np.asarray(a_ok, dtype=bool)
+    b = np.asarray(b_ok, dtype=bool)
+    assert len(a) == len(b) and len(a) > 0
+    n = int(len(a))
+    n11 = int(np.sum(a & b))
+    n10 = int(np.sum(a & (~b)))  # A wins, B loses
+    n01 = int(np.sum((~a) & b))  # B wins, A loses
+    n00 = int(np.sum((~a) & (~b)))
+    disc = n10 + n01
+    p_val = 1.0 if disc == 0 else float(binomtest(min(n10, n01), disc, 0.5, alternative="two-sided").pvalue)
+    diff_pp = 100.0 * float(n10 - n01) / float(n)
+
+    # Newcombe (1998) Method 10 boundary-safe paired difference CI
+    z = float(norm.ppf(0.975))
+    l1, u1 = [x / 100.0 for x in wilson_ci95(n11 + n10, n)]
+    l2, u2 = [x / 100.0 for x in wilson_ci95(n11 + n01, n)]
+    p1 = (n11 + n10) / n
+    p2 = (n11 + n01) / n
+    if n11 + n10 in (0, n) or n11 + n01 in (0, n):
+        phi = 0.0
+    else:
+        num = (n11 * n00 - n10 * n01)
+        if num > 0:
+            num = max(0.0, num - n / 2.0)
+        elif num < 0:
+            num = min(0.0, num + n / 2.0)
+        denom = math.sqrt((n11 + n10) * (n01 + n00) * (n11 + n01) * (n10 + n00))
+        phi = num / max(denom, 1e-12)
+    dl = math.sqrt(max(0.0, (p1 - l1) ** 2 - 2.0 * phi * (p1 - l1) * (u2 - p2) + (u2 - p2) ** 2))
+    du = math.sqrt(max(0.0, (p2 - l2) ** 2 - 2.0 * phi * (p2 - l2) * (u1 - p1) + (u1 - p1) ** 2))
+    ci_lo = 100.0 * max(-1.0, (p1 - p2) - dl)
+    ci_hi = 100.0 * min(1.0, (p1 - p2) + du)
+    return {
+        "n": n,
+        "a_wins_only": n10,
+        "b_wins_only": n01,
+        "both_pass": n11,
+        "both_fail": n00,
+        "diff_pp": diff_pp,
+        "newcombe_ci95_pp": [round(ci_lo, 4), round(ci_hi, 4)],
+        "mcnemar_exact_p": p_val,
+    }
+
+
+def holm_bonferroni(p_values: Sequence[float]) -> list[float]:
+    """Step-down Holm-Bonferroni FWER adjusted p-values preserving input order."""
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    adj = [0.0] * m
+    running_max = 0.0
+    for rank, idx in enumerate(order):
+        val = min(1.0, float(p_values[idx]) * (m - rank))
+        running_max = max(running_max, val)
+        adj[idx] = running_max
+    return adj
+
+
+def paired_bootstrap_ci(
+    vals_a: Sequence[float],
+    vals_b: Sequence[float],
+    strata: Sequence[str] | None = None,
+    clusters: Sequence[str] | None = None,
+    n_boot: int = 10000,
+    seed: int = 202606,
+    scale: float = 1.0,
+) -> dict[str, Any]:
+    """Stratified or clustered paired-difference bootstrap 95% CI (A - B)."""
+    a = np.asarray(vals_a, dtype=float)
+    b = np.asarray(vals_b, dtype=float)
+    assert len(a) == len(b) and len(a) > 0
+    diffs = (a - b) * float(scale)
+
+    if clusters is not None:
+        cl_arr = np.asarray(clusters)
+        uniq = list(dict.fromkeys(cl_arr.tolist()))
+        cl_diffs = np.array([float(np.mean(diffs[cl_arr == c])) for c in uniq], dtype=float)
+        cl_strata = (
+            [str(strata[int(np.where(cl_arr == c)[0][0])]) for c in uniq]
+            if strata is not None
+            else None
+        )
+        unit_diffs = cl_diffs
+        unit_strata = cl_strata
+    else:
+        unit_diffs = diffs
+        unit_strata = [str(s) for s in strata] if strata is not None else None
+
+    n_units = len(unit_diffs)
+    rng = np.random.default_rng(seed)
+    boot = np.empty(n_boot, dtype=float)
+    if unit_strata is None:
+        idx = rng.integers(0, n_units, size=(n_boot, n_units))
+        boot = np.mean(unit_diffs[idx], axis=1)
+    else:
+        st_arr = np.asarray(unit_strata)
+        uniq_s = list(dict.fromkeys(unit_strata))
+        groups = [unit_diffs[st_arr == s] for s in uniq_s]
+        weights = np.array([len(g) / float(n_units) for g in groups], dtype=float)
+        boot[:] = 0.0
+        for g, w in zip(groups, weights):
+            idx = rng.integers(0, len(g), size=(n_boot, len(g)))
+            boot += w * np.mean(g[idx], axis=1)
+
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    mean_diff = float(np.mean(unit_diffs))
+    return {
+        "n_units": int(n_units),
+        "n_obs": int(len(diffs)),
+        "mean_diff": mean_diff,
+        "ci95": [float(lo), float(hi)],
+        "excludes_zero": bool(lo > 0.0 or hi < 0.0),
+    }
+
+
+def chi2_threshold(df: int, confidence: float = 0.999) -> float:
+    return float(chi2.ppf(confidence, df=max(1, int(df))))

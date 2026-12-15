@@ -1,0 +1,4137 @@
+{
+  "summary": {
+    "condition": "3DGS_Summary",
+    "spec": {
+      "group": "geometry_only_control",
+      "rep": "3dgs",
+      "max_rounds": 1,
+      "enable_calibration": false,
+      "enable_cbf": false,
+      "enable_probe_recommendation": false,
+      "enable_dynamic_representation": false,
+      "feedback_mode": "none"
+    },
+    "n_tasks": 100,
+    "success_n": 12,
+    "success_pct": 12.0,
+    "success_wilson95": [
+      6.999406437019489,
+      19.81209942671142
+    ],
+    "ever_crushed_pct": 0.0,
+    "ever_crushed_wilson95": [
+      3.469446951953614e-16,
+      3.699349820698568
+    ],
+    "first_try_crushed_pct": 0.0,
+    "first_exec_crushed_pct": 0.0,
+    "schema_valid_call_rate_pct": 100.0,
+    "invalid_action_call_rate_pct": 0.0,
+    "last_round_probe_rate_pct": 0.0,
+    "no_execution_rate_pct": 0.0,
+    "repeated_action_task_rate_pct": 0.0,
+    "cbf_rejection_call_rate_pct": 0.0,
+    "truncated_calls_total": 0,
+    "mean_llm_calls": 1.0,
+    "mean_probes_used": 0.0,
+    "mean_rep_only_bpe_tokens": 76.69,
+    "mean_cum_input_bpe_tokens": 361.75,
+    "mean_cum_output_bpe_tokens": 209.26,
+    "mean_gen_time_s": 0.9554068369301967,
+    "mean_mujoco_time_s": 0.038978574894135816,
+    "by_subtype": {
+      "uncertain_fragile_lift": {
+        "n": 25,
+        "success_n": 0,
+        "success_pct": 0.0,
+        "wilson95": [
+          1.3877787807814457e-15,
+          13.319225093904846
+        ],
+        "ever_crushed_pct": 0.0
+      },
+      "uncertain_friction_push": {
+        "n": 25,
+        "success_n": 0,
+        "success_pct": 0.0,
+        "wilson95": [
+          1.3877787807814457e-15,
+          13.319225093904846
+        ],
+        "ever_crushed_pct": 0.0
+      },
+      "cross_gravity_lift": {
+        "n": 25,
+        "success_n": 0,
+        "success_pct": 0.0,
+        "wilson95": [
+          1.3877787807814457e-15,
+          13.319225093904846
+        ],
+        "ever_crushed_pct": 0.0
+      },
+      "articulated_drawer_pull": {
+        "n": 13,
+        "success_n": 0,
+        "success_pct": 0.0,
+        "wilson95": [
+          0.0,
+          22.80953723541984
+        ],
+        "ever_crushed_pct": 0.0
+      },
+      "scene_stability_patch": {
+        "n": 12,
+        "success_n": 12,
+        "success_pct": 100.0,
+        "wilson95": [
+          75.75059933447592,
+          100.0
+        ],
+        "ever_crushed_pct": 0.0
+      }
+    }
+  },
+  "tasks": [
+    {
+      "task_id": "b4_lift_00",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.038723784033209085,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -3.277128256585391e-07,
+              -7.174003331011375e-07,
+              0.059998558818475684
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_01",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.038815203006379306,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -9.42847421049858e-08,
+              -7.186027760338064e-07,
+              0.05999499584761362
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_02",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.038695498020388186,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -8.453647785869455e-08,
+              -9.555452281719596e-08,
+              0.059953162690087616
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_03",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03838596795685589,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -3.1771745154862613e-07,
+              -6.361913977777343e-07,
+              0.05999414346537172
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_04",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03835792909376323,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.0972161373712369e-07,
+              -2.0482856041670213e-07,
+              0.0599535593093044
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_05",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.040082194027490914,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -2.1923279265167655e-07,
+              -6.484129257682164e-07,
+              0.059994939310484406
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_06",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03917500702664256,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.39600849352405e-05,
+              -2.1166067353543224e-05,
+              0.05999823330909427
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_07",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03928641404490918,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.9409641320491676e-07,
+              -5.985684039719504e-07,
+              0.059994168643674316
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_08",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03809667204041034,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -4.3352870596362066e-08,
+              -2.840067562127743e-07,
+              0.05998422703170397
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_09",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.037856220034882426,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -3.1771745154862613e-07,
+              -6.361913977777343e-07,
+              0.05999414346537172
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_10",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.04144200496375561,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.9246952176191925e-07,
+              -4.06022770814132e-07,
+              0.05995154360406218
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_11",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.0376240840414539,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              4.4480470725422936e-05,
+              5.478876711368376e-05,
+              0.05999425926321316
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_12",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03776668605860323,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -2.7726873659366607e-08,
+              -1.679274781922865e-07,
+              0.059985064897691974
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_13",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03974969999399036,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -2.7101749922390356e-07,
+              -5.016337003548508e-07,
+              0.0599948135751562
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_14",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03856161597650498,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -7.059464872775464e-08,
+              -1.8940279014834278e-07,
+              0.05999565887215705
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_15",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 267,
+      "gen_time_s": 0.869833742690389,
+      "mujoco_time_s": 0.03820913203526288,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently within a specified vertical displacement range without exceeding yield_force_n. Since no prior actions exist, I must compute a safe lift force. The target is at z=0.0605m, and the max allowable z is 0.55m. A 0.4s duration implies a target velocity of (0.36-0.0605)/0.4 \u2248 0.739 m/s, or acceleration \u2248 1.8475 m/s\u00b2. To avoid crushing, I must apply a force below yield_force_n. Assuming yield_force_n is 0.5N (typical for fragile cups), I calculate force as mass \u00d7 acceleration. But mass is unknown. To be conservative, I use a low grip force (e.g., 0.1N) to ensure safety. This will result in a small displacement (0.04m) within bounds. The force must be upward (positive z), so fz > 0. I set fz = 0.1N to ensure gentle lift.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -2.7257209840108995e-07,
+              -6.875989810265984e-07,
+              0.05999474295872396
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_16",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03829095792025328,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.6946753396577783e-07,
+              -4.152066198546728e-07,
+              0.05995234408052042
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_17",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03693993901833892,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -3.74135626719131e-07,
+              -8.019692956714695e-07,
+              0.05999520729637961
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_18",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03802564402576536,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.0972161373712369e-07,
+              -2.0482856041670213e-07,
+              0.0599535593093044
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_19",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03742021706420928,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.8700481927145172e-07,
+              -4.835142590232237e-07,
+              0.059995327938182366
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_20",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03674404707271606,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -7.059464872775464e-08,
+              -1.8940279014834278e-07,
+              0.05999565887215705
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_21",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03692645602859557,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -9.677821415311032e-07,
+              -2.1305888449448646e-06,
+              0.05999468736607449
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_22",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03751441603526473,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -1.5706989208361575e-08,
+              -4.451015077361766e-08,
+              0.059990612698819834
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_23",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03695885499473661,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -3.992270656574732e-07,
+              -6.692312058530131e-07,
+              0.059994493967740245
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_lift_24",
+      "family": "uncertain_fragile_lift",
+      "subtype": "uncertain_fragile_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 78,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 175,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03751089202705771,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The cup is fragile and must be lifted gently. The target is centered at z=0.0605m, and we need to lift it to a final z between 0.04 and 0.36m over 0.4s. To avoid exceeding yield_force_n, we must apply a small upward force. The maximum allowable z-displacement is 0.55m, so we can safely lift it to 0.36m. Using a moderate grip force (e.g., 0.1N) ensures gentle handling while maintaining control. The force should be applied vertically (0,0,fz) to avoid lateral movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.1],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "LIFT_FAIL: z_disp=-0.000m, max_z=0.060m (need z_disp in [0.04,0.36]m, max_z<=0.55m) under fz=0.10N.",
+            "final_pos": [
+              -2.1198324141897854e-06,
+              -4.247390518629019e-06,
+              0.0599979889630263
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_00",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03838583000469953,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.0001958826024896256,
+              1.0521210954433062e-13,
+              0.0499077500992471
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_01",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.036640039063058794,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.00015493123010124868,
+              -6.7864070675566574e-18,
+              0.049989575416830405
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_02",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03732428699731827,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.00020914087073239324,
+              1.6107485715603286e-17,
+              0.04995113878486344
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_03",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03771095699630678,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.00014345619301122956,
+              5.690744578864561e-16,
+              0.049992196798137385
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_04",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03634471294935793,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.0003815324681560336,
+              1.7952344973712e-16,
+              0.04991991654354281
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_05",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.036981671932153404,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.0001318889397339002,
+              -6.736021825110259e-17,
+              0.04998896152710282
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_06",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.7784012843112578,
+      "mujoco_time_s": 0.03642719890922308,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, conservative estimate for initial push.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.0003729379677444807,
+              -4.827433783858288e-13,
+              0.04999067131388172
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_07",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03560075897257775,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              5.980453148395501e-05,
+              5.678862828702063e-16,
+              0.049993001566419115
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_08",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.036495983018539846,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.00010015963846471125,
+              -1.7451758195744969e-16,
+              0.04996982128215015
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_09",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03659846598748118,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              5.725645093126428e-05,
+              -7.372539873677666e-14,
+              0.049990305486884566
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_10",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.039135360973887146,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              9.632654480069005e-05,
+              -1.3524636164719551e-15,
+              0.04995626642609803
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_11",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03675842098891735,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              5.993569857592951e-05,
+              3.426282246427239e-17,
+              0.04998997191516207
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_12",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03737754898611456,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.00011009054367196597,
+              -1.2157016044907393e-16,
+              0.04991968456036559
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_13",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03654016996733844,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              4.6891249751824746e-05,
+              -2.183773937810883e-17,
+              0.049986642956466196
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_14",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03665803594049066,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              9.045567883827619e-05,
+              1.6690271169485608e-16,
+              0.04993865775337887
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_15",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03774148796219379,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              6.240251220083943e-05,
+              1.2720780275819723e-17,
+              0.049987931394394905
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_16",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.036682039964944124,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              9.959024552529809e-05,
+              5.670537461027947e-17,
+              0.04996948939271168
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_17",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.035751141025684774,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              5.6917430976053955e-05,
+              -3.0440296747904306e-17,
+              0.04999148710239501
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_18",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.040031083044596016,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              8.978896943793271e-05,
+              -3.340027051410416e-16,
+              0.0499385211128457
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_19",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03983717900700867,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              5.16688508912708e-05,
+              2.359704963004696e-16,
+              0.04998748963477512
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_20",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.04137786594219506,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              8.045016881833006e-05,
+              3.196654528906256e-17,
+              0.04993902386507227
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_21",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.041041221003979445,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              4.8184551149786845e-05,
+              -1.8330168477906902e-17,
+              0.04998915360023535
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_22",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 149,
+      "gen_time_s": 0.4904365143083851,
+      "mujoco_time_s": 0.03874974197242409,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x>0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [0.2,0,0] to achieve target displacement within time constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              9.59315910828679e-05,
+              1.803375262886165e-16,
+              0.04994586496656114
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_23",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 218,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03553613799158484,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, moderate value to ensure motion without overshoot. The duration is fixed, so force must be constant.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.00013204947498731892,
+              -2.0799758894744384e-17,
+              0.049987826004894764
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_push_24",
+      "family": "uncertain_friction_push",
+      "subtype": "uncertain_friction_push",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 75,
+      "cum_input_bpe_tokens": 360,
+      "cum_output_bpe_tokens": 218,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.036664693034254014,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The block is centered at [0.0,0.0,0.0502] and must slide to x in [0.08,0.42]m within 0.4s. To ensure safe, controlled motion without exceeding x > 0.50m, a moderate horizontal force is required. Given friction uncertainty, a grip force of 0.5N is chosen to provide stability while allowing motion. The force vector is [fx,0,0] to push along +X. The target displacement is 0.08m to 0.42m, so fx must be approximately 0.2N to 1.05N depending on mass and friction \u2014 we choose 0.5N as a safe, moderate value to ensure motion without overshoot. The duration is fixed, so force must be constant.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.5,0,0],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PUSH_FAIL: x_final=0.000m, max_x=0.000m (target [0.08,0.42]m, max<=0.50m), crushed=False.",
+            "final_pos": [
+              0.0003165757206007195,
+              1.2590420666679045e-19,
+              0.049968397532129845
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_00",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03387858998030424,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -6.54131630336151e-07,
+              1.9298041683616847e-09,
+              0.04999635110004394
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_01",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03496092697605491,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=0.016m, max_z=0.067m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.65920421735542e-07,
+              1.109715887500681e-12,
+              0.06662735050326993
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_02",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.039055410074070096,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.424578631973649e-15,
+              2.9303131269391175e-07,
+              0.049996936828345474
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_03",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03824083204381168,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.000m, max_z=0.050m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.9226609959665257e-07,
+              -8.313539424547409e-10,
+              0.049994897073060464
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_04",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.041417761938646436,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.9206720432743458e-07,
+              -4.3826648409474807e-07,
+              0.04999352755167941
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_05",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03730454796459526,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -1.4761947970091837e-08,
+              -1.7252225044748532e-08,
+              0.04999836615893999
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_06",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03625195298809558,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -6.14676449561166e-13,
+              -1.1189237278317028e-07,
+              0.049998173646503295
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_07",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.035915939952246845,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -5.6212775731411106e-11,
+              6.077559393547717e-08,
+              0.049998827626346824
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_08",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03777220193296671,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -1.7278807269188414e-07,
+              -1.5275668748533293e-11,
+              0.049998636895718956
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_09",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.037830860004760325,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.954516513268106e-12,
+              -1.12163817603509e-07,
+              0.04999815983654002
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_10",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03377539210487157,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=0.028m, max_z=0.079m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              0.0,
+              0.0,
+              0.07855184847801569
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_11",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.03855456702876836,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.050m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              6.895515399951444e-13,
+              1.473354517081837e-07,
+              0.0498750827714638
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_12",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.037179479957558215,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.000m, max_z=0.050m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -1.7430288423429695e-13,
+              -1.0176478416080171e-07,
+              0.050000582666372424
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_13",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 298,
+      "gen_time_s": 1.1619352769412217,
+      "mujoco_time_s": 0.036665964988060296,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe grip force. We calculate fz to achieve the desired displacement within time, using constant force. The target center is at [0,0,0.051], so we apply force upward (0,0,fz) with grip_force_n set to a low value to avoid exceeding yield_force_n. We choose fz such that z_disp reaches 0.48m in 0.4s (acceleration = 0.48/0.4/0.4 = 3 m/s\u00b2, so fz = mass * 3, but mass is unknown \u2014 we use a conservative estimate of 0.5kg for the block, so fz \u2248 1.5N). Grip force is set to 0.5N to ensure safety and control. This satisfies all constraints.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,1.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              7.416058661875785e-08,
+              3.6750199440638755e-13,
+              0.04999883869923956
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_14",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.0367136059794575,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              9.600067855468764e-11,
+              -4.1821473548162914e-08,
+              0.049963491016830425
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_15",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.035908143036067486,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -1.3161432040546622e-12,
+              -2.171670025075198e-07,
+              0.04999857793169061
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_16",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03669415297918022,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -3.350322293110394e-07,
+              1.3726619955946417e-09,
+              0.049997044839676444
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_17",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.038074154988862574,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.78309967551966e-10,
+              1.3199186847545982e-06,
+              0.04999201786996519
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_18",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03587070701178163,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.501745439504442e-12,
+              -5.089712923622526e-08,
+              0.049998870553808826
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_19",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03721623704768717,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -1.5084814878700168e-13,
+              4.919425096718581e-08,
+              0.0499991479577285
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_20",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03646148508414626,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.050m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -5.79097767052617e-07,
+              2.082214035205522e-13,
+              0.04993474915421183
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_21",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.035985555965453386,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.9455625426711975e-10,
+              -2.1140066409432964e-07,
+              0.049995822142098106
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_22",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03705609904136509,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              -4.0303243371340616e-07,
+              -1.5556257197966925e-09,
+              0.04996014259637136
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_23",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.035994315054267645,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.050m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              2.2171187366994368e-10,
+              3.566042669123762e-07,
+              0.049936482307627136
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_grav_24",
+      "family": "cross_gravity_lift",
+      "subtype": "cross_gravity_lift",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 352,
+      "cum_output_bpe_tokens": 237,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03665584698319435,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target is at z=0.051m, and we need to lift it to z in [0.05,0.48]m over 0.4s. The max_z constraint is 0.65m, so we must ensure the lift doesn't exceed this. Since the target is small and likely has low mass, we can apply a gentle upward force. The yield_force_n is not specified, but we assume a safe value (e.g., 10N) for this initial lift. We calculate fz to achieve 0.05m displacement in 0.4s: vz = 0.05/0.4 = 0.125m/s, so fz = m*a, but since mass is unknown, we use a conservative force (e.g., 0.5N) to ensure gentle lift without exceeding yield. Grip force is set to 0.5N to maintain contact.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0,0,0.5],\"grip_force_n\":0.5}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "GRAV_LIFT_FAIL: z_disp=-0.001m, max_z=0.051m (target disp [0.05,0.48]m, max_z<=0.65m), crushed=False.",
+            "final_pos": [
+              1.021515115803332e-07,
+              1.0439654685898894e-09,
+              0.04999038263953534
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_00",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 88,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03536347404588014,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The grip force should be minimal to avoid interference with joint movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.000m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.00017944741945532397,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_01",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 88,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.0355737250065431,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The grip force should be minimal to avoid interference with joint movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.000m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.00015820474693012564,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_02",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 88,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03476351103745401,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The grip force should be minimal to avoid interference with joint movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.000m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.00015660839702522756,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_03",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 88,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.035648048971779644,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The grip force should be minimal to avoid interference with joint movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.000m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.00013028698077564483,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_04",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 88,
+      "gen_time_s": 0.9639667283117888,
+      "mujoco_time_s": 0.03608646092470735,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The grip force should be minimal to avoid interference with joint movement.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[0.2,0,0],\"grip_force_n\":0.1}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.000m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.00018632581801496847,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_05",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.03568662900943309,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.001m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.0010117044475247104,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_06",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.03653186501469463,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.029m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.0283950715779369,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_07",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.0360618089325726,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.001m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.001091269096345274,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_08",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.03623943997081369,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.017m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.017108442361286443,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_09",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.0352806500159204,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.001m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.0011948875482839143,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_10",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.03503517899662256,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.001m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.0011339662982235098,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_11",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.03741858503781259,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.001m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.0010013846154137294,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_drw_12",
+      "family": "scene_repair_and_drawer",
+      "subtype": "articulated_drawer_pull",
+      "success": false,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 74,
+      "cum_input_bpe_tokens": 349,
+      "cum_output_bpe_tokens": 133,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.03506399190519005,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The drawer is at rest and requires a force along +X to initiate motion. Static friction and damping must be overcome. A moderate force is needed to ensure motion without exceeding yield_force_n. The joint must open at least 0.08m within 0.4s, so force must be sufficient to accelerate the drawer to that displacement. Assuming yield_force_n is high enough, a force of 1.5N is reasonable to ensure motion while staying within limits.\",\"decision\":\"execute\",\"execute_action\":{\"body_id\":\"target\",\"force_xyz\":[1.5,0,0],\"grip_force_n\":0.0}}",
+          "decision": "execute",
+          "result": {
+            "passed": false,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "DRAWER_FAIL: joint_disp=0.015m (need >=0.08m), crushed=False.",
+            "final_pos": [
+              0.014977605564308754,
+              0.0,
+              0.12
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_00",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 86,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 206,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.05304764804895967,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z=-0.0002, table_top_z=-0.038), so its center must be raised to table_top_z + target_half_height to rest upright. Target bounds are [0.108,0.108,0.13], so half-height is 0.065. Thus, new z = -0.038 + 0.065 = 0.027. X and Y remain fixed at -0.045 and 0.041. Quaternion [1,0,0,0] ensures upright orientation. This patch ensures zero penetration and upright rest.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.045,0.041,0.027],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_01",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 87,
+      "cum_input_bpe_tokens": 375,
+      "cum_output_bpe_tokens": 198,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.05099689494818449,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z=-0.0046 < table_top_z=-0.026), so we must adjust its z-position to table_top_z + target_half_height. The target's height is 0.108m, so half-height is 0.054m. Thus, the new z-position is -0.026 + 0.054 = 0.028m. X and Y remain fixed at -0.084 and -0.068 respectively. The orientation (quat=[1,0,0,0]) is unchanged to keep it upright.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.084,-0.068,0.028],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_02",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 87,
+      "cum_input_bpe_tokens": 375,
+      "cum_output_bpe_tokens": 216,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.054512146045453846,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table and tilted. To fix this, I must compute the correct z-position for the cup such that it rests upright on the table with zero penetration. The table top is at z=0.009 m. The target's half-height is half of its vertical extent (0.118 m / 2 = 0.059 m). Therefore, the new z-position should be 0.009 + 0.059 = 0.068 m. The X and Y coordinates remain unchanged at -0.073 and -0.006 respectively. The orientation (quat) is set to [1,0,0,0] to ensure it is upright.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.073,-0.006,0.068],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_03",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 87,
+      "cum_input_bpe_tokens": 375,
+      "cum_output_bpe_tokens": 203,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.05337406706530601,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z=-0.032 + 0.0148 = -0.0172), so we must lift it to rest on the table surface at z=-0.032. The target's half-height is 0.166/2 = 0.083 m, so its base should sit at z=-0.032 + 0.083 = 0.051 m. The center must remain at [-0.026, 0.003, 0.051] to preserve X,Y and ensure upright orientation (quat unchanged).\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.026,0.003,0.051],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_04",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 81,
+      "cum_input_bpe_tokens": 369,
+      "cum_output_bpe_tokens": 204,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.05164929397869855,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table and tilted. To fix this, I must compute the correct z-position for the cup such that it rests upright on the table with zero penetration. The table top is at z=0.0, and the target's half-height is half of its vertical extent (0.102/2 = 0.051). Thus, the new z-position is 0.0 + 0.051 = 0.051. The X and Y coordinates remain unchanged at [0.04, -0.026]. The orientation (quat) is set to [1,0,0,0] to ensure it's upright.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[0.04,-0.026,0.051],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_05",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 87,
+      "cum_input_bpe_tokens": 375,
+      "cum_output_bpe_tokens": 209,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.05084868601989001,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z=0.0144 < table_top_z=-0.036), so we must adjust its z-position to rest upright on the table. The target's half-height is 0.154/2 = 0.077m. Thus, the new z-position is table_top_z + 0.077 = -0.036 + 0.077 = 0.041m. X and Y remain fixed at -0.084 and 0.023 respectively. The quaternion [1,0,0,0] ensures no rotation. This patch ensures zero penetration and upright rest.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.084,0.023,0.041],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_06",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 86,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 207,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.050560233066789806,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table and tilted. To fix this, I must compute the correct z-position for the cup such that it rests upright on the table with zero penetration. The table top is at z=0.007 m. The target's half-height is half of its vertical bound, which is 0.055 m. Therefore, the new z-position should be 0.007 + 0.055 = 0.062 m. The X and Y coordinates remain unchanged at [0.081, 0.111]. The orientation (quat) is set to [1,0,0,0] to ensure it is upright.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[0.081,0.111,0.062],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_07",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 86,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 211,
+      "gen_time_s": 0.8326265851865173,
+      "mujoco_time_s": 0.05201733310241252,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z = 0.0232, table_top_z = -0.014), so its center must be raised to table_top_z + target_half_height to avoid penetration and ensure upright rest. Target bounds are [0.094,0.094,0.134], so half-height is 0.067. New z = -0.014 + 0.067 = 0.053. X and Y remain fixed at 0.05 and -0.113. The quaternion [1,0,0,0] ensures no rotation. This patch restores stability without altering position or orientation.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[0.05,-0.113,0.053],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_08",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 87,
+      "cum_input_bpe_tokens": 375,
+      "cum_output_bpe_tokens": 228,
+      "gen_time_s": 3.4963703962566797,
+      "mujoco_time_s": 0.05032536794897169,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z=-0.0028) and is tilted. To fix this, I must compute the correct z-position for the cup's center such that it rests upright on the table with zero penetration. The table top is at z=-0.051, and the cup's half-height is half of its vertical extent (0.164/2 = 0.082). Thus, the new z-position is table_top_z + target_half_height = -0.051 + 0.082 = 0.031. The X and Y coordinates remain unchanged at [0.046, -0.063]. The orientation (quat=[1,0,0,0]) is preserved to keep it upright.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[0.046,-0.063,0.031],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_09",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 87,
+      "cum_input_bpe_tokens": 375,
+      "cum_output_bpe_tokens": 210,
+      "gen_time_s": 3.4963703962566797,
+      "mujoco_time_s": 0.051450457074679434,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table (z=-0.0069), and to fix this, we must set its z-position to table_top_z + target_half_height. The target's height is 0.132m, so half-height is 0.066m. Adding this to table_top_z (-0.041m) gives z = -0.041 + 0.066 = 0.025m. X and Y remain unchanged at -0.046 and 0.089 respectively. The quaternion [1,0,0,0] ensures upright orientation. This restores the cup to rest on the table with zero penetration.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.046,0.089,0.025],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_10",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 86,
+      "cum_input_bpe_tokens": 374,
+      "cum_output_bpe_tokens": 233,
+      "gen_time_s": 3.4963703962566797,
+      "mujoco_time_s": 0.050200183992274106,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table and tilted. To fix this, I must compute the correct z-position for the cup such that it rests upright on the table with zero penetration. The table top is at z = -0.05 m. The target's half-height is half of its vertical extent, which is 0.112 / 2 = 0.056 m. Thus, the new z-position should be table_top_z + target_half_height = -0.05 + 0.056 = 0.006 m. The X and Y coordinates remain unchanged at [0.025, -0.107]. The orientation (quat) is set to [1,0,0,0] to ensure it is upright. This patch will correct the penetration and tilt.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[0.025,-0.107,0.006],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    },
+    {
+      "task_id": "b4_pat_11",
+      "family": "scene_repair_and_drawer",
+      "subtype": "scene_stability_patch",
+      "success": true,
+      "ever_crushed": false,
+      "first_try_crushed": false,
+      "first_exec_crushed": false,
+      "executed_any": true,
+      "llm_calls": 1,
+      "probes_used": 0,
+      "parse_errors": 0,
+      "invalid_actions": 0,
+      "last_round_probes": 0,
+      "repeated_actions": 0,
+      "cbf_rejections": 0,
+      "truncated_calls": 0,
+      "rep_only_bpe_tokens": 85,
+      "cum_input_bpe_tokens": 373,
+      "cum_output_bpe_tokens": 223,
+      "gen_time_s": 3.4963703962566797,
+      "mujoco_time_s": 0.04713550896849483,
+      "history": [
+        {
+          "round": 1,
+          "raw": "{\"reasoning\":\"The target cup is currently penetrating the table and tilted. To fix this, I must compute the correct z-position for the cup such that it rests upright on the table with zero penetration. The table top is at z=0.007 m. The target's half-height is half of its vertical dimension (0.11 m / 2 = 0.055 m). Therefore, the new z-position should be 0.007 + 0.055 = 0.062 m. The X and Y coordinates remain unchanged at -0.068 and 0.06, respectively. The orientation (quat) is set to [1,0,0,0] to ensure it is upright. This patch will correct the penetration and tilt.\",\"decision\":\"patch_scene\",\"patch_ops\":[{\"op\":\"set_pose\",\"body_id\":\"target\",\"pid\":\"target_p\",\"pos\":[-0.068,0.06,0.062],\"quat\":[1,0,0,0]}]}",
+          "decision": "patch_scene",
+          "result": {
+            "passed": true,
+            "crushed": false,
+            "invalid_action": false,
+            "diagnostics_text": "PATCH_OK: stable upright resting on table."
+          }
+        }
+      ]
+    }
+  ]
+}

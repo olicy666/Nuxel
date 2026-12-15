@@ -188,26 +188,31 @@ class MeshRep:
     def _query(self, pts):
         import trimesh
         pts = _as_points(np.asarray(pts, dtype=float))
-        try:
-            signed = -trimesh.proximity.signed_distance(self.mesh, pts)
-            _, _, face = trimesh.proximity.closest_point(self.mesh, pts)
-            normals = self.mesh.face_normals[np.asarray(face, dtype=int)]
-            return signed, normals
-        except (ImportError, ModuleNotFoundError):
-            # Exact pure-NumPy closest-triangle fallback when rtree is absent (never unsigned vertex distance!)
-            closest, dist, face = trimesh.proximity.closest_point_naive(self.mesh, pts)
-            normals = self.mesh.face_normals[np.asarray(face, dtype=int)]
-            if self.mesh.is_convex:
-                # Exact convex-hull inside/outside via face half-spaces: inside iff dot(p - c_f, n_f) <= 0 for all f
-                tri_c = np.asarray(self.mesh.triangles_center, dtype=float)
-                tri_n = np.asarray(self.mesh.face_normals, dtype=float)
-                signed_planes = np.einsum("ij,fj->if", pts, tri_n) - np.einsum("fj,fj->f", tri_c, tri_n)[None, :]
-                inside = np.all(signed_planes <= 1e-7, axis=1)
-                signed = np.where(inside, -dist, dist)
-            else:
-                dot = np.sum((pts - closest) * normals, axis=1)
-                signed = np.where(dot < 0.0, -dist, dist)
-            return signed, normals
+        if len(pts) == 0:
+            return np.zeros((0,), dtype=float), np.zeros((0, 3), dtype=float)
+        # Fast exact naive triangle distance on small convex meshes avoids trimesh+rtree empty-candidate IndexError
+        if not (self.mesh.is_convex and len(self.mesh.faces) <= 512):
+            try:
+                signed = -trimesh.proximity.signed_distance(self.mesh, pts)
+                _, _, face = trimesh.proximity.closest_point(self.mesh, pts)
+                normals = self.mesh.face_normals[np.asarray(face, dtype=int)]
+                return signed, normals
+            except (ImportError, ModuleNotFoundError, IndexError):
+                pass
+        # Exact pure-NumPy closest-triangle path (never unsigned vertex distance!)
+        closest, dist, face = trimesh.proximity.closest_point_naive(self.mesh, pts)
+        normals = self.mesh.face_normals[np.asarray(face, dtype=int)]
+        if self.mesh.is_convex:
+            # Exact convex-hull inside/outside via face half-spaces: inside iff dot(p - c_f, n_f) <= 0 for all f
+            tri_c = np.asarray(self.mesh.triangles_center, dtype=float)
+            tri_n = np.asarray(self.mesh.face_normals, dtype=float)
+            signed_planes = np.einsum("ij,fj->if", pts, tri_n) - np.einsum("fj,fj->f", tri_c, tri_n)[None, :]
+            inside = np.all(signed_planes <= 1e-7, axis=1)
+            signed = np.where(inside, -dist, dist)
+        else:
+            dot = np.sum((pts - closest) * normals, axis=1)
+            signed = np.where(dot < 0.0, -dist, dist)
+        return signed, normals
 
     def sdf(self, pts):
         return self._query(pts)[0]

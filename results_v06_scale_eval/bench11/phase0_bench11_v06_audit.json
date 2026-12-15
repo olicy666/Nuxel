@@ -1,0 +1,76 @@
+{
+  "runtime_env": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "python": "3.11.16",
+    "executable": "/media/hznu-303/sde/xfy/physel3d/.venv/bin/python",
+    "mujoco_version": "4.1.0",
+    "torch_version": "2.7.0+cu128",
+    "transformers_version": null,
+    "peft_version": null
+  },
+  "train_files_audited": {
+    "v04_train": {
+      "path": "results_v04/corpus_train.jsonl",
+      "sha256": "3a0b2dcb213907375c3f4146047b8a86a2feaed7f4132d8c76c39cc2a18f0df3"
+    },
+    "v05_train": {
+      "path": "results_v05_arith/corpus_train_v05_noisy.jsonl",
+      "sha256": "00a2c67190341d2303ac9469ae40618837b79979b9c0815e1a8b55cdd69dca5c"
+    }
+  },
+  "n_test_worlds": 100,
+  "generation_stats": {
+    "split": "test",
+    "requested": 100,
+    "generated": 100,
+    "attempts": 102,
+    "mujoco_verified": true,
+    "mujoco_rejected": 2,
+    "rejected_by_gravity_band": {
+      "ood_interp": 0,
+      "ood_extrap": 2
+    },
+    "rejected_by_archetype": {
+      "fragile_cup_table": 0,
+      "hollow_bowl_table": 2,
+      "planetary_lift_scene": 0,
+      "stacked_blocks": 0,
+      "articulated_drawer_scene": 0,
+      "multi_object_desk": 0
+    },
+    "dup_rejected": 0,
+    "pass_rate_pct": 98.03921568627452,
+    "elapsed_s": 37.74178458494134,
+    "scenes_per_sec": 2.6495832430748165
+  },
+  "elastic_repairs": 0,
+  "elastic_violations": 0,
+  "nondivisible_violations": 0,
+  "cf80_stats": {
+    "n_pairs": 80,
+    "stiff_wide_denom_layout": "12_forward_4x3_plus_8_reverse_4x2",
+    "certified_constant_upper_bound_pct": 25.0,
+    "exact_joint_optimum_pct": 25.0,
+    "non_divisible_rejects": 10,
+    "decimal_quotient_oracle_pass_pct": 100.0
+  },
+  "suite_stats": {
+    "noisy15_rejects": 103,
+    "noisy15_mean_abs_delta_pct": 0.9698428627124593,
+    "noisy15_max_abs_delta_pct": 1.5112631879098968,
+    "unseen_irreg_rejects": 10,
+    "unseen_irreg_mean_abs_delta_pct": 0.8214292264421283,
+    "unseen_irreg_max_abs_delta_pct": 1.2334055173712561
+  },
+  "layered_overlap_audit": {
+    "hash_vs_v04_train": 0,
+    "hash_vs_v05_train": 0,
+    "hash_vs_v05_old_test": 0,
+    "dx_vs_v04_v05_train": 0,
+    "raw_mass_vs_v04_v05_train": 0,
+    "raw_friction_vs_v04_v05_train": 0,
+    "raw_stiffness_vs_v04_v05_train": 0,
+    "raw_yield_f_vs_v04_v05_train": 0
+  }
+}

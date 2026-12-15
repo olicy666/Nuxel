@@ -1,0 +1,44 @@
+{
+  "runtime_env": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "python": "3.11.16",
+    "executable": "/media/hznu-303/sde/xfy/physel3d/.venv/bin/python",
+    "mujoco_version": "4.1.0",
+    "torch_version": "2.7.0+cu128",
+    "transformers_version": null,
+    "peft_version": null
+  },
+  "n_tasks": 100,
+  "manifest_roundtrip_pass": "100/100",
+  "hidden_truth_swap_byte_identical": "100/100",
+  "public_prior_direction_auc": {
+    "lift_loo_auc": 0.5385,
+    "push_loo_auc": 0.1859,
+    "lift_feature_mw_auc": {
+      "mass_prior_auc": 0.5353,
+      "yield_prior_auc": 0.3974
+    },
+    "push_feature_mw_auc": {
+      "mass_prior_auc": 0.5064,
+      "friction_prior_auc": 0.5865
+    }
+  },
+  "layer1_hidden_gt_oracle_pass": 100,
+  "layer1_hidden_gt_oracle_fails": [],
+  "layer2_public_probe_oracle_pct": {
+    "uncertain_fragile_lift": 88.0,
+    "uncertain_friction_push": 100.0
+  },
+  "layer3_constant_force_best_pct": {
+    "uncertain_fragile_lift": 48.0,
+    "uncertain_friction_push": 52.0,
+    "cross_gravity_lift": 48.0,
+    "articulated_drawer_pull": 53.84615384615385,
+    "drawer_constant_intersection_empty": true
+  },
+  "layer3_prior_only_analytical_pct": {
+    "uncertain_fragile_lift": 0.0,
+    "uncertain_friction_push": 8.0
+  }
+}
