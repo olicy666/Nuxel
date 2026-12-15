@@ -27,6 +27,7 @@ GPU1_UUID = "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40"
 os.environ["CUDA_VISIBLE_DEVICES"] = GPU1_UUID
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 os.environ["OMP_NUM_THREADS"] = "4"
 
 import argparse
@@ -35,6 +36,7 @@ import gc
 import json
 import math
 import random
+import shutil
 import subprocess
 import threading
 import time
