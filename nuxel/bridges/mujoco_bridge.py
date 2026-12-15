@@ -458,13 +458,22 @@ class MuJoCoVerifier:
         for body in world.bodies:
             if body.id in names:
                 bid = names[body.id]
-                final_poses[body.id] = {"pos": data.xpos[bid].tolist(), "quat": data.xquat[bid].tolist()}
+                ang_s = 0.0
+                lin_s = 0.0
                 if body.regime != "fixed":
                     min_body_z = min(min_body_z, float(data.xpos[bid][2]))
                     ang_v = np.asarray(data.cvel[bid, :3], dtype=float)
                     lin_v = np.asarray(data.cvel[bid, 3:6], dtype=float)
-                    max_final_ang_speed = max(max_final_ang_speed, float(np.linalg.norm(ang_v)))
-                    max_final_speed = max(max_final_speed, float(np.linalg.norm(lin_v)))
+                    ang_s = float(np.linalg.norm(ang_v))
+                    lin_s = float(np.linalg.norm(lin_v))
+                    max_final_ang_speed = max(max_final_ang_speed, ang_s)
+                    max_final_speed = max(max_final_speed, lin_s)
+                final_poses[body.id] = {
+                    "pos": data.xpos[bid].tolist(),
+                    "quat": data.xquat[bid].tolist(),
+                    "lin_speed": lin_s,
+                    "ang_speed": ang_s,
+                }
         violations = []
         if not all_finite:
             violations.append("non_finite_state")

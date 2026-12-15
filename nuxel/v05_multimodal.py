@@ -843,6 +843,7 @@ def render_mm_world_views_bpy(
     samples: int = 16,
     u_res: int = 28,
     v_res: int = 18,
+    threads: int | None = None,
 ) -> dict[str, Any]:
     """Render calibrated synthetic RGB views in Blender 5.0.1 Cycles CPU with 10 cm metric grid & Boolean cavities."""
     import bpy
@@ -852,6 +853,9 @@ def render_mm_world_views_bpy(
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
+    if threads is not None:
+        scene.render.threads_mode = "FIXED"
+        scene.render.threads = int(threads)
     scene.cycles.samples = int(samples)
     scene.cycles.max_bounces = 2
     scene.cycles.use_denoising = False
