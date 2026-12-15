@@ -15,19 +15,17 @@ from typing import Any
 
 import numpy as np
 
-from physel3d.bridges.llm_loop import parse_llm_json
-from physel3d.dynamics import HierarchicalBayesianCalibrator, SafeActiveProber
+from physel3d.bridges.llm_loop import parse_strict_llm_json
+from physel3d.dynamics import HierarchicalBayesianCalibrator
 from physel3d.v06_bench4 import (
+    BENCH4_CONDITION_SPECS as CONDITION_SPECS,
     build_bench4_prompts,
-    build_known_manifest,
+    compute_bench4_tasks_sha256,
+    compute_cbf_probe_rec as _compute_cbf_probe_rec,
     evaluate_bench4_action,
     generate_bench4_v06_tasks,
-    manifest_to_3dgs_summary,
-    manifest_to_blender_code,
-    manifest_to_physir,
-    manifest_to_pointcloud_summary,
-    manifest_to_urdf,
     mujoco_real_probe,
+    render_bench4_rep as _render_rep,
     run_bench4_phase0_gates,
 )
 from physel3d.v06_stats import (
@@ -35,59 +33,11 @@ from physel3d.v06_stats import (
     holm_bonferroni,
     paired_bootstrap_ci,
     runtime_metadata,
+    sha256_file,
+    sha256_text,
     stable_seed,
     wilson_ci95,
 )
-
-
-# Strictly explicit per-condition factorial configuration (closes P0-5!)
-CONDITION_SPECS: dict[str, dict[str, Any]] = {
-    "PointCloud_Summary": {
-        "group": "geometry_only_control", "rep": "pointcloud", "max_rounds": 1,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "none",
-    },
-    "3DGS_Summary": {
-        "group": "geometry_only_control", "rep": "3dgs", "max_rounds": 1,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "none",
-    },
-    "Static_URDF": {
-        "group": "equal_info_open_loop", "rep": "urdf", "max_rounds": 1,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "none",
-    },
-    "Blender_Code": {
-        "group": "equal_info_open_loop", "rep": "blender", "max_rounds": 1,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "none",
-    },
-    "Physel3D_OpenLoop": {
-        "group": "equal_info_open_loop", "rep": "physir", "max_rounds": 1,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "none",
-    },
-    "Blender_Code_ClosedLoop_Raw": {
-        "group": "closed_loop_2x2", "rep": "blender", "max_rounds": 4,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "raw",
-    },
-    "Physel3D_ClosedLoop_Raw": {
-        "group": "closed_loop_2x2", "rep": "physir", "max_rounds": 4,
-        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
-        "enable_dynamic_representation": False, "feedback_mode": "raw",
-    },
-    "Blender_Code_ClosedLoop_Full": {
-        "group": "closed_loop_2x2", "rep": "blender", "max_rounds": 4,
-        "enable_calibration": True, "enable_cbf": True, "enable_probe_recommendation": True,
-        "enable_dynamic_representation": True, "feedback_mode": "calibrated",
-    },
-    "Physel3D_ClosedLoop_Full": {
-        "group": "closed_loop_2x2", "rep": "physir", "max_rounds": 4,
-        "enable_calibration": True, "enable_cbf": True, "enable_probe_recommendation": True,
-        "enable_dynamic_representation": True, "feedback_mode": "calibrated",
-    },
-}
 
 
 class GPUMonitor:
@@ -133,43 +83,6 @@ class GPUMonitor:
         self._snapshot("END")
 
 
-def _render_rep(world, rep_kind: str, probe_rec: dict | None = None) -> str:
-    m = build_known_manifest(world)
-    if rep_kind == "pointcloud":
-        return manifest_to_pointcloud_summary(m)
-    if rep_kind == "3dgs":
-        return manifest_to_3dgs_summary(m)
-    if rep_kind == "urdf":
-        return manifest_to_urdf(m)
-    if rep_kind == "blender":
-        return manifest_to_blender_code(m, probe_rec=probe_rec)
-    if rep_kind == "physir":
-        return manifest_to_physir(m, probe_rec=probe_rec)
-    raise ValueError(rep_kind)
-
-
-def _compute_cbf_probe_rec(world, task: dict) -> dict | None:
-    if task["subtype"] == "scene_stability_patch":
-        return None
-    prober = SafeActiveProber()
-    if not prober.needs_probing(world, "target", uncertainty_thresh=0.22):
-        return None
-    p0 = world.get_physel("target", "target_p")
-    safe_lim = float(p0.belief.yield_force_n.lower_bound(2.0))
-    if safe_lim <= 0.15:
-        return {"abstained": True, "cbf_safe_limit_n": round(safe_lim, 3)}
-    if task["subtype"] == "uncertain_fragile_lift":
-        ptype = "micro_lift"
-        f_rec = round(min(safe_lim, 0.92 * safe_lim), 3)
-    elif task["subtype"] == "uncertain_friction_push":
-        ptype = "micro_push"
-        m_pub = p0.belief.mass_kg.mean
-        f_rec = round(min(safe_lim, 0.92 * m_pub * 9.81), 3)
-    else:
-        return None
-    return {"body_id": "target", "pid": "target_p", "probe_type": ptype, "force_n": f_rec, "cbf_safe_limit_n": round(safe_lim, 3)}
-
-
 DEFAULT_MODEL_PATH = "/media/hznu-303/sde/xfy/.cache/huggingface/hub/models--Qwen--Qwen3-VL-4B-Instruct/snapshots/ebb281ec70b05090aa6165b016eac8ec08e71b17"
 
 
@@ -193,6 +106,12 @@ class BatchedFrozenQwen:
         )
         self.model.eval()
         self.model_revision = getattr(self.model.config, "_commit_hash", None)
+        mroot = Path(model_id)
+        self.tokenizer_config_sha256 = sha256_file(mroot / "tokenizer_config.json") if (mroot / "tokenizer_config.json").exists() else None
+        self.tokenizer_json_sha256 = sha256_file(mroot / "tokenizer.json") if (mroot / "tokenizer.json").exists() else None
+        self.model_config_sha256 = sha256_file(mroot / "config.json") if (mroot / "config.json").exists() else None
+        chat_tpl = getattr(self.tokenizer, "chat_template", None)
+        self.chat_template_sha256 = sha256_text(str(chat_tpl)) if chat_tpl is not None else None
 
     def count_tokens(self, text: str) -> int:
         return int(len(self.tokenizer.encode(text, add_special_tokens=False)))
@@ -373,7 +292,7 @@ def run_condition(llm: BatchedFrozenQwen, tasks: list[dict], cond_name: str, spe
 
             raw_txt = out["text"]
             try:
-                dec = parse_llm_json(raw_txt)
+                dec = parse_strict_llm_json(raw_txt)
             except ValueError as exc:
                 st["parse_errors"] += 1
                 st["feedback"].append(f"Round {r_idx+1}: JSON_PARSE_ERROR ({exc})")
@@ -402,9 +321,9 @@ def run_condition(llm: BatchedFrozenQwen, tasks: list[dict], cond_name: str, spe
                     continue
                 ptype = str(pact.get("probe_type", ""))
                 f_raw = pact.get("force_n")
-                if ptype not in ("micro_lift", "micro_push", "micro_squeeze") or not isinstance(f_raw, (int, float)) or not np.isfinite(float(f_raw)) or float(f_raw) < 0.0:
+                if ptype not in ("micro_lift", "micro_push") or not isinstance(f_raw, (int, float)) or not np.isfinite(float(f_raw)) or float(f_raw) < 0.0:
                     st["invalid_actions"] += 1
-                    st["feedback"].append(f"Round {r_idx+1}: INVALID_PROBE (bad probe_type or force_n).")
+                    st["feedback"].append(f"Round {r_idx+1}: INVALID_PROBE (bad probe_type or force_n; allowed: micro_lift, micro_push).")
                     st["history"].append({"round": r_idx + 1, "raw": raw_txt, "error": "bad_probe_fields"})
                     continue
                 f_n = float(f_raw)
@@ -583,41 +502,87 @@ def main():
         env = runtime_metadata(require_mujoco_410=True)
 
     tasks = generate_bench4_v06_tasks(seed=60400)
-    p0_path = out_dir / "phase0_bench4_v06.json"
+    tasks_sha = compute_bench4_tasks_sha256(tasks)
+    code_sha = sha256_text(
+        sha256_file(Path("physel3d/v06_bench4.py")) + sha256_file(Path("experiments/run_v06_bench4_gpu.py"))
+    )
+    p0_path = out_dir / "phase0_bench4_v06_1.json"
+    p0 = None
     if args.skip_phase0 and p0_path.exists():
-        print("Loading verified Phase 0 audit from", p0_path)
-        p0 = json.loads(p0_path.read_text(encoding="utf-8"))
-    else:
-        print(f"Running Bench 4-v2 Phase 0 gates on N={len(tasks)} tasks (MuJoCo {env['mujoco_version']})...")
+        cand = json.loads(p0_path.read_text(encoding="utf-8"))
+        if cand.get("tasks_sha256") == tasks_sha and cand.get("code_sha256") == code_sha:
+            print("Loading hash-verified Phase 0 audit from", p0_path)
+            p0 = cand
+        else:
+            print("Phase 0 cache hash mismatch -> recomputing Phase 0 gates!")
+    if p0 is None:
+        print(f"Running Bench 4-v2 v0.6.1 Phase 0 gates on N={len(tasks)} tasks (MuJoCo {env['mujoco_version']})...")
         p0 = run_bench4_phase0_gates(tasks)
+        p0["code_sha256"] = code_sha
         p0_path.write_text(json.dumps({"runtime_env": env, **p0}, indent=2), encoding="utf-8")
         print("Phase 0 summary:", json.dumps(p0, indent=2))
+
+    # Enforce ALL Phase 0 gates (closes P1-2!)
     assert p0["layer1_hidden_gt_oracle_pass"] == len(tasks), f"Oracle failed: {p0['layer1_hidden_gt_oracle_fails']}"
     assert p0["manifest_roundtrip_pass"] == f"{len(tasks)}/{len(tasks)}"
-    assert p0["hidden_truth_swap_byte_identical"] == f"{len(tasks)}/{len(tasks)}"
-    assert p0["layer3_constant_force_best_pct"]["drawer_constant_intersection_empty"], "Drawer constant intersection not empty!"
-    assert p0["layer3_constant_force_best_pct"]["uncertain_fragile_lift"] <= 60.0, (
-        f"Fragile lift constant-force shortcut too high: {p0['layer3_constant_force_best_pct']['uncertain_fragile_lift']}%"
-    )
+    assert p0["hidden_truth_swap_all9conds_byte_identical"] == f"{len(tasks)*len(CONDITION_SPECS)}/{len(tasks)*len(CONDITION_SPECS)}"
+    assert p0["layer2_public_probe_oracle_pct"]["uncertain_fragile_lift"] >= 80.0
+    assert p0["layer2_public_probe_oracle_pct"]["uncertain_friction_push"] >= 90.0
+    c_best = p0["layer3_best_tested_constant_force_pct"]
+    assert c_best["drawer_constant_intersection_empty"], "Drawer constant intersection not empty!"
+    for k_sub in ("uncertain_fragile_lift", "uncertain_friction_push", "cross_gravity_lift", "articulated_drawer_pull"):
+        assert c_best[k_sub] <= 60.0, f"Constant-force shortcut too high on {k_sub}: {c_best[k_sub]}%"
+    p_eval = p0["layer3_evaluated_prior_mean_analytical_pct"]
+    assert p_eval["uncertain_fragile_lift"] <= 20.0 and p_eval["uncertain_friction_push"] <= 20.0
+    g1000 = p0["public_prior_direction_auc"]["generator_n1000_direction_check"]
+    assert 0.44 <= g1000["lift_loo_auc"] <= 0.56 and 0.44 <= g1000["push_loo_auc"] <= 0.56, f"Generator N=1000 AUC out of chance band: {g1000}"
 
     if args.phase0_only:
         mj_client.close()
         return
 
-    mon = GPUMonitor(out_dir / "logs" / "gpu_monitor_bench4.log", interval_s=15.0)
+    mon = GPUMonitor(out_dir / "logs" / "gpu_monitor_bench4_v06_1.log", interval_s=15.0)
     mon.start()
     try:
         llm = BatchedFrozenQwen(model_id=args.model_path, max_new_tokens=args.max_new_tokens, batch_size=args.batch_size)
+        # Verify ALL 900 Round-1 chat-template token sequences are identical under hidden-truth swap (closes P0-B!)
+        tok_swap_ok = 0
+        for t in tasks:
+            t_sw = copy.deepcopy(t)
+            t_sw["true_params"] = {"mass_kg": 9.99, "friction": 0.99, "stiffness_npm": 9999.0, "yield_force_n": 99.9}
+            for cname, spec in CONDITION_SPECS.items():
+                rec1 = _compute_cbf_probe_rec(t["world"], t) if spec["enable_probe_recommendation"] else None
+                rec2 = _compute_cbf_probe_rec(t_sw["world"], t_sw) if spec["enable_probe_recommendation"] else None
+                s1, u1 = build_bench4_prompts(t, _render_rep(t["world"], spec["rep"], probe_rec=rec1), [], 0, int(spec["max_rounds"]))
+                s2, u2 = build_bench4_prompts(t_sw, _render_rep(t_sw["world"], spec["rep"], probe_rec=rec2), [], 0, int(spec["max_rounds"]))
+                i1 = llm.tokenizer.encode(llm.tokenizer.apply_chat_template([{"role": "system", "content": s1}, {"role": "user", "content": u1}], tokenize=False, add_generation_prompt=True), add_special_tokens=False)
+                i2 = llm.tokenizer.encode(llm.tokenizer.apply_chat_template([{"role": "system", "content": s2}, {"role": "user", "content": u2}], tokenize=False, add_generation_prompt=True), add_special_tokens=False)
+                if i1 == i2:
+                    tok_swap_ok += 1
+        assert tok_swap_ok == len(tasks) * len(CONDITION_SPECS), f"Tokenized swap invariance failed: {tok_swap_ok}"
+        p0["hidden_truth_swap_all9conds_tokenized"] = f"{tok_swap_ok}/{len(tasks)*len(CONDITION_SPECS)}"
+
         cond_outputs = {}
         for cname, spec in CONDITION_SPECS.items():
             raw_p = out_dir / f"raw_{cname}.json"
             if raw_p.exists():
-                print(f"\n>>> Reusing completed Bench 4-v2 condition: {cname}")
-                cond_outputs[cname] = json.loads(raw_p.read_text(encoding="utf-8"))
-                continue
+                cached = json.loads(raw_p.read_text(encoding="utf-8"))
+                if cached.get("provenance", {}).get("tasks_sha256") == tasks_sha and cached.get("provenance", {}).get("code_sha256") == code_sha:
+                    print(f"\n>>> Reusing hash-verified Bench 4-v2 condition: {cname}")
+                    cond_outputs[cname] = cached
+                    continue
+                print(f"\n>>> Cache hash mismatch on {cname} -> rerunning!")
             t0 = time.perf_counter()
-            print(f"\n>>> Running Bench 4-v2 condition: {cname} (max_rounds={spec['max_rounds']})...")
+            print(f"\n>>> Running Bench 4-v2 v0.6.1 condition: {cname} (max_rounds={spec['max_rounds']})...")
             out = run_condition(llm, tasks, cname, spec, mj_client)
+            out["provenance"] = {
+                "protocol_version": "v0.6.1",
+                "tasks_sha256": tasks_sha,
+                "code_sha256": code_sha,
+                "model_revision": llm.model_revision,
+                "tokenizer_config_sha256": llm.tokenizer_config_sha256,
+                "chat_template_sha256": llm.chat_template_sha256,
+            }
             cond_outputs[cname] = out
             s = out["summary"]
             print(
@@ -625,7 +590,6 @@ def main():
                 f"| crush={s['ever_crushed_pct']:.1f}% | rep_tok={s['mean_rep_only_bpe_tokens']:.1f} "
                 f"| schema_valid={s['schema_valid_call_rate_pct']:.1f}% | trunc={s['truncated_calls_total']}"
             )
-            # Save per-condition raw log immediately for resumability & full audit trail
             raw_p.write_text(json.dumps(out, indent=2), encoding="utf-8")
     finally:
         mon.stop()
@@ -663,23 +627,33 @@ def main():
     secondary_res = [_compare(a, b, tag) for a, b, tag in secondary_pairs]
 
     final = {
-        "benchmark": "bench4_v06_llm_n100_factorial",
+        "benchmark": "bench4_v06_1_llm_n100_factorial",
+        "protocol_version": "v0.6.1",
+        "protocol_note": "3 primary comparisons & Holm-Bonferroni alpha=0.05 pre-registered in a3164bf; fragile-lift window amended in Phase 0 and v0.6.1 executable serializers/strict parser frozen in docs/AMENDMENT_V06_1.md before v0.6.1 inference.",
         "runtime_env": env,
-        "model_id": "Qwen/Qwen3-VL-4B-Instruct",
-        "model_revision": llm.model_revision,
+        "provenance": {
+            "tasks_sha256": tasks_sha,
+            "code_sha256": code_sha,
+            "model_id": "Qwen/Qwen3-VL-4B-Instruct",
+            "model_revision": llm.model_revision,
+            "model_config_sha256": llm.model_config_sha256,
+            "tokenizer_config_sha256": llm.tokenizer_config_sha256,
+            "tokenizer_json_sha256": llm.tokenizer_json_sha256,
+            "chat_template_sha256": llm.chat_template_sha256,
+        },
         "decoding": {"do_sample": False, "max_new_tokens": args.max_new_tokens, "batch_size": args.batch_size},
         "phase0_gates": p0,
         "summaries": {k: v["summary"] for k, v in cond_outputs.items()},
         "primary_confirmatory_comparisons_holm005": primary_res,
         "secondary_exploratory_comparisons": secondary_res,
     }
-    (out_dir / "bench4_v06_results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    (out_dir / "bench4_v06_1_results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
 
     # Crisp Markdown summary table
     md = [
-        "# Physel-3D v0.6 — Bench 4-v2 (N=100 Stratified Zero-Leakage 9-Condition Summary)",
-        f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Model: `Qwen/Qwen3-VL-4B-Instruct` (frozen, greedy `do_sample=False`).",
-        f"- **Phase 0**: Hidden-GT Oracle=`{p0['layer1_hidden_gt_oracle_pass']}/100`, Manifest Round-Trip=`{p0['manifest_roundtrip_pass']}`, Swap-Invariance=`{p0['hidden_truth_swap_byte_identical']}`, Prior-Dir AUC=`lift {p0['public_prior_direction_auc']['lift_loo_auc']} / push {p0['public_prior_direction_auc']['push_loo_auc']}`, Drawer Const-Force Empty=`{p0['layer3_constant_force_best_pct']['drawer_constant_intersection_empty']}`.",
+        "# Physel-3D v0.6.1 — Bench 4-v2 (N=100 Stratified Zero-Leakage 9-Condition Summary, Amended Protocol)",
+        f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Model: `Qwen/Qwen3-VL-4B-Instruct` (frozen, greedy `do_sample=False`, `parse_strict_llm_json`).",
+        f"- **Phase 0**: Hidden-GT Oracle=`{p0['layer1_hidden_gt_oracle_pass']}/100`, Structured 3-Way Manifest Round-Trip=`{p0['manifest_roundtrip_pass']}`, 9-Cond Swap-Invariance=`{p0['hidden_truth_swap_all9conds_byte_identical']}` (tokenized=`{p0['hidden_truth_swap_all9conds_tokenized']}`), Generator N=1000 AUC=`lift {g1000['lift_loo_auc']} / push {g1000['push_loo_auc']}`, Drawer Const-Force Empty=`{c_best['drawer_constant_intersection_empty']}`.",
         "",
         "| Condition | Group | Overall (N=100) | Lift (25) | Push (25) | Grav (25) | Drawer (13) | Patch (12) | Crush (%) | Schema Valid (%) | Rep BPE Toks |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -704,8 +678,8 @@ def main():
             f"[{r['bootstrap_ci95_pp'][0]:+.1f}, {r['bootstrap_ci95_pp'][1]:+.1f}] | "
             f"{r['mcnemar_exact_p']:.4g} | {r['holm_adjusted_p']:.4g} | {r['holm_significant_005']} |"
         )
-    (out_dir / "summary_bench4_v06.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    print("\nSaved summary to", out_dir / "summary_bench4_v06.md")
+    (out_dir / "summary_bench4_v06_1.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print("\nSaved summary to", out_dir / "summary_bench4_v06_1.md")
 
 
 if __name__ == "__main__":

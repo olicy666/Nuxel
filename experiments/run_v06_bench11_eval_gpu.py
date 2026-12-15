@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import torch
+from scipy.stats import binomtest
 
+from experiments.build_v06_bench11_12 import certify_cf_stiff_wide_denom_constant_bound
 from experiments.eval_bench11 import (
     evaluate_bench11_cf40,
     evaluate_bench11_suite,
@@ -21,7 +22,7 @@ from experiments.eval_bench11 import (
 from experiments.run_bench10_train import _generate_predictions, _load_jsonl
 from experiments.run_v06_bench4_gpu import GPUMonitor
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
-from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, stable_seed
+from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, sha256_text, stable_seed
 
 
 SEEDS = (42, 123, 2026)
@@ -51,6 +52,7 @@ def _adapter_weight_sha256(adir: Path) -> str:
 
 
 def run_inference(out_dir: Path, model_id: str = DEFAULT_MODEL_PATH, batch_size: int = 24) -> dict:
+    import torch
     from peft import PeftModel
     from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
 
@@ -139,55 +141,199 @@ def run_inference(out_dir: Path, model_id: str = DEFAULT_MODEL_PATH, batch_size:
     return {"all_preds": all_preds, **out_meta}
 
 
-def _load_existing_shards(out_dir: Path) -> dict:
+def _load_existing_shards(shards_dir: Path) -> dict:
     all_preds: dict[str, dict[str, dict[str, list[dict]]]] = {}
-    meta_p = out_dir / "infer_meta_bench11_v06.json"
+    meta_p = shards_dir / "infer_meta_bench11_v06.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
     h_pre, h_post = dict(meta.get("adapter_hashes_pre", {})), dict(meta.get("adapter_hashes_post", {}))
+    shard_hashes: dict[str, str] = {}
     tot_trunc = 0
+    dynamic_total_preds = 0
     for cond_name, aroot, _codec, _use_calc, _prov in ADAPTER_SPECS:
         all_preds[cond_name] = {}
         for seed in SEEDS:
-            sh = json.loads((out_dir / f"preds_{cond_name}_seed{seed}.json").read_text(encoding="utf-8"))
+            sp = shards_dir / f"preds_{cond_name}_seed{seed}.json"
+            shard_hashes[sp.name] = sha256_file(sp)
+            sh = json.loads(sp.read_text(encoding="utf-8"))
             all_preds[cond_name][str(seed)] = sh["suites"]
             tot_trunc += int(sh.get("truncated_total", 0))
+            dynamic_total_preds += sum(len(v) for v in sh["suites"].values())
             adir = _adapter_dir(aroot, cond_name, seed)
-            h_pre.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", _adapter_weight_sha256(adir)))
-            h_post.setdefault(f"{cond_name}_s{seed}", _adapter_weight_sha256(adir))
-    return {"all_preds": all_preds, "adapter_hashes_pre": h_pre, "adapter_hashes_post": h_post, "total_truncated": tot_trunc}
+            if adir.exists():
+                h_pre.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", _adapter_weight_sha256(adir)))
+                h_post[f"{cond_name}_s{seed}"] = _adapter_weight_sha256(adir)
+            else:
+                h_pre.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", "missing_local"))
+                h_post.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", "missing_local"))
+    return {
+        "all_preds": all_preds,
+        "adapter_hashes_pre": h_pre,
+        "adapter_hashes_post": h_post,
+        "shard_hashes": shard_hashes,
+        "total_truncated": tot_trunc,
+        "dynamic_total_predictions": int(dynamic_total_preds),
+    }
 
 
-def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
+def _expanded_bench11_overlap_audit(suites: dict[str, list[dict]], cf80: list[dict]) -> dict[str, Any]:
+    """Expanded automated layered overlap audit across ALL suites & ALL fields vs v0.4/v0.5 train + v0.5 old test (closes P1-8!)."""
+    tr_v04 = _load_jsonl(Path("results_v04/corpus_train.jsonl"))
+    tr_v05 = _load_jsonl(Path("results_v05_arith/corpus_train_v05_noisy.jsonl"))
+    te_v05_old = _load_jsonl(Path("results_v05_arith/suite_clean4_elastic.jsonl"))
+
+    all_new_recs = list(cf80)
+    for srecs in suites.values():
+        all_new_recs.extend(srecs)
+
+    tr_all = tr_v04 + tr_v05
+    tr_wh = {r["world_hash"] for r in tr_all}
+    tr_pj = {sha256_text(r["physir_json"]) for r in tr_all}
+    old_wh = {r["world_hash"] for r in te_v05_old}
+    old_pj = {sha256_text(r["physir_json"]) for r in te_v05_old}
+
+    new_wh = {r["world_hash"] for r in all_new_recs}
+    new_pj = {sha256_text(r["physir_json"]) for r in all_new_recs}
+    overlap = {
+        "world_hash_vs_v04_v05_train": len(new_wh & tr_wh),
+        "physir_sha256_vs_v04_v05_train": len(new_pj & tr_pj),
+        "world_hash_vs_v05_old_test": len(new_wh & old_wh),
+        "physir_sha256_vs_v05_old_test": len(new_pj & old_pj),
+        "gravity_vs_v04_v05_train": len(
+            {round(abs(float(r["meta"]["gravity_z"])), 2) for r in all_new_recs}
+            & {round(abs(float(r["meta"]["gravity_z"])), 2) for r in tr_all}
+        ),
+        "dx_mm_vs_v04_v05_train": len(
+            {round(float(o["probe_dx_mm"]), 2) for r in all_new_recs for o in r["meta"]["objects"]}
+            & {round(float(o["probe_dx_mm"]), 2) for r in tr_all for o in r["meta"]["objects"]}
+        ),
+    }
+    for prop in ("mass", "friction", "stiffness", "yield_f"):
+        overlap[f"raw_{prop}_vs_v04_v05_train"] = len(
+            {o[prop] for r in all_new_recs for o in r["meta"]["objects"]}
+            & {o[prop] for r in tr_all for o in r["meta"]["objects"]}
+        )
+    # Also compute exact realized serialization noise on Noisy1.5%-100 & UnseenIrregDx-100 (P1-8!)
+    realized_noise = {}
+    for sname in ("noisy15_100", "unseen_irreg_dx_100"):
+        max_pct = 0.0
+        for r in suites[sname]:
+            g = abs(float(r["meta"]["gravity_z"]))
+            for o, obs in zip(r["meta"]["objects"], r["obs_measurements"]):
+                for clean, s_val in (
+                    (o["mass"] * g, float(obs["w_str"])),
+                    (o["friction"] * float(obs["probe_normal_n"]), float(obs["fb_str"])),
+                    (o["stiffness"] * float(obs["probe_dx_mm"]) / 1000.0, float(obs["fc_str"])),
+                ):
+                    max_pct = max(max_pct, 100.0 * abs(s_val - clean) / max(abs(clean), 1e-12))
+        realized_noise[sname] = round(max_pct, 6)
+
+    return {
+        "suites_covered": sorted(list(suites.keys()) + ["stress_cf80"]),
+        "overlap_counts": overlap,
+        "all_zero": all(v == 0 for v in overlap.values()),
+        "realized_max_serialization_noise_pct": realized_noise,
+    }
+
+
+def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) -> dict:
+    src_dir = data_dir or out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
     env = runtime_metadata(require_mujoco_410=True)
     verifier = MuJoCoVerifier()
-    suites = {
-        "clean4_elastic_100": _load_jsonl(out_dir / "suite_clean4_elastic_100.jsonl"),
-        "noisy15_100": _load_jsonl(out_dir / "suite_noisy15_100.jsonl"),
-        "unseen_irreg_dx_100": _load_jsonl(out_dir / "suite_unseen_irreg_dx_100.jsonl"),
+    suite_files = {
+        "clean4_elastic_100": src_dir / "suite_clean4_elastic_100.jsonl",
+        "noisy15_100": src_dir / "suite_noisy15_100.jsonl",
+        "unseen_irreg_dx_100": src_dir / "suite_unseen_irreg_dx_100.jsonl",
     }
-    cf80 = _load_jsonl(out_dir / "suite_stress_cf80.jsonl")
+    cf_file = src_dir / "suite_stress_cf80.jsonl"
+    suites = {k: _load_jsonl(p) for k, p in suite_files.items()}
+    cf80 = _load_jsonl(cf_file)
     all_preds = inf_info["all_preds"]
 
-    # Oracle ceilings on N=100 suites (Raw PhysIR GT + Decimal TiesEven Quotient Oracle)
-    oracle_ceilings = {}
+    # Dynamic prediction count assertion (P2-6!)
+    dynamic_total_preds = sum(
+        len(pred_list)
+        for seed_map in all_preds.values()
+        for suite_map in seed_map.values()
+        for pred_list in suite_map.values()
+    )
+    assert dynamic_total_preds == 5520, f"Expected 5,520 Bench 11 predictions, counted {dynamic_total_preds}"
+
+    # P1-7: Exact critical-endpoint certification of cf_stiff_wide_denom constant-per-dx bound
+    cf_stiff_cert = certify_cf_stiff_wide_denom_constant_bound(cf80)
+    assert cf_stiff_cert["exact_cf_criterion_opt_pct"] <= 25.0
+
+    # P1-8: Expanded layered overlap & realized noise audit
+    expanded_overlap = _expanded_bench11_overlap_audit(suites, cf80)
+    assert expanded_overlap["all_zero"], f"Expanded Bench 11 overlap non-zero: {expanded_overlap['overlap_counts']}"
+
+    # P0-G: Oracle REFERENCES (never called mathematical upper bounds!) with FULL per-failure diagnostics + overlap!
+    oracle_references = {}
+    raw_gt_valid_ids_by_suite: dict[str, set[str]] = {}
     from experiments.eval_bench10 import evaluate_world_against_gt
     from physel3d.world import PhyselWorld
 
     for sname, srecs in suites.items():
         raw_ok = 0
+        raw_failures = []
+        valid_ids = set()
         for r in srecs:
             re_r = dict(r)
             re_r["id"] = f"{sname}|{r['id']}|{r['world_hash']}|raw"
-            ev_raw = evaluate_world_against_gt(PhyselWorld.from_physir(r["physir_json"], fmt="json"), gt_record=re_r, verifier=verifier, gt_rollout_cache={})
-            raw_ok += int(bool(ev_raw["s_joint_full"]))
+            w_gt = PhyselWorld.from_physir(r["physir_json"], fmt="json")
+            ev_raw = evaluate_world_against_gt(w_gt, gt_record=re_r, verifier=verifier, gt_rollout_cache={})
+            if ev_raw["s_joint_full"]:
+                raw_ok += 1
+                valid_ids.add(r["id"])
+            else:
+                mj_diag = verifier.verify_rollout(w_gt, duration_s=0.30)
+                raw_failures.append({
+                    "world_id": r["id"],
+                    "archetype": r["archetype"],
+                    "gravity_z": r["meta"]["gravity_z"],
+                    "geom_ok": bool(ev_raw.get("geom_ok")),
+                    "mat_ok": bool(ev_raw.get("mat_ok")),
+                    "sim_ok": bool(ev_raw.get("sim_ok")),
+                    "s_joint_dyn": bool(ev_raw.get("s_joint_dyn")),
+                    "s_joint_full": bool(ev_raw.get("s_joint_full")),
+                    "mujoco_passed": bool(mj_diag["passed"]),
+                    "mujoco_rest_stable": bool(mj_diag.get("rest_stable")),
+                    "mujoco_max_final_speed_mps": float(mj_diag.get("max_final_speed_mps", 0.0)),
+                    "mujoco_max_final_ang_speed_radps": float(mj_diag.get("max_final_ang_speed_radps", 0.0)),
+                    "mujoco_max_penetration_m": float(mj_diag.get("max_penetration_m", 0.0)),
+                    "mujoco_diagnostics": mj_diag.get("diagnostics_text"),
+                    "eval_detail": {k: v for k, v in ev_raw.items() if isinstance(v, (bool, int, float, str, type(None)))},
+                })
+        raw_gt_valid_ids_by_suite[sname] = valid_ids
+
         o_preds = [{"id": r["id"], "archetype": r["archetype"], "prediction": r["obs_oracle_full_decimal"]} for r in srecs]
         ev_o = evaluate_bench11_suite(o_preds, srecs, codec="full_decimal", suite_name=sname, verifier=verifier, expect_calc=False)
-        oracle_ceilings[sname] = {
+        oracle_failures = [
+            {
+                "world_id": row["id"],
+                "archetype": row["archetype"],
+                "grammar_valid": bool(row.get("grammar_valid")),
+                "geom_ok": bool(row.get("geom_ok")),
+                "mat_ok": bool(row.get("mat_ok")),
+                "sim_ok": bool(row.get("sim_ok")),
+                "s_joint_full": bool(row.get("s_joint_full")),
+                "e_arithmetic_pct": row.get("e_arithmetic_pct"),
+                "e_quant_all_pct": row.get("e_quant_all_pct"),
+            }
+            for row in ev_o["rows"] if not row["s_joint_full"]
+        ]
+        raw_fail_ids = {f["world_id"] for f in raw_failures}
+        orc_fail_ids = {f["world_id"] for f in oracle_failures}
+        oracle_references[sname] = {
             "raw_physir_gt_pass_n": raw_ok,
             "raw_physir_gt_pct": float(100.0 * raw_ok / len(srecs)),
+            "raw_gt_failures": raw_failures,
             "decimal_quotient_oracle_s_joint_full_pct": ev_o["summary"]["s_joint_full_pct"],
             "decimal_quotient_oracle_codec_opt_pct": ev_o["summary"]["codec_optimal_exact_pct"],
             "decimal_quotient_oracle_mat5_pct": ev_o["summary"]["acc_material_5pct"],
+            "decimal_quotient_oracle_failures": oracle_failures,
+            "raw_gt_and_oracle_failure_overlap_ids": sorted(raw_fail_ids & orc_fail_ids),
+            "note": "Decimal Quotient Oracle is a fixed deterministic reference baseline, not a mathematical upper bound over all valid model outputs.",
         }
 
     # Evaluate every condition x seed
@@ -299,6 +445,47 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
         "v05_FullDecCalc_minus_v05_FullDecDir_CF80": _cf_ci("FullDecimal_Calc_v05Noisy", "FullDecimal_Direct_v05Noisy", "b11v6_c6"),
     }
 
+    # P0-G: Sensitivity analysis on Raw-GT-valid subset (e.g., 99/100 on UnseenIrregDx-100, reusing existing raw preds!)
+    raw_gt_valid_sensitivity: dict[str, dict[str, Any]] = {}
+    for sname in suites:
+        v_ids = raw_gt_valid_ids_by_suite[sname]
+        if len(v_ids) < len(suites[sname]):
+            raw_gt_valid_sensitivity[sname] = {"n_valid_worlds": len(v_ids), "conditions": {}}
+            for cond_name, _, _, _, _ in ADAPTER_SPECS:
+                per_sd = []
+                for sd in SEEDS:
+                    rows_sd = [r for r in per_cond_suite[cond_name][sname]["_seed_per_world"][str(sd)] if r["id"] in v_ids]
+                    per_sd.append(float(100.0 * np.mean([bool(r["s_joint_full"]) for r in rows_sd])))
+                raw_gt_valid_sensitivity[sname]["conditions"][cond_name] = {
+                    "s_joint_full_mean": float(np.mean(per_sd)),
+                    "s_joint_full_std": float(np.std(per_sd)),
+                    "per_seed": per_sd,
+                }
+
+    # P1-7: Exploratory world-level exact sign test for Calc vs Direct on UnseenIrregDx & Noisy1.5%
+    calc_vs_dir_sign_tests = {}
+    for sname in ("noisy15_100", "unseen_irreg_dx_100"):
+        w_diffs = []
+        ids_order = [r["id"] for r in suites[sname]]
+        for wid in ids_order:
+            dc = np.mean([
+                float(next(r for r in per_cond_suite["FullDecimal_Calc_v05Noisy"][sname]["_seed_per_world"][str(sd)] if r["id"] == wid)["s_joint_full"])
+                - float(next(r for r in per_cond_suite["FullDecimal_Direct_v05Noisy"][sname]["_seed_per_world"][str(sd)] if r["id"] == wid)["s_joint_full"])
+                for sd in SEEDS
+            ])
+            w_diffs.append(float(dc))
+        n_pos = sum(1 for d in w_diffs if d > 1e-12)
+        n_neg = sum(1 for d in w_diffs if d < -1e-12)
+        n_nz = n_pos + n_neg
+        p_sign = 1.0 if n_nz == 0 else float(binomtest(min(n_pos, n_neg), n_nz, 0.5, alternative="two-sided").pvalue)
+        calc_vs_dir_sign_tests[sname] = {
+            "n_worlds": len(w_diffs),
+            "n_calc_better_worlds": n_pos,
+            "n_direct_better_worlds": n_neg,
+            "n_tied_worlds": len(w_diffs) - n_nz,
+            "two_sided_exact_sign_p": p_sign,
+        }
+
     # Compact per-world persistence (strip large raw strings while keeping every numeric per-world verdict)
     clean_suite_out = {}
     for c, sdict in per_cond_suite.items():
@@ -312,23 +499,36 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
     clean_cf_out = {c: {k: v for k, v in info.items() if k != "_seed_details"} for c, info in per_cond_cf.items()}
 
     out_json = {
-        "benchmark": "bench11_v06_n100_cf80_zero_retrain",
+        "benchmark": "bench11_v06_1_n100_cf80_zero_retrain",
+        "protocol_version": "v0.6.1",
         "runtime_env": env,
-        "total_predictions": 12 * (300 + 160),
+        "provenance": {
+            "source_shards_dir": str(src_dir),
+            "dataset_sha256": {k: sha256_file(p) for k, p in list(suite_files.items()) + [("stress_cf80", cf_file)]},
+            "shard_sha256": inf_info.get("shard_hashes", {}),
+            "code_sha256": sha256_file(Path("experiments/run_v06_bench11_eval_gpu.py")),
+        },
+        "total_predictions": int(dynamic_total_preds),
         "total_truncated": inf_info["total_truncated"],
         "adapter_hashes_pre": inf_info["adapter_hashes_pre"],
         "adapter_hashes_post": inf_info["adapter_hashes_post"],
-        "oracle_ceilings": oracle_ceilings,
+        "cf_stiff_wide_denom_constant_bound_cert": cf_stiff_cert,
+        "expanded_layered_overlap_audit": expanded_overlap,
+        "oracle_references": oracle_references,
+        "raw_gt_valid_subset_sensitivity": raw_gt_valid_sensitivity,
+        "calc_vs_direct_world_sign_tests": calc_vs_dir_sign_tests,
         "suite_summary": clean_suite_out,
         "cf80_summary": clean_cf_out,
         "clustered_paired_ci95": cis,
     }
-    (out_dir / "bench11_v06_results.json").write_text(json.dumps(out_json, indent=2), encoding="utf-8")
+    (out_dir / "bench11_v06_1_results.json").write_text(json.dumps(out_json, indent=2), encoding="utf-8")
 
     # Summary markdown
     md = [
-        "# Physel-3D v0.6 — Bench 11-v2 (N=100 OOD Worlds + CF-80, 3-Seed Zero-Retrain Scale-Up)",
-        f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions: `5,520`, Truncated: `{inf_info['total_truncated']}`.",
+        "# Physel-3D v0.6.1 — Bench 11-v2 (N=100 OOD Worlds + CF-80, 3-Seed Zero-Retrain Audited)",
+        f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions (dynamic count): `{dynamic_total_preds:,}`, Truncated: `{inf_info['total_truncated']}`.",
+        f"- **Realized Max Serialization Noise**: Noisy1.5%-100=`{expanded_overlap['realized_max_serialization_noise_pct']['noisy15_100']:.4f}%`, UnseenIrregDx-100=`{expanded_overlap['realized_max_serialization_noise_pct']['unseen_irreg_dx_100']:.4f}%`.",
+        f"- **CF Stiff-Wide-Denom Exact Constant-per-dx Bound (20 pairs)**: `{cf_stiff_cert['exact_cf_criterion_opt_n']}/{cf_stiff_cert['n_pairs']} = {cf_stiff_cert['exact_cf_criterion_opt_pct']:.1f}%`.",
         "",
         "| Condition | Provenance | Clean4-100 (%) | Noisy1.5%-100 (%) | UnseenIrregDx-100 (%) | Noisy E_arith Valid (N) | Direct E_quant_all | CF-80 (%) | Wide-Stiff-Denom (20) |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
@@ -345,27 +545,29 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
             f"{ea_s} | {n15['e_quant_all_mean_pct']:.3f}% | "
             f"**{c_f['overall_cf80_mean']:.1f} ± {c_f['overall_cf80_std']:.1f}** | {c_f['by_type_mean']['cf_stiff_wide_denom']:.1f}% |"
         )
-    (out_dir / "summary_bench11_v06.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out_dir / "summary_bench11_v06_1.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md), flush=True)
     return out_json
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out-dir", default="results_v06_scale_eval/bench11")
+    parser.add_argument("--out-dir", default="results_v06_1_scale_eval/bench11")
+    parser.add_argument("--shards-dir", default="", help="Optional existing shard/data directory to reuse without GPU re-inference")
     parser.add_argument("--model-path", default=DEFAULT_MODEL_PATH)
     parser.add_argument("--batch-size", type=int, default=24)
     parser.add_argument("--infer-only", action="store_true")
     parser.add_argument("--eval-only", action="store_true")
     args = parser.parse_args()
     out_dir = Path(args.out_dir)
+    shards_dir = Path(args.shards_dir) if args.shards_dir else out_dir
     if args.eval_only:
-        inf_info = _load_existing_shards(out_dir)
-        evaluate_all(out_dir, inf_info)
+        inf_info = _load_existing_shards(shards_dir)
+        evaluate_all(out_dir, inf_info, data_dir=shards_dir)
     else:
         inf_info = run_inference(out_dir, model_id=args.model_path, batch_size=args.batch_size)
         if not args.infer_only:
-            evaluate_all(out_dir, inf_info)
+            evaluate_all(out_dir, inf_info, data_dir=out_dir)
 
 
 if __name__ == "__main__":

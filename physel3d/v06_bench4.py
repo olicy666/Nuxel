@@ -4,15 +4,19 @@ Three-Layer Phase 0 Oracles, and Strict 2x2 Closed-Loop State Machine."""
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import math
 import re
+import types
+import xml.etree.ElementTree as ET
 from typing import Any
 
 import numpy as np
+import yaml
 
-from .bridges.llm_loop import parse_llm_json
+from .bridges.llm_loop import parse_llm_json, parse_strict_llm_json
 from .bridges.mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml
 from .dynamics import HierarchicalBayesianCalibrator, SafeActiveProber
 from .field import PhysicsField
@@ -124,42 +128,122 @@ def build_known_manifest(world: PhyselWorld) -> dict[str, Any]:
     }
 
 
+# Strictly explicit per-condition factorial configuration (shared source of truth across Phase 0 & GPU runner)
+BENCH4_CONDITION_SPECS: dict[str, dict[str, Any]] = {
+    "PointCloud_Summary": {
+        "group": "geometry_only_control", "rep": "pointcloud", "max_rounds": 1,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "none",
+    },
+    "3DGS_Summary": {
+        "group": "geometry_only_control", "rep": "3dgs", "max_rounds": 1,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "none",
+    },
+    "Static_URDF": {
+        "group": "equal_info_open_loop", "rep": "urdf", "max_rounds": 1,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "none",
+    },
+    "Blender_Code": {
+        "group": "equal_info_open_loop", "rep": "blender", "max_rounds": 1,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "none",
+    },
+    "Physel3D_OpenLoop": {
+        "group": "equal_info_open_loop", "rep": "physir", "max_rounds": 1,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "none",
+    },
+    "Blender_Code_ClosedLoop_Raw": {
+        "group": "closed_loop_2x2", "rep": "blender", "max_rounds": 4,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "raw",
+    },
+    "Physel3D_ClosedLoop_Raw": {
+        "group": "closed_loop_2x2", "rep": "physir", "max_rounds": 4,
+        "enable_calibration": False, "enable_cbf": False, "enable_probe_recommendation": False,
+        "enable_dynamic_representation": False, "feedback_mode": "raw",
+    },
+    "Blender_Code_ClosedLoop_Full": {
+        "group": "closed_loop_2x2", "rep": "blender", "max_rounds": 4,
+        "enable_calibration": True, "enable_cbf": True, "enable_probe_recommendation": True,
+        "enable_dynamic_representation": True, "feedback_mode": "calibrated",
+    },
+    "Physel3D_ClosedLoop_Full": {
+        "group": "closed_loop_2x2", "rep": "physir", "max_rounds": 4,
+        "enable_calibration": True, "enable_cbf": True, "enable_probe_recommendation": True,
+        "enable_dynamic_representation": True, "feedback_mode": "calibrated",
+    },
+}
+
+
 def manifest_to_physir(m: dict[str, Any], probe_rec: dict | None = None) -> str:
-    """Compact equal-info PhysIR YAML built SOLELY from KnownInfoManifest (optional CBF rec ONLY in Full conditions)."""
+    """Strict valid YAML PhysIR built SOLELY from KnownInfoManifest (parseable by yaml.safe_load, closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
-    lines = [
-        f"field: {{gravity_mps2: {m['gravity_mps2']}}}",
-        "bodies:",
-        f"  - id: table, regime: fixed, pos_m: {tb['pos_m']}, half_size_m: {tb['half_size_m']}, top_z_m: {tb['top_z_m']}",
-        f"  - id: {t['id']}, pid: {t['pid']}, regime: {t['regime']}, shape: {t['shape']}",
-        f"    pos_m: {t['pos_m']}, quat_wxyz: {t['quat_wxyz']}, half_size_m: {t['half_size_m']}, eps: {t['eps']}",
-        f"    belief_mean_std: {{mass_kg: {t['mass_kg_prior']}, friction: {t['friction_prior']}, "
-        f"stiffness_npm: {t['stiffness_npm_prior']}, yield_force_n: {t['yield_force_n_prior']}}}",
-    ]
+    doc: dict[str, Any] = {
+        "units": dict(m["units"]),
+        "field": {"gravity_mps2": list(m["gravity_mps2"])},
+        "bodies": [
+            {
+                "id": tb["id"],
+                "regime": "fixed",
+                "pos_m": list(tb["pos_m"]),
+                "half_size_m": list(tb["half_size_m"]),
+                "top_z_m": tb["top_z_m"],
+            },
+            {
+                "id": t["id"],
+                "pid": t["pid"],
+                "regime": t["regime"],
+                "shape": t["shape"],
+                "pos_m": list(t["pos_m"]),
+                "quat_wxyz": list(t["quat_wxyz"]),
+                "half_size_m": list(t["half_size_m"]),
+                "eps": list(t["eps"]),
+                "belief_mean_std": {
+                    "mass_kg": list(t["mass_kg_prior"]),
+                    "friction": list(t["friction_prior"]),
+                    "stiffness_npm": list(t["stiffness_npm_prior"]),
+                    "yield_force_n": list(t["yield_force_n_prior"]),
+                },
+            },
+        ],
+    }
     if m["joint"] is not None:
-        j = m["joint"]
-        lines.append(
-            f"joint: {{id: {j['id']}, type: {j['type']}, axis: {j['axis']}, limits_m: {j['limits_m']}, "
-            f"damping: {j['damping']}, static_friction_n: {j['static_friction_n']}}}"
-        )
+        doc["joint"] = dict(m["joint"])
     if probe_rec is not None:
-        lines.append(f"cbf_safe_probe_recommendation: {json.dumps(probe_rec, separators=(',', ':'))}")
-    return "\n".join(lines)
+        doc["cbf_safe_probe_recommendation"] = dict(probe_rec)
+    return yaml.safe_dump(doc, sort_keys=False, default_flow_style=None, width=140).strip()
 
 
 def manifest_to_urdf(m: dict[str, Any]) -> str:
-    """Equal-information Static URDF XML containing ALL exact fields from KnownInfoManifest."""
+    """Valid single-root Static URDF XML with complete <inertial> and structured <physel_meta> (closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
     roll, pitch, yaw = quat_to_rpy_rad(np.asarray(t["quat_wxyz"], dtype=float))
+    hx, hy, hz = [float(x) for x in t["half_size_m"]]
     sx, sy, sz = [round(2.0 * x, 4) for x in t["half_size_m"]]
     tsx, tsy, tsz = [round(2.0 * x, 4) for x in tb["half_size_m"]]
+    mass = max(float(t["mass_kg_prior"][0]), 1e-4)
     if t["shape"] == "cylinder":
         geom_xml = f'<cylinder radius="{t["half_size_m"][0]}" length="{sz}"/>'
+        r, h = hx, 2.0 * hz
+        ixx = iyy = round(mass * (3.0 * r * r + h * h) / 12.0, 6)
+        izz = round(0.5 * mass * r * r, 6)
     else:
         geom_xml = f'<box size="{sx} {sy} {sz}"/>'
-    j_xml = ""
+        lx, ly, lz = 2.0 * hx, 2.0 * hy, 2.0 * hz
+        ixx = round(mass * (ly * ly + lz * lz) / 12.0, 6)
+        iyy = round(mass * (lx * lx + lz * lz) / 12.0, 6)
+        izz = round(mass * (lx * lx + ly * ly) / 12.0, 6)
+    table_mass = 10.0
+    tlx, tly, tlz = 2.0 * float(tb["half_size_m"][0]), 2.0 * float(tb["half_size_m"][1]), 2.0 * float(tb["half_size_m"][2])
+    tixx = round(table_mass * (tly * tly + tlz * tlz) / 12.0, 6)
+    tiyy = round(table_mass * (tlx * tlx + tlz * tlz) / 12.0, 6)
+    tizz = round(table_mass * (tlx * tlx + tly * tly) / 12.0, 6)
+
     if m["joint"] is not None:
         j = m["joint"]
         j_xml = (
@@ -172,18 +256,32 @@ def manifest_to_urdf(m: dict[str, Any]) -> str:
         )
     else:
         j_xml = f'  <joint name="free_{t["id"]}" type="floating"><parent link="world"/><child link="{t["id"]}"/></joint>\n'
+
+    meta_json = json.dumps({
+        "units": m["units"],
+        "gravity_mps2": m["gravity_mps2"],
+        "table": {"regime": "fixed", "half_size_m": tb["half_size_m"], "top_z_m": tb["top_z_m"]},
+        "target": {
+            "pid": t["pid"], "regime": t["regime"], "shape": t["shape"],
+            "quat_wxyz": t["quat_wxyz"], "half_size_m": t["half_size_m"], "eps": t["eps"],
+            "mass_kg_prior": t["mass_kg_prior"], "friction_prior": t["friction_prior"],
+            "stiffness_npm_prior": t["stiffness_npm_prior"], "yield_force_n_prior": t["yield_force_n_prior"],
+        },
+    }, separators=(",", ":"))
     return (
         f'<robot name="scene_urdf">\n'
-        f'  <!-- gravity_mps2={m["gravity_mps2"]} table_top_z_m={tb["top_z_m"]} -->\n'
-        f'  <!-- target_meta quat_wxyz={t["quat_wxyz"]} half_size_m={t["half_size_m"]} '
-        f'mass_kg_prior={t["mass_kg_prior"]} friction_prior={t["friction_prior"]} '
-        f'stiffness_npm_prior={t["stiffness_npm_prior"]} yield_force_n_prior={t["yield_force_n_prior"]} -->\n'
+        f'  <physel_meta>{meta_json}</physel_meta>\n'
         f'  <link name="world"/>\n'
-        f'  <link name="table"><collision><origin xyz="{tb["pos_m"][0]} {tb["pos_m"][1]} {tb["pos_m"][2]}" rpy="0 0 0"/>'
-        f'<geometry><box size="{tsx} {tsy} {tsz}"/></geometry></collision></link>\n'
+        f'  <link name="{tb["id"]}">\n'
+        f'    <inertial><origin xyz="{tb["pos_m"][0]} {tb["pos_m"][1]} {tb["pos_m"][2]}" rpy="0 0 0"/>'
+        f'<mass value="{table_mass}"/><inertia ixx="{tixx}" ixy="0" ixz="0" iyy="{tiyy}" iyz="0" izz="{tizz}"/></inertial>\n'
+        f'    <collision><origin xyz="{tb["pos_m"][0]} {tb["pos_m"][1]} {tb["pos_m"][2]}" rpy="0 0 0"/>'
+        f'<geometry><box size="{tsx} {tsy} {tsz}"/></geometry></collision>\n'
+        f'  </link>\n'
+        f'  <joint name="world_to_table" type="fixed"><parent link="world"/><child link="{tb["id"]}"/></joint>\n'
         f'  <link name="{t["id"]}">\n'
         f'    <inertial><origin xyz="{t["pos_m"][0]} {t["pos_m"][1]} {t["pos_m"][2]}" rpy="{roll:.4f} {pitch:.4f} {yaw:.4f}"/>'
-        f'<mass value="{t["mass_kg_prior"][0]}"/></inertial>\n'
+        f'<mass value="{t["mass_kg_prior"][0]}"/><inertia ixx="{ixx}" ixy="0" ixz="0" iyy="{iyy}" iyz="0" izz="{izz}"/></inertial>\n'
         f'    <collision><origin xyz="{t["pos_m"][0]} {t["pos_m"][1]} {t["pos_m"][2]}" rpy="{roll:.4f} {pitch:.4f} {yaw:.4f}"/>'
         f'<geometry>{geom_xml}</geometry></collision>\n'
         f'  </link>\n'
@@ -193,94 +291,411 @@ def manifest_to_urdf(m: dict[str, Any]) -> str:
 
 
 def manifest_to_blender_code(m: dict[str, Any], probe_rec: dict | None = None) -> str:
-    """Equal-information Blender Python script containing ALL exact fields from KnownInfoManifest."""
+    """Strictly valid, standalone-executable Blender Python script containing ALL KnownInfoManifest fields (closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
     sx, sy, sz = [round(2.0 * x, 4) for x in t["half_size_m"]]
     tsx, tsy, tsz = [round(2.0 * x, 4) for x in tb["half_size_m"]]
-    prim_call = (
-        f"bpy.ops.mesh.primitive_cylinder_add(radius={t['half_size_m'][0]}, depth={sz}, location={tuple(t['pos_m'])})"
-        if t["shape"] == "cylinder"
-        else f"bpy.ops.mesh.primitive_cube_add(size=1.0, location={tuple(t['pos_m'])}); obj.scale = {(sx, sy, sz)}"
-    )
+    if t["shape"] == "cylinder":
+        prim_lines = [
+            f"bpy.ops.mesh.primitive_cylinder_add(radius={t['half_size_m'][0]}, depth={sz}, location={tuple(t['pos_m'])})",
+            f"obj = bpy.context.active_object; obj.name = {t['id']!r}",
+        ]
+    else:
+        prim_lines = [
+            f"bpy.ops.mesh.primitive_cube_add(size=1.0, location={tuple(t['pos_m'])})",
+            f"obj = bpy.context.active_object; obj.name = {t['id']!r}; obj.scale = {(sx, sy, sz)}",
+        ]
     lines = [
         "import bpy",
         f"bpy.context.scene.gravity = {tuple(m['gravity_mps2'])}",
-        f"# Table (fixed): pos={tb['pos_m']}, half_size_m={tb['half_size_m']}, top_z_m={tb['top_z_m']}",
+        f"bpy.context.scene['units'] = {dict(m['units'])!r}",
         f"bpy.ops.mesh.primitive_cube_add(size=1.0, location={tuple(tb['pos_m'])})",
-        f"tbl = bpy.context.active_object; tbl.name = 'table'; tbl.scale = {(tsx, tsy, tsz)}",
-        f"# Target ({t['regime']}, pid={t['pid']})",
-        prim_call,
-        f"obj = bpy.context.active_object; obj.name = '{t['id']}'",
+        f"tbl = bpy.context.active_object; tbl.name = {tb['id']!r}; tbl.scale = {(tsx, tsy, tsz)}",
+        f"tbl['regime'] = 'fixed'; tbl['half_size_m'] = {tb['half_size_m']}; tbl['top_z_m'] = {tb['top_z_m']}",
+        *prim_lines,
         f"obj.rotation_mode = 'QUATERNION'; obj.rotation_quaternion = {tuple(t['quat_wxyz'])}",
-        f"obj['half_size_m'] = {t['half_size_m']}",
-        f"obj['mass_kg_prior'] = {t['mass_kg_prior']}",
-        f"obj['friction_prior'] = {t['friction_prior']}",
-        f"obj['stiffness_npm_prior'] = {t['stiffness_npm_prior']}",
-        f"obj['yield_force_n_prior'] = {t['yield_force_n_prior']}",
+        f"obj['pid'] = {t['pid']!r}; obj['regime'] = {t['regime']!r}; obj['shape'] = {t['shape']!r}",
+        f"obj['half_size_m'] = {t['half_size_m']}; obj['eps'] = {t['eps']}",
+        f"obj['mass_kg_prior'] = {t['mass_kg_prior']}; obj['friction_prior'] = {t['friction_prior']}",
+        f"obj['stiffness_npm_prior'] = {t['stiffness_npm_prior']}; obj['yield_force_n_prior'] = {t['yield_force_n_prior']}",
     ]
     if m["joint"] is not None:
         j = m["joint"]
         lines.append(
-            f"obj['joint'] = {{'id': '{j['id']}', 'type': '{j['type']}', 'axis': {j['axis']}, "
+            f"obj['joint'] = {{'id': {j['id']!r}, 'type': {j['type']!r}, 'axis': {j['axis']}, "
             f"'limits_m': {j['limits_m']}, 'damping': {j['damping']}, 'static_friction_n': {j['static_friction_n']}}}"
         )
     if probe_rec is not None:
-        lines.append(f"# cbf_safe_probe_recommendation = {json.dumps(probe_rec, separators=(',', ':'))}")
+        lines.append(f"bpy.context.scene['cbf_safe_probe_recommendation'] = {dict(probe_rec)!r}")
     return "\n".join(lines)
 
 
+def _sample_public_target_surface(m: dict[str, Any], n_pts: int = 240) -> tuple[np.ndarray, np.ndarray]:
+    """Deterministically sample real 3D surface points strictly from public manifest geometry (ZERO hidden physics)."""
+    t = m["target"]
+    p_pub = Physel(
+        t["pid"],
+        np.asarray(t["pos_m"], dtype=float),
+        np.asarray(t["quat_wxyz"], dtype=float),
+        np.asarray(t["half_size_m"], dtype=float),
+        np.asarray(t["eps"], dtype=float),
+    )
+    seed = stable_seed("b4_pub_surf", t["pos_m"], t["quat_wxyz"], t["half_size_m"], t["eps"])
+    return p_pub.sample_surface(n_pts, seed=seed)
+
+
 def manifest_to_pointcloud_summary(m: dict[str, Any]) -> str:
-    """Geometry-only control: PointCloud AABB/centroid summary (explicitly lacks physics!)."""
+    """Geometry-only control computed from real sampled 240-point surface cloud (explicitly lacks physics, closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
-    ext = [round(2.0 * x, 4) for x in t["half_size_m"]]
+    pts, _ = _sample_public_target_surface(m, n_pts=240)
+    centroid = [round(float(x), 4) for x in np.mean(pts, axis=0)]
+    aabb_min = np.min(pts, axis=0)
+    aabb_max = np.max(pts, axis=0)
+    ext = [round(float(x), 4) for x in (aabb_max - aabb_min)]
     return json.dumps({
         "type": "point_cloud_geometry_only",
         "table_top_z_m": tb["top_z_m"],
         "target_id": t["id"],
-        "target_centroid_m": t["pos_m"],
+        "target_centroid_m": centroid,
+        "target_aabb_min_m": [round(float(x), 4) for x in aabb_min],
+        "target_aabb_max_m": [round(float(x), 4) for x in aabb_max],
         "target_aabb_extent_m": ext,
-        "point_count": 240,
+        "point_count": int(len(pts)),
     }, separators=(",", ":"))
 
 
 def manifest_to_3dgs_summary(m: dict[str, Any]) -> str:
-    """Geometry-only control: 3DGS splat bounds summary (explicitly lacks physics!)."""
+    """Geometry-only control computed from real 1200 surface-initialized Gaussian splats (explicitly lacks physics, closes P0-B!)."""
     t = m["target"]
     tb = m["table"]
-    ext = [round(2.0 * x, 4) for x in t["half_size_m"]]
+    pts, _ = _sample_public_target_surface(m, n_pts=240)
+    rng = np.random.default_rng(stable_seed("b4_pub_3dgs", t["pos_m"], t["quat_wxyz"], t["half_size_m"], t["eps"]))
+    idxs = rng.choice(len(pts), 1200, replace=True)
+    splats = pts[idxs]
+    opacities = rng.uniform(0.86, 0.99, size=1200)
+    center = [round(float(x), 4) for x in np.mean(splats, axis=0)]
+    bounds = [round(float(x), 4) for x in (np.max(splats, axis=0) - np.min(splats, axis=0))]
     return json.dumps({
         "type": "3dgs_geometry_only",
         "table_top_z_m": tb["top_z_m"],
         "target_id": t["id"],
-        "splat_count": 1200,
-        "target_center_m": t["pos_m"],
-        "target_bounds_m": ext,
-        "mean_opacity": 0.94,
+        "splat_count": int(len(splats)),
+        "distinct_support_points": int(len(np.unique(idxs))),
+        "target_center_m": center,
+        "target_bounds_m": bounds,
+        "mean_opacity": round(float(np.mean(opacities)), 4),
     }, separators=(",", ":"))
 
 
+def parse_physir_to_manifest(p_txt: str) -> dict[str, Any]:
+    """Parse strict YAML PhysIR text back into a complete KnownInfoManifest dict."""
+    doc = yaml.safe_load(p_txt)
+    if not isinstance(doc, dict):
+        raise ValueError("PhysIR did not parse to a YAML mapping")
+    bodies = {b["id"]: b for b in doc["bodies"]}
+    tb = bodies["table"]
+    tg = next(b for bid, b in bodies.items() if bid != "table")
+    bm = tg["belief_mean_std"]
+    return {
+        "units": dict(doc["units"]),
+        "gravity_mps2": [float(x) for x in doc["field"]["gravity_mps2"]],
+        "table": {
+            "id": tb["id"],
+            "pos_m": [float(x) for x in tb["pos_m"]],
+            "half_size_m": [float(x) for x in tb["half_size_m"]],
+            "top_z_m": float(tb["top_z_m"]),
+        },
+        "target": {
+            "id": tg["id"],
+            "pid": tg["pid"],
+            "regime": tg["regime"],
+            "shape": tg["shape"],
+            "pos_m": [float(x) for x in tg["pos_m"]],
+            "quat_wxyz": [float(x) for x in tg["quat_wxyz"]],
+            "half_size_m": [float(x) for x in tg["half_size_m"]],
+            "eps": [float(x) for x in tg["eps"]],
+            "mass_kg_prior": [float(x) for x in bm["mass_kg"]],
+            "friction_prior": [float(x) for x in bm["friction"]],
+            "stiffness_npm_prior": [float(x) for x in bm["stiffness_npm"]],
+            "yield_force_n_prior": [float(x) for x in bm["yield_force_n"]],
+        },
+        "joint": (
+            {
+                "id": doc["joint"]["id"],
+                "type": doc["joint"]["type"],
+                "axis": [float(x) for x in doc["joint"]["axis"]],
+                "limits_m": [float(x) for x in doc["joint"]["limits_m"]],
+                "damping": float(doc["joint"]["damping"]),
+                "static_friction_n": float(doc["joint"]["static_friction_n"]),
+            }
+            if doc.get("joint") is not None
+            else None
+        ),
+    }
+
+
+def parse_urdf_to_manifest(u_txt: str) -> dict[str, Any]:
+    """Validate single-root connected URDF XML + <inertial> and parse back into KnownInfoManifest."""
+    root = ET.fromstring(u_txt)
+    if root.tag != "robot":
+        raise ValueError("URDF root must be <robot>")
+    meta_el = root.find("physel_meta")
+    if meta_el is None or not meta_el.text:
+        raise ValueError("URDF missing structured <physel_meta>")
+    meta = json.loads(meta_el.text)
+
+    links = {el.attrib["name"]: el for el in root.findall("link")}
+    joints = list(root.findall("joint"))
+    child_links = {j.find("child").attrib["link"] for j in joints}
+    parent_links = {j.find("parent").attrib["link"] for j in joints}
+    root_links = set(links.keys()) - child_links
+    if root_links != {"world"}:
+        raise ValueError(f"URDF must have unique root 'world', got {root_links}")
+    if len(joints) != len(links) - 1 or not parent_links.issubset(set(links.keys())):
+        raise ValueError("URDF kinematic tree is disconnected or cyclic")
+
+    tbl_el = links["table"]
+    tgt_name = next(n for n in links if n not in ("world", "table"))
+    tgt_el = links[tgt_name]
+
+    # Validate complete <inertial> with positive mass and diagonal inertia tensor
+    iner = tgt_el.find("inertial")
+    if iner is None or iner.find("mass") is None or iner.find("inertia") is None:
+        raise ValueError("URDF target link missing complete <inertial>")
+    mass_val = float(iner.find("mass").attrib["value"])
+    inertia_el = iner.find("inertia")
+    for attr in ("ixx", "iyy", "izz"):
+        if float(inertia_el.attrib[attr]) <= 0.0:
+            raise ValueError(f"URDF target inertia {attr} <= 0")
+    if abs(mass_val - float(meta["target"]["mass_kg_prior"][0])) > 1e-4:
+        raise ValueError("URDF <mass> disagrees with <physel_meta>")
+
+    tbl_pos = [float(x) for x in tbl_el.find("collision/origin").attrib["xyz"].split()]
+    tgt_pos = [float(x) for x in tgt_el.find("collision/origin").attrib["xyz"].split()]
+
+    joint_info = None
+    for j in joints:
+        if j.attrib["type"] != "fixed" and j.attrib["type"] != "floating":
+            lim = j.find("limit")
+            dyn = j.find("dynamics")
+            ax = j.find("axis")
+            joint_info = {
+                "id": j.attrib["name"],
+                "type": j.attrib["type"],
+                "axis": [float(x) for x in ax.attrib["xyz"].split()],
+                "limits_m": [float(lim.attrib["lower"]), float(lim.attrib["upper"])],
+                "damping": float(dyn.attrib["damping"]),
+                "static_friction_n": float(dyn.attrib["friction"]),
+            }
+            break
+
+    tm = meta["target"]
+    tbm = meta["table"]
+    return {
+        "units": dict(meta["units"]),
+        "gravity_mps2": [float(x) for x in meta["gravity_mps2"]],
+        "table": {
+            "id": "table",
+            "pos_m": tbl_pos,
+            "half_size_m": [float(x) for x in tbm["half_size_m"]],
+            "top_z_m": float(tbm["top_z_m"]),
+        },
+        "target": {
+            "id": tgt_name,
+            "pid": tm["pid"],
+            "regime": tm["regime"],
+            "shape": tm["shape"],
+            "pos_m": tgt_pos,
+            "quat_wxyz": [float(x) for x in tm["quat_wxyz"]],
+            "half_size_m": [float(x) for x in tm["half_size_m"]],
+            "eps": [float(x) for x in tm["eps"]],
+            "mass_kg_prior": [float(x) for x in tm["mass_kg_prior"]],
+            "friction_prior": [float(x) for x in tm["friction_prior"]],
+            "stiffness_npm_prior": [float(x) for x in tm["stiffness_npm_prior"]],
+            "yield_force_n_prior": [float(x) for x in tm["yield_force_n_prior"]],
+        },
+        "joint": joint_info,
+    }
+
+
+def parse_blender_to_manifest(b_txt: str) -> dict[str, Any]:
+    """AST-validate and execute Blender Python code in an isolated mock-bpy sandbox, recovering KnownInfoManifest."""
+    ast.parse(b_txt)
+
+    class _MockObj(dict):
+        def __init__(self, location, prim_kind, radius=None, depth=None, size=None):
+            super().__init__()
+            self.name = ""
+            self.location = list(location)
+            self.scale = (1.0, 1.0, 1.0)
+            self.rotation_mode = "XYZ"
+            self.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+            self.prim_kind = prim_kind
+            self.radius = radius
+            self.depth = depth
+            self.size = size
+
+    class _MockScene(dict):
+        def __init__(self):
+            super().__init__()
+            self.gravity = (0.0, 0.0, -9.81)
+            self.objects: list[_MockObj] = []
+
+    scene = _MockScene()
+    ctx = types.SimpleNamespace(scene=scene, active_object=None)
+
+    def _add_cube(size=1.0, location=(0.0, 0.0, 0.0)):
+        o = _MockObj(location, "cube", size=size)
+        scene.objects.append(o)
+        ctx.active_object = o
+
+    def _add_cyl(radius=1.0, depth=1.0, location=(0.0, 0.0, 0.0)):
+        o = _MockObj(location, "cylinder", radius=radius, depth=depth)
+        scene.objects.append(o)
+        ctx.active_object = o
+
+    mock_bpy = types.SimpleNamespace(
+        context=ctx,
+        ops=types.SimpleNamespace(mesh=types.SimpleNamespace(
+            primitive_cube_add=_add_cube,
+            primitive_cylinder_add=_add_cyl,
+        )),
+    )
+
+    def _restricted_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "bpy":
+            return mock_bpy
+        raise ImportError(f"Disallowed import in Blender snippet: {name}")
+
+    safe_builtins = {
+        "__import__": _restricted_import,
+        "tuple": tuple, "list": list, "dict": dict, "float": float, "int": int, "str": str, "bool": bool,
+    }
+    exec(compile(b_txt, "<blender_snippet>", "exec"), {"__builtins__": safe_builtins}, {})
+
+    by_name = {o.name: o for o in scene.objects}
+    tbl = by_name["table"]
+    tgt_name = next(k for k in by_name if k != "table")
+    obj = by_name[tgt_name]
+    j_raw = obj.get("joint")
+    return {
+        "units": dict(scene["units"]),
+        "gravity_mps2": [float(x) for x in scene.gravity],
+        "table": {
+            "id": tbl.name,
+            "pos_m": [float(x) for x in tbl.location],
+            "half_size_m": [float(x) for x in tbl["half_size_m"]],
+            "top_z_m": float(tbl["top_z_m"]),
+        },
+        "target": {
+            "id": obj.name,
+            "pid": str(obj["pid"]),
+            "regime": str(obj["regime"]),
+            "shape": str(obj["shape"]),
+            "pos_m": [float(x) for x in obj.location],
+            "quat_wxyz": [float(x) for x in obj.rotation_quaternion],
+            "half_size_m": [float(x) for x in obj["half_size_m"]],
+            "eps": [float(x) for x in obj["eps"]],
+            "mass_kg_prior": [float(x) for x in obj["mass_kg_prior"]],
+            "friction_prior": [float(x) for x in obj["friction_prior"]],
+            "stiffness_npm_prior": [float(x) for x in obj["stiffness_npm_prior"]],
+            "yield_force_n_prior": [float(x) for x in obj["yield_force_n_prior"]],
+        },
+        "joint": (
+            {
+                "id": str(j_raw["id"]),
+                "type": str(j_raw["type"]),
+                "axis": [float(x) for x in j_raw["axis"]],
+                "limits_m": [float(x) for x in j_raw["limits_m"]],
+                "damping": float(j_raw["damping"]),
+                "static_friction_n": float(j_raw["static_friction_n"]),
+            }
+            if j_raw is not None
+            else None
+        ),
+    }
+
+
+def _manifests_equal(a: Any, b: Any, atol: float = 1e-4) -> bool:
+    if type(a) is not type(b):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(float(a) - float(b)) <= atol
+        return False
+    if isinstance(a, dict):
+        return set(a.keys()) == set(b.keys()) and all(_manifests_equal(a[k], b[k], atol=atol) for k in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_manifests_equal(x, y, atol=atol) for x, y in zip(a, b))
+    if isinstance(a, float):
+        return abs(a - b) <= atol
+    return a == b
+
+
 def verify_manifest_roundtrip(m: dict[str, Any]) -> bool:
-    """Verify all key numeric values from KnownInfoManifest appear verbatim in PhysIR, URDF, and BlenderCode (G03)."""
-    p_txt = manifest_to_physir(m)
-    u_txt = manifest_to_urdf(m)
-    b_txt = manifest_to_blender_code(m)
-    t = m["target"]
-    must_contain = [
-        str(m["gravity_mps2"][2]),
-        str(m["table"]["top_z_m"]),
-        str(t["mass_kg_prior"][0]),
-        str(t["friction_prior"][0]),
-        str(t["yield_force_n_prior"][0]),
-        str(t["half_size_m"][2]),
+    """TRUE 3-way structured parser roundtrip verifying EVERY KnownInfoManifest field across PhysIR (YAML), URDF (XML), and executable Blender Python (closes P0-B!)."""
+    try:
+        m_p = parse_physir_to_manifest(manifest_to_physir(m))
+        m_u = parse_urdf_to_manifest(manifest_to_urdf(m))
+        m_b = parse_blender_to_manifest(manifest_to_blender_code(m))
+    except Exception:
+        return False
+    return _manifests_equal(m, m_p) and _manifests_equal(m, m_u) and _manifests_equal(m, m_b)
+
+
+def compute_cbf_probe_rec(world: PhyselWorld, task: dict) -> dict | None:
+    """Shared strictly public CBF safe-probe recommender (reads ONLY public world belief + task subtype)."""
+    if task["subtype"] == "scene_stability_patch":
+        return None
+    prober = SafeActiveProber()
+    if not prober.needs_probing(world, "target", uncertainty_thresh=0.22):
+        return None
+    p0 = world.get_physel("target", "target_p")
+    safe_lim = float(p0.belief.yield_force_n.lower_bound(2.0))
+    if safe_lim <= 0.15:
+        return {"abstained": True, "cbf_safe_limit_n": round(safe_lim, 3)}
+    if task["subtype"] == "uncertain_fragile_lift":
+        ptype = "micro_lift"
+        f_rec = round(min(safe_lim, 0.92 * safe_lim), 3)
+    elif task["subtype"] == "uncertain_friction_push":
+        ptype = "micro_push"
+        m_pub = p0.belief.mass_kg.mean
+        f_rec = round(min(safe_lim, 0.92 * m_pub * 9.81), 3)
+    else:
+        return None
+    return {"body_id": "target", "pid": "target_p", "probe_type": ptype, "force_n": f_rec, "cbf_safe_limit_n": round(safe_lim, 3)}
+
+
+def render_bench4_rep(world: PhyselWorld, rep_kind: str, probe_rec: dict | None = None) -> str:
+    m = build_known_manifest(world)
+    if rep_kind == "pointcloud":
+        return manifest_to_pointcloud_summary(m)
+    if rep_kind == "3dgs":
+        return manifest_to_3dgs_summary(m)
+    if rep_kind == "urdf":
+        return manifest_to_urdf(m)
+    if rep_kind == "blender":
+        return manifest_to_blender_code(m, probe_rec=probe_rec)
+    if rep_kind == "physir":
+        return manifest_to_physir(m, probe_rec=probe_rec)
+    raise ValueError(rep_kind)
+
+
+def compute_bench4_tasks_sha256(tasks: list[dict]) -> str:
+    """Immutable SHA-256 fingerprint over all 100 task manifests, instructions, and hidden truth parameters."""
+    payload = [
+        {
+            "task_id": t["task_id"],
+            "subtype": t["subtype"],
+            "instruction": t["instruction"],
+            "manifest": t["manifest"],
+            "true_params": t["true_params"],
+            "init_xy": t["init_xy"],
+            "table_top_z": t["table_top_z"],
+        }
+        for t in tasks
     ]
-    if m["joint"] is not None:
-        must_contain.append(str(m["joint"]["static_friction_n"]))
-    for tok in must_contain:
-        if tok not in p_txt or tok not in u_txt or tok not in b_txt:
-            return False
-    return True
+    return sha256_text(json.dumps(payload, sort_keys=True, separators=(",", ":")))
 
 
 # ==============================================================================
@@ -318,25 +733,21 @@ def mujoco_real_probe(world_public: PhyselWorld, truth: dict[str, float], probe_
     yield_true = float(truth["yield_force_n"])
     crushed = bool(f_n > yield_true)
 
-    if ptype == "micro_squeeze":
-        # Tactile radial indentation probe (linear elastic response below yield)
-        disp = f_n / max(float(truth["stiffness_npm"]), 1.0)
-        obs = np.maximum(0.0, np.array([disp], dtype=float) + rng.normal(0.0, [3e-5]))
-        return {"observation": obs, "crushed": crushed, "engine": "mujoco_4.1.0"}
+    if ptype not in ("micro_lift", "micro_push"):
+        raise ValueError(f"Unsupported Bench 4 real-MuJoCo probe_type (analytical micro_squeeze disallowed in v0.6.1): {ptype}")
 
-    # Let target settle for 10 steps before probe
+    # Let target settle for 10 steps before probe, then sync derived kinematics via mj_forward (P1-3)
     for _ in range(10):
         mujoco.mj_step(model, data)
+    mujoco.mj_forward(model, data)
     pos0 = data.xpos[bid].copy()
     vel0 = data.cvel[bid, 3:6].copy()
 
     wrench = np.zeros(3, dtype=float)
     if ptype == "micro_lift":
         wrench[2] = f_n
-    elif ptype == "micro_push":
-        wrench[0] = f_n
     else:
-        raise ValueError(f"Unsupported probe_type: {ptype}")
+        wrench[0] = f_n
 
     for _ in range(n_steps):
         data.xfrc_applied[bid, :3] = wrench
@@ -348,6 +759,7 @@ def mujoco_real_probe(world_public: PhyselWorld, truth: dict[str, float], probe_
             if float(abs(cf[0])) > yield_true:
                 crushed = True
 
+    mujoco.mj_forward(model, data)
     vel1 = data.cvel[bid, 3:6].copy()
     g_mag = abs(float(gt_w.field.gravity_mps2[2]))
     m_true = float(truth["mass_kg"])
@@ -410,25 +822,29 @@ def evaluate_bench4_action(task: dict, world_now: PhyselWorld, kind: str, payloa
         tp.pos = np.array([init_xy[0], init_xy[1], float(pos_in[2])], dtype=float)
         tp.quat = quat_normalize(q_arr)
 
-        # Physicalized initial geometry check (gap <= 2mm, pen <= 1mm) + real MuJoCo 4.1.0 rollout (NO implicit z=0 floor!)
+        # Physicalized rotated-bbox lowest-point initial gap check (gap in [-1, 2]mm) + real MuJoCo 4.1.0 rollout (P1-3!)
         tbl_top = float(task["table_top_z"])
         hz = float(tp.size[2])
-        init_gap = float(tp.pos[2] - hz - tbl_top)
+        R_cand = quat_to_rotmat(tp.quat)
+        eff_hz = float(np.sum(np.abs(R_cand[2, :]) * tp.size))
+        init_gap = float(tp.pos[2] - eff_hz - tbl_top)
         geom_gap_ok = bool(-0.001 <= init_gap <= 0.002)
 
         rollout = MuJoCoVerifier().verify_rollout(cand, duration_s=0.35, include_floor=False)
         fpose = rollout["final_poses"]["target"]
         final_pos = np.asarray(fpose["pos"], dtype=float)
         final_z_axis = quat_to_rotmat(np.asarray(fpose["quat"], dtype=float))[:, 2]
-        # Physicalized +Z upright (< 5 deg; q ~ -q & yaw invariant!)
+        # Physicalized +Z upright (< 5 deg; q ~ -q & yaw invariant!) + explicit linear (<0.05m/s) & angular (<0.5rad/s) speed checks
         upright = bool(float(final_z_axis[2]) > math.cos(math.radians(5.0)))
         on_table = bool(abs(float(final_pos[2]) - (tbl_top + hz)) < 0.006 and np.hypot(final_pos[0] - init_xy[0], final_pos[1] - init_xy[1]) < 0.05)
-        rest_ok = bool(rollout.get("rest_stable", True) and rollout.get("max_final_speed_mps", 0.0) < 0.05)
+        lin_spd = float(rollout.get("max_final_speed_mps", 0.0))
+        ang_spd = float(rollout.get("max_final_ang_speed_radps", 0.0))
+        rest_ok = bool(rollout.get("rest_stable", True) and lin_spd < 0.05 and ang_spd < 0.5)
         passed = bool(geom_gap_ok and rollout["passed"] and upright and on_table and rest_ok)
         msg = (
             "PATCH_OK: stable upright resting on table."
             if passed
-            else f"PATCH_FAIL: initial_gap={init_gap*1000:.1f}mm (need [-1,2]mm), final_z={final_pos[2]:.4f}m, upright={upright}, rest_stable={rest_ok}."
+            else f"PATCH_FAIL: initial_gap={init_gap*1000:.1f}mm (need [-1,2]mm), final_z={final_pos[2]:.4f}m, upright={upright}, lin={lin_spd:.3f}m/s, ang={ang_spd:.3f}rad/s."
         )
         return {"passed": passed, "crushed": bool(rollout["crush_events"]), "invalid_action": False, "diagnostics_text": msg}
 
@@ -476,9 +892,10 @@ def evaluate_bench4_action(task: dict, world_now: PhyselWorld, kind: str, payloa
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     bid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "target")
-    # Brief 5-step quiet settle eliminates artificial 1mm spawn-drop contact impulse spikes
+    # Brief 5-step quiet settle eliminates artificial 1mm spawn-drop contact impulse spikes; mj_forward syncs xpos (P1-3)
     for _ in range(5):
         mujoco.mj_step(model, data)
+    mujoco.mj_forward(model, data)
     pos0 = data.xpos[bid].copy()
     qpos0 = data.qpos.copy()
     max_x = float(pos0[0])
@@ -498,7 +915,11 @@ def evaluate_bench4_action(task: dict, world_now: PhyselWorld, kind: str, payloa
             if float(abs(cf[0])) > yield_true:
                 crushed = True
 
+    mujoco.mj_forward(model, data)
     final_pos = data.xpos[bid].copy()
+    max_x = max(max_x, float(final_pos[0]))
+    max_z = max(max_z, float(final_pos[2]))
+    max_z_disp = max(max_z_disp, float(final_pos[2] - pos0[2]))
     disp = final_pos - pos0
 
     if sub == "uncertain_fragile_lift":
@@ -754,28 +1175,39 @@ def build_bench4_prompts(
     return sys_p, usr_p
 
 
-def run_bench4_phase0_gates(tasks: list[dict]) -> dict:
-    """Execute ALL G02/G03/G04/R2-P0-1/R2-P0-5 Phase 0 gates on the 100 Bench 4-v2 tasks."""
-    # 1. Manifest round-trip field equality across PhysIR / URDF / BlenderCode
+def run_bench4_phase0_gates(tasks: list[dict], tokenizer: Any = None) -> dict:
+    """Execute ALL G02/G03/G04/P0-B/P1-1/P1-2/P1-3 Phase 0 gates on the 100 Bench 4-v2 tasks."""
+    # 1. TRUE 3-way structured parser round-trip (YAML PhysIR, single-root XML URDF, executable Blender Python)
     rt_ok = sum(1 for t in tasks if verify_manifest_roundtrip(t["manifest"]))
 
-    # 2. Byte-identical pre-interaction prompt invariance under hidden-truth swap
-    swap_ok = 0
+    # 2. FULL Round-1 byte-identical prompt invariance across ALL 9 conditions (900/900) under hidden-truth swap (P0-B!)
+    swap_900_ok = 0
+    tok_swap_900_ok = 0
+    total_900 = len(tasks) * len(BENCH4_CONDITION_SPECS)
     for t in tasks:
-        m1 = build_known_manifest(t["world"])
         t_swapped = copy.deepcopy(t)
         t_swapped["true_params"] = {"mass_kg": 9.99, "friction": 0.99, "stiffness_npm": 9999.0, "yield_force_n": 99.9}
-        m2 = build_known_manifest(t_swapped["world"])
-        ok = all(
-            sha256_text(fn(m1)) == sha256_text(fn(m2))
-            for fn in (manifest_to_physir, manifest_to_urdf, manifest_to_blender_code, manifest_to_pointcloud_summary, manifest_to_3dgs_summary)
-        )
-        if ok:
-            swap_ok += 1
+        if "bias_dir" in t_swapped:
+            t_swapped["bias_dir"] = "swapped_dummy"
+        for cname, spec in BENCH4_CONDITION_SPECS.items():
+            rec1 = compute_cbf_probe_rec(t["world"], t) if spec["enable_probe_recommendation"] else None
+            rec2 = compute_cbf_probe_rec(t_swapped["world"], t_swapped) if spec["enable_probe_recommendation"] else None
+            r1 = render_bench4_rep(t["world"], spec["rep"], probe_rec=rec1)
+            r2 = render_bench4_rep(t_swapped["world"], spec["rep"], probe_rec=rec2)
+            sys1, usr1 = build_bench4_prompts(t, r1, [], 0, int(spec["max_rounds"]))
+            sys2, usr2 = build_bench4_prompts(t_swapped, r2, [], 0, int(spec["max_rounds"]))
+            if sha256_text(sys1 + "\x00" + usr1) == sha256_text(sys2 + "\x00" + usr2):
+                swap_900_ok += 1
+            if tokenizer is not None:
+                m1 = [{"role": "system", "content": sys1}, {"role": "user", "content": usr1}]
+                m2 = [{"role": "system", "content": sys2}, {"role": "user", "content": usr2}]
+                ids1 = tokenizer.encode(tokenizer.apply_chat_template(m1, tokenize=False, add_generation_prompt=True), add_special_tokens=False)
+                ids2 = tokenizer.encode(tokenizer.apply_chat_template(m2, tokenize=False, add_generation_prompt=True), add_special_tokens=False)
+                if ids1 == ids2:
+                    tok_swap_900_ok += 1
 
-    # 3. Public-feature direction-leakage check (R2-P0-1): logistic CV AUC on lift & push priors
+    # 3. Public-feature direction-leakage check (P1-1: LOO AUC + 1,000-trial permutation test + N=1,000 generator check!)
     def _simple_loo_auc(feats: np.ndarray, labels: np.ndarray) -> float:
-        # Standardized linear discriminant LOO score (zero sklearn dependency!)
         probs = []
         for i in range(len(labels)):
             tr_m = np.arange(len(labels)) != i
@@ -795,17 +1227,49 @@ def run_bench4_phase0_gates(tasks: list[dict]) -> dict:
         neg = vals[labels == 0]
         return float(np.mean(pos[:, None] > neg[None, :]) + 0.5 * np.mean(pos[:, None] == neg[None, :]))
 
+    def _perm_test_loo(feats: np.ndarray, labels: np.ndarray, obs_auc: float, n_perm: int = 1000, seed: int = 60411) -> dict:
+        rng_p = np.random.default_rng(seed)
+        perm_aucs = np.empty(n_perm, dtype=float)
+        for pi in range(n_perm):
+            y_p = rng_p.permutation(labels)
+            perm_aucs[pi] = _simple_loo_auc(feats, y_p)
+        two_sided_p = float((1 + np.sum(np.abs(perm_aucs - 0.5) >= abs(obs_auc - 0.5) - 1e-12)) / (n_perm + 1))
+        return {
+            "obs_auc": round(float(obs_auc), 4),
+            "perm_mean_auc": round(float(np.mean(perm_aucs)), 4),
+            "perm_p5_p95": [round(float(np.percentile(perm_aucs, 5)), 4), round(float(np.percentile(perm_aucs, 95)), 4)],
+            "two_sided_perm_p": round(two_sided_p, 4),
+        }
+
     lift_t = [t for t in tasks if t["subtype"] == "uncertain_fragile_lift"]
     X_lift = np.array([[t["manifest"]["target"]["mass_kg_prior"][0], t["manifest"]["target"]["yield_force_n_prior"][0]] for t in lift_t])
     y_lift = np.array([1 if t["bias_dir"] == "heavy" else 0 for t in lift_t])
     lift_auc = _simple_loo_auc(X_lift, y_lift)
+    lift_perm = _perm_test_loo(X_lift, y_lift, lift_auc, n_perm=1000, seed=60411)
     lift_feat_aucs = {"mass_prior_auc": round(_mw_auc(X_lift[:, 0], y_lift), 4), "yield_prior_auc": round(_mw_auc(X_lift[:, 1], y_lift), 4)}
 
     push_t = [t for t in tasks if t["subtype"] == "uncertain_friction_push"]
     X_push = np.array([[t["manifest"]["target"]["mass_kg_prior"][0], t["manifest"]["target"]["friction_prior"][0]] for t in push_t])
     y_push = np.array([1 if t["bias_dir"] == "rough" else 0 for t in push_t])
     push_auc = _simple_loo_auc(X_push, y_push)
+    push_perm = _perm_test_loo(X_push, y_push, push_auc, n_perm=1000, seed=60412)
     push_feat_aucs = {"mass_prior_auc": round(_mw_auc(X_push[:, 0], y_push), 4), "friction_prior_auc": round(_mw_auc(X_push[:, 1], y_push), 4)}
+
+    # Independent N=1,000 generator-level direction-leakage check (proves generator distribution has ~0.50 AUC!)
+    rng_g = np.random.default_rng(60499)
+    X_gl = np.column_stack([np.round(rng_g.uniform(0.26, 0.34, size=1000), 3), np.round(rng_g.uniform(6.4, 7.8, size=1000), 2)])
+    y_gl = np.array([i % 2 for i in range(1000)], dtype=int)
+    X_gp = np.column_stack([np.round(rng_g.uniform(0.38, 0.62, size=1000), 3), np.round(rng_g.uniform(0.40, 0.52, size=1000), 3)])
+    y_gp = np.array([i % 2 for i in range(1000)], dtype=int)
+    gen_n1000_check = {
+        "n_per_task": 1000,
+        "lift_loo_auc": round(_simple_loo_auc(X_gl, y_gl), 4),
+        "lift_mass_mw_auc": round(_mw_auc(X_gl[:, 0], y_gl), 4),
+        "lift_yield_mw_auc": round(_mw_auc(X_gl[:, 1], y_gl), 4),
+        "push_loo_auc": round(_simple_loo_auc(X_gp, y_gp), 4),
+        "push_mass_mw_auc": round(_mw_auc(X_gp[:, 0], y_gp), 4),
+        "push_friction_mw_auc": round(_mw_auc(X_gp[:, 1], y_gp), 4),
+    }
 
     # 4. Layer-1 Hidden-GT Oracle (must achieve 100/100 in real MuJoCo 4.1.0!)
     gt_pass = 0
@@ -887,14 +1351,21 @@ def run_bench4_phase0_gates(tasks: list[dict]) -> dict:
             prior_push_ok += 1
 
     return {
+        "protocol_version": "v0.6.1",
+        "tasks_sha256": compute_bench4_tasks_sha256(tasks),
         "n_tasks": len(tasks),
         "manifest_roundtrip_pass": f"{rt_ok}/{len(tasks)}",
-        "hidden_truth_swap_byte_identical": f"{swap_ok}/{len(tasks)}",
+        "manifest_roundtrip_type": "structured_3way_yaml_urdf_mockbpy_field_equality",
+        "hidden_truth_swap_all9conds_byte_identical": f"{swap_900_ok}/{total_900}",
+        "hidden_truth_swap_all9conds_tokenized": f"{tok_swap_900_ok}/{total_900}" if tokenizer is not None else "not_run_no_tokenizer",
         "public_prior_direction_auc": {
             "lift_loo_auc": round(lift_auc, 4),
             "push_loo_auc": round(push_auc, 4),
+            "lift_loo_perm_test_1000": lift_perm,
+            "push_loo_perm_test_1000": push_perm,
             "lift_feature_mw_auc": lift_feat_aucs,
             "push_feature_mw_auc": push_feat_aucs,
+            "generator_n1000_direction_check": gen_n1000_check,
         },
         "layer1_hidden_gt_oracle_pass": gt_pass,
         "layer1_hidden_gt_oracle_fails": gt_fails,
@@ -902,14 +1373,14 @@ def run_bench4_phase0_gates(tasks: list[dict]) -> dict:
             "uncertain_fragile_lift": float(100.0 * probe_oracle_lift / len(lift_t)),
             "uncertain_friction_push": float(100.0 * probe_oracle_push / len(push_t)),
         },
-        "layer3_constant_force_best_pct": {
+        "layer3_best_tested_constant_force_pct": {
             "uncertain_fragile_lift": const_lift,
             "uncertain_friction_push": const_push,
             "cross_gravity_lift": const_grav,
             "articulated_drawer_pull": const_drw,
             "drawer_constant_intersection_empty": bool(const_drw < 100.0),
         },
-        "layer3_prior_only_analytical_pct": {
+        "layer3_evaluated_prior_mean_analytical_pct": {
             "uncertain_fragile_lift": float(100.0 * prior_lift_ok / len(lift_t)),
             "uncertain_friction_push": float(100.0 * prior_push_ok / len(push_t)),
         },

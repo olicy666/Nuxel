@@ -57,6 +57,29 @@ def parse_llm_json(text: str) -> dict:
     return value
 
 
+def parse_strict_llm_json(text: str) -> dict:
+    """Strict single-JSON-object parser for Bench 4-v2 (v0.6.1, closes P1-3).
+
+    Accepts optional leading `<think>...</think>` blocks and an optional single markdown
+    code fence ONLY when the entire trimmed output is that single JSON object; rejects
+    trailing prose, multiple JSON objects, or extra tokens outside the JSON object.
+    """
+    cleaned = re.sub(r"<think>.*?</think>", "", text or "", flags=re.IGNORECASE | re.DOTALL).strip()
+    if not cleaned:
+        raise ValueError("LLM response is empty")
+    fence_match = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    candidate = fence_match.group(1).strip() if fence_match else cleaned
+    if not (candidate.startswith("{") and candidate.endswith("}")):
+        raise ValueError("LLM response must contain strictly one JSON object with no surrounding prose")
+    try:
+        value = json.loads(candidate)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid strict LLM JSON: {exc.msg}") from exc
+    if not isinstance(value, dict):
+        raise ValueError("LLM JSON must be an object")
+    return value
+
+
 class LLMBackend(ABC):
     @abstractmethod
     def complete(self, system_prompt: str, user_prompt: str,

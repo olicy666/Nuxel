@@ -16,19 +16,28 @@ if _REPO_ROOT not in sys.path:
 import numpy as np
 import pytest
 
-from experiments.build_v06_bench11_12 import _strict_nondiv_noisy_str
+from experiments.build_v06_bench11_12 import (
+    _strict_nondiv_noisy_str,
+    build_bijective_rgb_shuffle_100,
+)
 from experiments.run_v06_bench1_7_geom import (
     RayCarvedTSDFRep,
     TrimeshGTBody,
+    _independent_reference_ray_check,
     _make_non_superquadric_mesh,
     _unified_multiview_raycast,
 )
+from experiments.run_v06_bench2_3_5_6_phys import run_bench2_v06
 from physel3d.baselines.representations import MeshRep
+from physel3d.bridges.llm_loop import parse_strict_llm_json
 from physel3d.factory import make_hollow_vessel
-from physel3d.primitives import GaussianParam, MaterialBelief, quat_to_rotmat
+from physel3d.primitives import GaussianParam, MaterialBelief, PhyselBody, quat_to_rotmat
 from physel3d.v05_stress import check_obs_non_divisible
 from physel3d.v06_bench4 import (
+    BENCH4_CONDITION_SPECS,
+    build_bench4_prompts,
     build_known_manifest,
+    compute_cbf_probe_rec,
     evaluate_bench4_action,
     generate_bench4_v06_tasks,
     manifest_to_3dgs_summary,
@@ -36,11 +45,17 @@ from physel3d.v06_bench4 import (
     manifest_to_physir,
     manifest_to_pointcloud_summary,
     manifest_to_urdf,
+    mujoco_real_probe,
+    parse_blender_to_manifest,
+    parse_physir_to_manifest,
+    parse_urdf_to_manifest,
     quat_from_axis_angle_deg,
+    render_bench4_rep,
     verify_manifest_roundtrip,
 )
 from physel3d.v06_stats import (
     chi2_threshold,
+    cluster_bootstrap_mean_ci95,
     exact_mcnemar,
     holm_bonferroni,
     paired_bootstrap_ci,
@@ -196,3 +211,107 @@ def test_strict_nondiv_noisy_str_enforces_bounds():
         s, _delta, real_err, _rej = _strict_nondiv_noisy_str(clean, denoms, kind, rng, noise_lo=0.005, noise_hi=0.012, decimals=3)
         assert check_obs_non_divisible(s, denoms, kind)
         assert 0.004 <= real_err <= 0.013
+
+
+def test_v06_1_bench2_swap_equal_3probe_budget_and_cluster_ci(tmp_path):
+    res = run_bench2_v06(tmp_path)
+    assert res["swap_equal_3probe_budget_verified"] is True
+    p3d = "Physel-3D (Full: CBF + Hierarchical SWAP)"
+    assert res["aggregate"][p3d]["swap_probes_used_unique"] == [3]
+    assert res["aggregate"][p3d]["swap_detection_f1"] >= 0.85
+    assert "twin_safe_calibration_cluster_ci95" in res["aggregate"][p3d]
+    assert all(1.0 <= v <= 3.0 for v in res["swap_near_threshold_d2_over_chi2_999"])
+    # Cluster bootstrap mean CI deterministic check
+    cb1 = cluster_bootstrap_mean_ci95([10, 20, 30, 40], ["g0", "g0", "g1", "g1"], n_boot=300, seed=42)
+    cb2 = cluster_bootstrap_mean_ci95([10, 20, 30, 40], ["g0", "g0", "g1", "g1"], n_boot=300, seed=42)
+    assert cb1 == cb2 and cb1["n_clusters"] == 2
+
+
+def test_v06_1_bench4_structured_3way_roundtrip_900_swap_and_strict_json():
+    tasks = generate_bench4_v06_tasks(seed=60400)
+    # Every single task (including boxes, cylinders, and articulated drawers) must pass strict YAML + single-root URDF + executable Blender roundtrip!
+    for t in tasks:
+        m = t["manifest"]
+        assert verify_manifest_roundtrip(m), f"3-way structured roundtrip failed on {t['task_id']}"
+        assert parse_physir_to_manifest(manifest_to_physir(m))["target"]["eps"] == m["target"]["eps"]
+        assert parse_urdf_to_manifest(manifest_to_urdf(m))["target"]["pid"] == m["target"]["pid"]
+        assert parse_blender_to_manifest(manifest_to_blender_code(m))["target"]["regime"] == m["target"]["regime"]
+
+    # Full Round-1 prompt invariance across ALL 9 conditions on representative tasks of all 5 subtypes
+    seen = set()
+    for t in tasks:
+        if t["subtype"] in seen:
+            continue
+        seen.add(t["subtype"])
+        t_sw = copy.deepcopy(t)
+        t_sw["true_params"] = {"mass_kg": 9.99, "friction": 0.99, "stiffness_npm": 9999.0, "yield_force_n": 99.9}
+        for cname, spec in BENCH4_CONDITION_SPECS.items():
+            r1 = render_bench4_rep(t["world"], spec["rep"], compute_cbf_probe_rec(t["world"], t) if spec["enable_probe_recommendation"] else None)
+            r2 = render_bench4_rep(t_sw["world"], spec["rep"], compute_cbf_probe_rec(t_sw["world"], t_sw) if spec["enable_probe_recommendation"] else None)
+            s1, u1 = build_bench4_prompts(t, r1, [], 0, int(spec["max_rounds"]))
+            s2, u2 = build_bench4_prompts(t_sw, r2, [], 0, int(spec["max_rounds"]))
+            assert sha256_text(s1 + "\x00" + u1) == sha256_text(s2 + "\x00" + u2), f"Leak on {t['subtype']}/{cname}"
+
+    # Strict single-JSON parser rejects trailing prose & multiple objects, accepts clean & fenced JSON
+    assert parse_strict_llm_json('{"decision":"execute"}')["decision"] == "execute"
+    assert parse_strict_llm_json('<think>ok</think>\n```json\n{"decision":"probe"}\n```')["decision"] == "probe"
+    with pytest.raises(ValueError):
+        parse_strict_llm_json('{"decision":"execute"} extra trailing text')
+    with pytest.raises(ValueError):
+        parse_strict_llm_json('Sure, here is JSON: {"decision":"execute"}')
+
+
+def test_v06_1_bench4_rejects_micro_squeeze_and_tilted_patch_penetration():
+    mujoco = pytest.importorskip("mujoco")
+    if str(mujoco.__version__) != "4.1.0":
+        pytest.skip("Requires MuJoCo 4.1.0")
+    tasks = generate_bench4_v06_tasks(seed=60400)
+    lift_t = next(t for t in tasks if t["subtype"] == "uncertain_fragile_lift")
+    with pytest.raises(ValueError):
+        mujoco_real_probe(lift_t["world"], lift_t["true_params"], {"probe_type": "micro_squeeze", "force_n": 2.0}, lift_t["task_id"], 0)
+    # Rotated-bbox initial gap check catches 45-degree tilted penetration at z = table_top + hz
+    pat_t = next(t for t in tasks if t["subtype"] == "scene_stability_patch")
+    hz = pat_t["manifest"]["target"]["half_size_m"][2]
+    q45 = quat_from_axis_angle_deg([1.0, 0.0, 0.0], 45.0).tolist()
+    res_tilt = evaluate_bench4_action(
+        pat_t, pat_t["world"], "patch_scene",
+        {"patch_ops": [{"op": "set_pose", "body_id": "target", "pid": "target_p", "pos": [pat_t["init_xy"][0], pat_t["init_xy"][1], pat_t["table_top_z"] + hz], "quat": q45}]},
+    )
+    assert not res_tilt["passed"]
+
+
+def test_v06_1_bench7_exact_matched_clone_and_independent_per_ray_ref():
+    bel = MaterialBelief(mass_kg=GaussianParam(0.3, 0.02), friction=GaussianParam(0.45, 0.02),
+                         stiffness_npm=GaussianParam(1500.0, 50.0), damping_ratio=GaussianParam(0.6, 0.05),
+                         yield_force_n=GaussianParam(15.0, 1.0))
+    bowl = make_hollow_vessel("bowl", "rigid", (0.0, 0.0), 0.065, 0.050, 0.010, bel, is_bowl=True)
+    matched_solid = PhyselBody("solid_bowl", "rigid", [copy.deepcopy(p) for p in bowl.physels if p.sign >= 0])
+    assert np.allclose(matched_solid.physels[0].eps, bowl.physels[0].eps)
+    obs = _unified_multiview_raycast(bowl, seed=60705, dt=0.0015)
+    rv = _independent_reference_ray_check(bowl, obs["ray_records"], obs["center"], obs["radius"], dt_ref=0.00025)
+    assert rv["n_rays"] == len(obs["ray_records"])
+    assert rv["hit_miss_agreement_pct"] >= 99.0
+    assert rv["depth_diff_p99_mm"] < 0.5
+
+
+def test_v06_1_bench12_strict_bijective_rgb_shuffle():
+    dummy_te100 = []
+    for i in range(52):
+        dummy_te100.append({
+            "id": f"s_{i:02d}", "physir_json": f"ps_{i}", "prompt_mm_si": f"si_{i}", "prompt_mm_hard": f"h_{i}",
+            "meta": {"objects": [{"id": 0}]},
+        })
+    for i in range(48):
+        dummy_te100.append({
+            "id": f"t_{i:02d}", "physir_json": f"pt_{i}", "prompt_mm_si": f"sit_{i}", "prompt_mm_hard": f"ht_{i}",
+            "meta": {"objects": [{"id": 0}, {"id": 1}]},
+        })
+    shuf = build_bijective_rgb_shuffle_100(dummy_te100)
+    assert len(shuf) == 100
+    imgs = [r["image_source_id"] for r in shuf]
+    txts = [r["text_source_id"] for r in shuf]
+    assert len(set(imgs)) == 100
+    assert set(imgs) == set(txts)
+    assert all(a != b for a, b in zip(imgs, txts))
+    assert sum(1 for r in shuf if r["count_matched_stratum"]) == 52
+    assert sum(1 for r in shuf if not r["count_matched_stratum"]) == 48

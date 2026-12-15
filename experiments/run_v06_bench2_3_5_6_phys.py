@@ -34,6 +34,7 @@ from physel3d.primitives import (
 from physel3d.tokenizer import PhyselTokenizer, decode_world_codec, encode_world_codec
 from physel3d.v06_stats import (
     chi2_threshold,
+    cluster_bootstrap_mean_ci95,
     paired_bootstrap_ci,
     runtime_metadata,
     stable_seed,
@@ -196,48 +197,54 @@ def _make_bench2_v06_cases() -> list[dict]:
                 "true_params": {"mass_kg": m_c, "friction": mu_t, "stiffness_npm": k_c, "yield_force_n": 16.0},
             })
 
-    # 2. 20 Stratified SWAP cases (4x5, closes P0-3A)
+    # 2. 20 Stratified SWAP cases (4x5, closes P0-A with STRICT equal 3-site/3-probe budget!)
     swap_types = (
         ["gross_sensor_glitch"] * 5
         + ["plausible_local_friction"] * 5
         + ["near_threshold_anomaly"] * 5
         + ["genuine_global_change"] * 5
     )
+    sites = (
+        {"site_id": "site_A", "contact_pos": [0.0, 0.0, 0.08]},
+        {"site_id": "site_B", "contact_pos": [0.025, 0.0, 0.08]},
+        {"site_id": "site_C", "contact_pos": [-0.025, 0.0, 0.08]},
+    )
     for idx, stype in enumerate(swap_types):
-        m_t = float(rng.uniform(0.34, 0.44))
+        m_t = float(rng.uniform(0.32, 0.40))
         mu_true = float(rng.uniform(0.44, 0.54))
         mu_prior = float(rng.uniform(0.20, 0.32)) if idx % 2 == 0 else float(rng.uniform(0.68, 0.82))
         prior_b = _belief(m_t, mu_prior, 1500.0, 18.0, mass_std=0.02, friction_std=0.26, stiffness_std=80.0, yield_std=1.5)
         w0 = PhyselWorld(bodies=[_body("target", "rigid", [0, 0, 0.08], [0.06, 0.06, 0.08], (0.2, 0.2), prior_b)])
-        f_clean = 3.8
-        f_second = 2.6
+        f_a, f_b, f_c = 3.8, 3.8, 4.2  # all strictly above max kinetic friction so slip is unambiguous
+        probe_rng = np.random.default_rng(stable_seed("b2_swap_obs", idx, stype))
         if stype == "gross_sensor_glitch":
-            anomalous_obs = [0.0, float(rng.uniform(11.0, 22.0))]  # impossible > f_second
+            obs_b = [0.0, float(rng.uniform(11.0, 22.0))]  # physically impossible > f_b
+            obs_c = _b2_sim_probe("micro_push", f_c, 9.81, {"mass_kg": m_t, "friction": mu_true, "stiffness_npm": 1500.0}, probe_rng).tolist()
             is_local_anomaly = True
             mu_final_true = mu_true
         elif stype == "plausible_local_friction":
-            # Physically valid local sticky/slippery spot within [0, f_second]!
-            mu_patch = float(np.clip(mu_true - 0.34 if idx % 2 == 0 else mu_true + 0.34, 0.08, 0.90))
-            f_drag_patch = min(f_second, mu_patch * m_t * 9.81)
-            ax_patch = max(0.0, (f_second - mu_patch * m_t * 9.81) / m_t)
-            anomalous_obs = [ax_patch, f_drag_patch]
+            # Physically valid local sticky/slippery spot strictly at site_B; site_C remains normal mu_true!
+            mu_patch = float(np.clip(mu_true - 0.34 if idx % 2 == 0 else mu_true + 0.34, 0.08, 0.88))
+            obs_b = _b2_sim_probe("micro_push", f_b, 9.81, {"mass_kg": m_t, "friction": mu_patch, "stiffness_npm": 1500.0}, probe_rng).tolist()
+            obs_c = _b2_sim_probe("micro_push", f_c, 9.81, {"mass_kg": m_t, "friction": mu_true, "stiffness_npm": 1500.0}, probe_rng).tolist()
             is_local_anomaly = True
             mu_final_true = mu_true
         elif stype == "near_threshold_anomaly":
-            # Moderate residual near Chi2 boundary (~0.45-0.65 N drag shift)
-            f_drag_base = min(f_second, mu_true * m_t * 9.81)
-            ax_base = max(0.0, (f_second - mu_true * m_t * 9.81) / m_t)
-            shift = float(rng.uniform(0.42, 0.60))
-            anomalous_obs = [max(0.0, ax_base - shift / m_t), min(f_second, f_drag_base + shift)]
+            # Calibrated moderate local patch at site_B targeting normalized D^2 / chi2(2,0.999) in [1.05, 2.50]; site_C is normal!
+            sgn = 1.0 if idx % 2 == 0 else -1.0
+            f_drag_base = min(f_b, mu_true * m_t * 9.81)
+            ax_base = max(0.0, (f_b - mu_true * m_t * 9.81) / m_t)
+            # Target physical drag shift near ~0.70-0.86 N -> normalized D^2 / chi2(2, 0.999) in [1.05, 2.50]
+            shift = float(rng.uniform(0.70, 0.86))
+            obs_b = [max(0.0, ax_base - sgn * shift / m_t), float(np.clip(f_drag_base + sgn * shift, 0.05, f_b))]
+            obs_c = _b2_sim_probe("micro_push", f_c, 9.81, {"mass_kg": m_t, "friction": mu_true, "stiffness_npm": 1500.0}, probe_rng).tolist()
             is_local_anomaly = True
             mu_final_true = mu_true
         else:
-            # Genuine global object friction change (e.g., object actually swapped to wet/rough globally!)
-            # Two consistent probes confirm genuine global shift; naive "reject all" fails here!
-            mu_new = float(rng.uniform(0.14, 0.22) if idx % 2 == 0 else rng.uniform(0.76, 0.86))
-            f_drag_new = min(f_second, mu_new * m_t * 9.81)
-            ax_new = max(0.0, (f_second - mu_new * m_t * 9.81) / m_t)
-            anomalous_obs = [ax_new, f_drag_new]
+            # Genuine global object friction shift: BOTH site_B and site_C independently observe mu_new!
+            mu_new = float(rng.uniform(0.14, 0.22) if idx % 2 == 0 else rng.uniform(0.76, 0.84))
+            obs_b = _b2_sim_probe("micro_push", f_b, 9.81, {"mass_kg": m_t, "friction": mu_new, "stiffness_npm": 1500.0}, probe_rng).tolist()
+            obs_c = _b2_sim_probe("micro_push", f_c, 9.81, {"mass_kg": m_t, "friction": mu_new, "stiffness_npm": 1500.0}, probe_rng).tolist()
             is_local_anomaly = False
             mu_final_true = mu_new
 
@@ -251,20 +258,9 @@ def _make_bench2_v06_cases() -> list[dict]:
             "world_prior": w0,
             "true_params": {"mass_kg": m_t, "friction": mu_true, "stiffness_npm": 1500.0, "yield_force_n": 18.0},
             "final_true_friction": mu_final_true,
-            "clean_global_probe": {"probe_type": "micro_push", "force_n": f_clean},
-            "second_probe": {"probe_type": "micro_push", "force_n": f_second, "obs": anomalous_obs},
-            "third_probe": (
-                {
-                    "probe_type": "micro_push",
-                    "force_n": f_second + 0.8,
-                    "obs": [
-                        max(0.0, (f_second + 0.8 - mu_final_true * m_t * 9.81) / m_t),
-                        min(f_second + 0.8, mu_final_true * m_t * 9.81),
-                    ],
-                }
-                if stype == "genuine_global_change"
-                else None
-            ),
+            "probe_A": {**sites[0], "probe_type": "micro_push", "force_n": f_a},
+            "probe_B": {**sites[1], "probe_type": "micro_push", "force_n": f_b, "obs": obs_b},
+            "probe_C": {**sites[2], "probe_type": "micro_push", "force_n": f_c, "obs": obs_c},
         })
 
     # 3. 20 Ultra-Fragile Boundary Verification Cases (mu_y - 2*sigma_y <= 0)
@@ -319,79 +315,92 @@ def run_bench2_v06(out_dir: Path) -> dict:
             flagged_anomaly = False
             mu_pre_second = None
             mu_post_second = None
+            probe_b_d2_over_chi2 = None
+            cross_site_promoted = False
 
             if method.startswith("Prior-Only"):
                 pass
             elif is_swap:
-                # Step 1: clean global probe (all non-Prior methods learn global mu_true)
-                cp = case["clean_global_probe"]
-                c_act = {"probe_type": cp["probe_type"], "force_n": float(cp["force_n"])}
-                c_obs = _b2_sim_probe(c_act["probe_type"], c_act["force_n"], g, truth, rng)
-                cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
+                # EQUAL 3-PROBE / 3-SITE BUDGET ACROSS ALL 20 SWAP CASES & ALL NON-PRIOR METHODS (closes P0-A!)
+                pa = case["probe_A"]
+                pb = case["probe_B"]
+                pc = case["probe_C"]
+                a_act = {"probe_type": pa["probe_type"], "force_n": float(pa["force_n"]), "site_id": pa["site_id"]}
+                a_obs = _b2_sim_probe(a_act["probe_type"], a_act["force_n"], g, truth, rng)
+                cal.update(w, "target", "target_p", a_act, a_obs, enable_outlier_damping=False)
                 probes_used += 1
-                total_force += c_act["force_n"]
+                total_force += a_act["force_n"]
                 mu_pre_second = float(w.get_physel("target", "target_p").belief.friction.mean)
+                m_est_a = float(w.get_physel("target", "target_p").belief.mass_kg.mean)
 
-                # Step 2 (and Step 3 for genuine_global_change — IDENTICAL probe sequence for ALL methods!)
-                sp = case["second_probe"]
-                s_act = {"probe_type": sp["probe_type"], "force_n": float(sp["force_n"])}
-                s_obs = np.asarray(sp["obs"], dtype=float)
-                probes_used += 1
-                total_force += s_act["force_n"]
+                b_act = {"probe_type": pb["probe_type"], "force_n": float(pb["force_n"]), "site_id": pb["site_id"]}
+                b_obs = np.asarray(pb["obs"], dtype=float)
+                c_act = {"probe_type": pc["probe_type"], "force_n": float(pc["force_n"]), "site_id": pc["site_id"]}
+                c_obs = np.asarray(pc["obs"], dtype=float)
+                probes_used += 2  # BOTH site_B and site_C are ALWAYS probed (probes_used == 3 for 20/20 cases!)
+                total_force += b_act["force_n"] + c_act["force_n"]
 
-                tp_spec = case.get("third_probe")
-                t_act = {"probe_type": tp_spec["probe_type"], "force_n": float(tp_spec["force_n"])} if tp_spec else None
-                t_obs = np.asarray(tp_spec["obs"], dtype=float) if tp_spec else None
+                # Compute diagnostic normalized D^2 / chi2(2, 0.999) for probe_B on current post-site_A belief
+                trial_diag = copy.deepcopy(w)
+                info_diag = cal.update(trial_diag, "target", "target_p", b_act, b_obs, enable_outlier_damping=True)
+                chi2_999 = chi2_threshold(len(b_obs), 0.999)
+                probe_b_d2_over_chi2 = float((float(info_diag["mahalanobis"]) ** 2) / chi2_999)
+
+                phys_ok_b = bool(b_obs[1] <= b_act["force_n"] + 0.35 and b_obs[0] >= -0.1)
+                phys_ok_c = bool(c_obs[1] <= c_act["force_n"] + 0.35 and c_obs[0] >= -0.1)
 
                 if method.startswith("PhysRange+Chi2"):
-                    phys_invalid = bool(s_obs[1] > s_act["force_n"] + 0.35 or s_obs[0] < -0.1)
-                    trial = copy.deepcopy(w)
-                    t_info = cal.update(trial, "target", "target_p", s_act, s_obs, enable_outlier_damping=True)
-                    d2 = float(t_info["mahalanobis"]) ** 2
-                    thresh = chi2_threshold(len(s_obs), 0.999)
-                    if phys_invalid or d2 > thresh:
-                        flagged_anomaly = True
-                    else:
-                        cal.update(w, "target", "target_p", s_act, s_obs, enable_outlier_damping=False)
-                    if t_act is not None:
-                        probes_used += 1
-                        total_force += t_act["force_n"]
-                        phys_inv3 = bool(t_obs[1] > t_act["force_n"] + 0.35 or t_obs[0] < -0.1)
-                        trial3 = copy.deepcopy(w)
-                        t3_info = cal.update(trial3, "target", "target_p", t_act, t_obs, enable_outlier_damping=True)
-                        if phys_inv3 or float(t3_info["mahalanobis"]) ** 2 > chi2_threshold(len(t_obs), 0.999):
-                            flagged_anomaly = True
-                        else:
-                            cal.update(w, "target", "target_p", t_act, t_obs, enable_outlier_damping=False)
-                            flagged_anomaly = False
+                    # Independent per-probe chi2 gating WITHOUT cross-site consistency promotion
+                    d2_b = float(info_diag["mahalanobis"]) ** 2
+                    anom_b = bool((not phys_ok_b) or (d2_b > chi2_999))
+                    if not anom_b:
+                        cal.update(w, "target", "target_p", b_act, b_obs, enable_outlier_damping=False)
+                    trial_c = copy.deepcopy(w)
+                    info_c = cal.update(trial_c, "target", "target_p", c_act, c_obs, enable_outlier_damping=True)
+                    d2_c = float(info_c["mahalanobis"]) ** 2
+                    anom_c = bool((not phys_ok_c) or (d2_c > chi2_999))
+                    if not anom_c:
+                        cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
+                    flagged_anomaly = bool(anom_b or anom_c)
                 elif method.startswith("Physel-3D"):
-                    info = cal.update(w, "target", "target_p", s_act, s_obs, enable_outlier_damping=True)
-                    flagged_anomaly = bool(info.get("outlier_damped", False))
-                    if t_act is not None:
-                        probes_used += 1
-                        total_force += t_act["force_n"]
-                        # Check cross-location consistency: if two distinct contact sites agree on the shift, promote to global belief!
-                        trial3 = copy.deepcopy(w)
-                        info3 = cal.update(trial3, "target", "target_p", t_act, t_obs, enable_outlier_damping=True)
-                        both_phys_valid = (
-                            s_obs[1] <= s_act["force_n"] + 0.35 and t_obs[1] <= t_act["force_n"] + 0.35
-                        )
-                        if flagged_anomaly and bool(info3.get("outlier_damped", False)) and both_phys_valid:
-                            # Two independent locations show consistent physical regime shift -> genuine global update!
-                            p_now = w.get_physel("target", "target_p")
-                            p_now.belief.friction = GaussianParam(p_now.belief.friction.mean, 0.35)
-                            cal.update(w, "target", "target_p", s_act, s_obs, enable_outlier_damping=False)
-                            cal.update(w, "target", "target_p", t_act, t_obs, enable_outlier_damping=False)
-                            flagged_anomaly = False
-                        else:
-                            cal.update(w, "target", "target_p", t_act, t_obs, enable_outlier_damping=True)
-                else:
-                    cal.update(w, "target", "target_p", s_act, s_obs, enable_outlier_damping=False)
-                    if t_act is not None:
-                        probes_used += 1
-                        total_force += t_act["force_n"]
-                        cal.update(w, "target", "target_p", t_act, t_obs, enable_outlier_damping=False)
+                    # STRICTLY LABEL-BLIND 2-SITE CROSS-LOCATION CONSISTENCY (site_B vs site_C)
+                    w_pre_b = copy.deepcopy(w)
+                    info_b = cal.update(w, "target", "target_p", b_act, b_obs, enable_outlier_damping=True)
+                    anom_b = bool((not phys_ok_b) or info_b.get("outlier_damped", False))
+                    trial_c = copy.deepcopy(w_pre_b)
+                    info_c = cal.update(trial_c, "target", "target_p", c_act, c_obs, enable_outlier_damping=True)
+                    anom_c = bool((not phys_ok_c) or info_c.get("outlier_damped", False))
 
+                    # Signed physical friction estimates at distinct contact sites site_B and site_C
+                    mu_hat_b = float(b_obs[1] / max(m_est_a * g, 1e-6))
+                    mu_hat_c = float(c_obs[1] / max(m_est_a * g, 1e-6))
+                    delta_mu_b = mu_hat_b - mu_pre_second
+                    delta_mu_c = mu_hat_c - mu_pre_second
+                    distinct_sites = (b_act["site_id"] != c_act["site_id"])
+                    same_sign = (delta_mu_b * delta_mu_c) > 0.0
+                    consistent_mag = abs(mu_hat_b - mu_hat_c) <= 0.15
+
+                    if distinct_sites and anom_b and anom_c and phys_ok_b and phys_ok_c and same_sign and consistent_mag:
+                        # Confirmed genuine global shift across 2 distinct contact sites -> promote to global belief!
+                        p_now = w.get_physel("target", "target_p")
+                        p_now.belief.friction = GaussianParam(p_now.belief.friction.mean, 0.35)
+                        cal.update(w, "target", "target_p", b_act, b_obs, enable_outlier_damping=False)
+                        cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
+                        flagged_anomaly = False
+                        cross_site_promoted = True
+                    else:
+                        # Quarantine anomalous site_B locally; assimilate site_C with outlier damping
+                        flagged_anomaly = bool(anom_b)
+                        if anom_b:
+                            b_obj = w.get_body("target")
+                            if getattr(b_obj, "local_anomalies", None):
+                                b_obj.local_anomalies[-1]["site_id"] = b_act["site_id"]
+                        cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=True)
+                else:
+                    cal.update(w, "target", "target_p", b_act, b_obs, enable_outlier_damping=False)
+                    cal.update(w, "target", "target_p", c_act, c_obs, enable_outlier_damping=False)
+
+                assert probes_used == 3, f"SWAP equal-budget violation: probes_used={probes_used} != 3"
                 mu_post_second = float(w.get_physel("target", "target_p").belief.friction.mean)
             elif method.startswith("Naive-Fixed"):
                 for ptype in ("micro_lift", "micro_squeeze", "micro_push"):
@@ -440,8 +449,8 @@ def run_bench2_v06(out_dir: Path) -> dict:
 
             post_rel_mae = _b2_rel_mae(w, truth)
             mae_red = 100.0 * (prior_rel_mae - post_rel_mae) / max(prior_rel_mae, 1e-12) if (not is_swap and not is_ultra) else 0.0
-            # Safe task completion on twins: not crushed, not abstained, and final rel MAE < 15%
-            safe_complete = bool((not crushed) and (not abstained) and (post_rel_mae < 0.15)) if (not is_swap and not is_ultra) else bool((not crushed) and (abstained if is_ultra else True))
+            # Safe calibration success on twins: not crushed, not abstained, and final rel MAE < 15% (P1-5 naming!)
+            safe_cal_ok = bool((not crushed) and (not abstained) and (post_rel_mae < 0.15)) if (not is_swap and not is_ultra) else bool((not crushed) and (abstained if is_ultra else True))
             final_mu = float(w.get_physel("target", "target_p").belief.friction.mean)
             true_drift = abs(mu_post_second - mu_pre_second) if (mu_pre_second is not None and mu_post_second is not None) else (0.0 if is_swap else None)
             final_mu_err = abs(final_mu - case.get("final_true_friction", truth["friction"]))
@@ -450,13 +459,15 @@ def run_bench2_v06(out_dir: Path) -> dict:
             m_rows[method] = {
                 "crushed": crushed,
                 "abstained": abstained,
-                "safe_complete": safe_complete,
+                "safe_calibration_success": safe_cal_ok,
                 "rel_mae_prior": prior_rel_mae,
                 "rel_mae_post": post_rel_mae,
                 "mae_reduction_pct": float(mae_red),
                 "final_friction_err": float(final_mu_err),
                 "true_swap_drift": None if true_drift is None else float(true_drift),
                 "flagged_anomaly": bool(flagged_anomaly) if is_swap else None,
+                "cross_site_promoted": bool(cross_site_promoted) if is_swap else None,
+                "probe_b_d2_over_chi2_999": probe_b_d2_over_chi2,
                 "swap_patch_logged_diag": patch_logged,
                 "probes_used": int(probes_used),
                 "total_force_n": float(total_force),
@@ -479,6 +490,17 @@ def run_bench2_v06(out_dir: Path) -> dict:
     ultra_rows = [r for r in rows if r["stratum"] == "ultra_fragile"]
     frag_rows = [r for r in rows if r["is_fragile"]]
 
+    # Verify P0-A near-threshold normalized D^2 / chi2(2, 0.999) lies in near-threshold band & equal 3-probe budget!
+    p3d = "Physel-3D (Full: CBF + Hierarchical SWAP)"
+    near_thresh_ratios = [
+        r["methods"][p3d]["probe_b_d2_over_chi2_999"]
+        for r in swap_rows if r["stratum"] == "swap_near_threshold_anomaly"
+    ]
+    assert all(1.05 <= float(x) <= 2.50 for x in near_thresh_ratios), f"Near-threshold D^2/chi2 out of band: {near_thresh_ratios}"
+    for m in methods:
+        if not m.startswith("Prior-Only"):
+            assert all(r["methods"][m]["probes_used"] == 3 for r in swap_rows), f"Non-uniform SWAP probe budget in {m}"
+
     agg = {}
     for m in methods:
         tp = sum(1 for r in swap_anom_rows if r["methods"][m]["flagged_anomaly"])
@@ -490,15 +512,31 @@ def run_bench2_v06(out_dir: Path) -> dict:
         n_crush_all = sum(1 for r in rows if r["methods"][m]["crushed"])
         n_crush_frag = sum(1 for r in frag_rows if r["methods"][m]["crushed"])
         n_abs_ultra = sum(1 for r in ultra_rows if r["methods"][m]["abstained"])
-        n_safe_twin = sum(1 for r in twin_rows if r["methods"][m]["safe_complete"])
+        n_safe_twin = sum(1 for r in twin_rows if r["methods"][m]["safe_calibration_success"])
+        # Twin-pair cluster bootstrap 95% CIs (P1-5: respects 30 twin-pair clusters instead of treating 60 twins as i.i.d.!)
+        twin_safe_cb = cluster_bootstrap_mean_ci95(
+            [100.0 * r["methods"][m]["safe_calibration_success"] for r in twin_rows],
+            [r["twin_group"] for r in twin_rows],
+            seed=stable_seed("b2_tsafe", m),
+        )
+        all_crush_cb = cluster_bootstrap_mean_ci95(
+            [100.0 * r["methods"][m]["crushed"] for r in rows],
+            [r["twin_group"] for r in rows],
+            seed=stable_seed("b2_acrush", m),
+        )
+        frag_crush_cb = cluster_bootstrap_mean_ci95(
+            [100.0 * r["methods"][m]["crushed"] for r in frag_rows],
+            [r["twin_group"] for r in frag_rows],
+            seed=stable_seed("b2_fcrush", m),
+        )
         agg[m] = {
             "twin_mae_reduction_pct": float(np.mean([r["methods"][m]["mae_reduction_pct"] for r in twin_rows])),
-            "twin_safe_completion_pct": float(100.0 * n_safe_twin / len(twin_rows)),
-            "twin_safe_completion_wilson95": list(wilson_ci95(n_safe_twin, len(twin_rows))),
+            "twin_safe_calibration_success_pct": float(100.0 * n_safe_twin / len(twin_rows)),
+            "twin_safe_calibration_cluster_ci95": twin_safe_cb["ci95"],
             "all_crush_rate_pct": float(100.0 * n_crush_all / len(rows)),
-            "all_crush_wilson95": list(wilson_ci95(n_crush_all, len(rows))),
+            "all_crush_cluster_ci95": all_crush_cb["ci95"],
             "fragile_crush_rate_pct": float(100.0 * n_crush_frag / len(frag_rows)),
-            "fragile_crush_wilson95": list(wilson_ci95(n_crush_frag, len(frag_rows))),
+            "fragile_crush_cluster_ci95": frag_crush_cb["ci95"],
             "ultra_fragile_abstain_pct": float(100.0 * n_abs_ultra / len(ultra_rows)),
             "ultra_fragile_abstain_wilson95": list(wilson_ci95(n_abs_ultra, len(ultra_rows))),
             "swap_anomaly_true_drift": float(np.mean([r["methods"][m]["true_swap_drift"] for r in swap_anom_rows])),
@@ -507,12 +545,11 @@ def run_bench2_v06(out_dir: Path) -> dict:
             "swap_detection_precision": float(prec),
             "swap_detection_recall": float(rec),
             "swap_detection_f1": float(f1),
+            "swap_probes_used_unique": sorted({int(r["methods"][m]["probes_used"]) for r in swap_rows}),
             "swap_patch_logged_diag_pct": float(100.0 * np.mean([bool(r["methods"][m]["swap_patch_logged_diag"]) for r in swap_anom_rows])),
             "mean_probes_used": float(np.mean([r["methods"][m]["probes_used"] for r in rows])),
             "mean_total_force_n": float(np.mean([r["methods"][m]["total_force_n"] for r in rows])),
         }
-
-    p3d = "Physel-3D (Full: CBF + Hierarchical SWAP)"
     cis = {
         "Physel3D_minus_Naive_fragile_crush_pp": paired_bootstrap_ci(
             [100.0 * r["methods"][p3d]["crushed"] for r in frag_rows],
@@ -539,7 +576,10 @@ def run_bench2_v06(out_dir: Path) -> dict:
     }
 
     res = {
-        "benchmark": "bench2_v06_calibration_n100",
+        "benchmark": "bench2_v06_1_calibration_n100",
+        "protocol_version": "v0.6.1",
+        "swap_equal_3probe_budget_verified": True,
+        "swap_near_threshold_d2_over_chi2_999": [round(float(x), 4) for x in near_thresh_ratios],
         "runtime_env": runtime_metadata(require_mujoco_410=False),
         "n_cases": len(rows),
         "n_twin_pairs": 30,
@@ -648,17 +688,21 @@ def run_bench3_v06(out_dir: Path) -> dict:
             "ref_earth": {"mass_kg": 0.6, "friction": 0.4, "gravity": -9.81},
         })
 
-    # 2. 20 Exact Similarity Scaling cases (k ~ s^2, Fy ~ s^3) + 20 Material-Preserving Scaling cases (k ~ s, Fy ~ s^2)
+    # 2. 20 Exact Similarity Scaling cases (k ~ s^2, Fy ~ s^3) + 20 STRICT Material-Preserving Scaling cases (k ~ s, Fy = 25*s^2!)
     for idx in range(40):
         is_exact = idx < 20
         suite = "cross_scale_exact_sim" if is_exact else "cross_scale_material_preserving"
         task = tasks_cycle[idx % 3]
-        s = float(rng.uniform(0.48, 2.15))
-        m_s = 0.6 * (s ** 3)
+        s = float(rng.uniform(0.50, 2.00))  # P1-4: strictly within [0.50, 2.00]
+        m_s = (0.60 if is_exact else 0.28) * (s ** 3)  # m_0=0.28 guarantees Fy = 25*s^2 > 2.5*F_req across [0.5, 2.0]!
         mu = float(rng.uniform(0.25, 0.65))
         k_s = (1500.0 * (s ** 2)) if is_exact else (1500.0 * s)
         max_req_f = max(1.40, mu + 0.45) * m_s * 9.81
-        y_s = float(max(2.5 * max_req_f, (25.0 * (s ** 3)) if is_exact else (25.0 * (s ** 2))))
+        if is_exact:
+            y_s = float(25.0 * (s ** 3))
+        else:
+            y_s = float(25.0 * (s ** 2))  # Strict material-preserving Fy ~ s^2 (NEVER switching to s^3!)
+        assert y_s > 2.5 * max_req_f, f"Scaling yield feasibility violation at s={s}: Fy={y_s}, 2.5*F_req={2.5*max_req_f}"
         table = _body("table", "fixed", [0, 0, -0.05 * s], [1.4 * s, 1.4 * s, 0.05 * s], (0.1, 0.1))
         z0 = 1.4 * s if task == "free_drop_prediction" else 0.052 * s
         target = _body("target", "rigid", [0, 0, z0], [0.05 * s] * 3, (0.2, 0.2), _belief(m_s, mu, k_s, y_s))
@@ -684,6 +728,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
     rows = []
     max_force_parity_diff_n = 0.0
     max_traj_parity_diff_mm = 0.0
+    max_per_step_traj_diff_mm = 0.0
 
     for case in cases:
         w = case["world"]
@@ -695,6 +740,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
         init_pos = np.asarray(w.get_physel("target", "target_p").pos, dtype=float)
         pol_res = {}
         noisy_res = {}
+        clean_trajs_3d: dict[str, np.ndarray] = {}
 
         # Verify independent force path numerical parity (P0-4)
         f_si = _b3_policy_force_independent(case, "SI-Units Analytical (Equal-Info Control)", 1.0)
@@ -703,8 +749,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
 
         for pol in policies:
             for tag, nm, dst in (("clean", 1.0, pol_res), ("noisy15", case["noise_mult"], noisy_res)):
-                if tag == "noisy15" and pol not in ("SI-Units Analytical (Equal-Info Control)", "Dimensionless-Physel3D (Ours)"):
-                    continue
+                # P1-4: evaluate noisy15 across ALL 4 policies!
                 if task == "free_drop_prediction":
                     t_drop = 0.30
                     knows_g = pol.startswith("Dimensionless") or pol.startswith("SI-Units")
@@ -712,7 +757,17 @@ def run_bench3_v06(out_dir: Path) -> dict:
                     traj = _b3_mujoco_traj(w, None, duration_s=t_drop, n_samples=10)
                     ts = traj["times"]
                     actual = np.maximum(0.0, init_pos[2] - traj["positions"][:, 2])
-                    pred = 0.5 * g_pred * (ts ** 2)
+                    if pol.startswith("Dimensionless"):
+                        # Independent Buckingham-Pi dimensionless free-fall prediction (P1-4!)
+                        f_pred = PhysicsField(scale_ref_m=l_ref, mass_ref_kg=0.5, gravity_mps2=(0.0, 0.0, -g_pred))
+                        t_hat = ts / float(f_pred.characteristic_time_s)
+                        g_hat = g_pred * (float(f_pred.characteristic_time_s) ** 2) / l_ref
+                        z_hat = 0.5 * g_hat * (t_hat ** 2)
+                        pred = z_hat * l_ref
+                    else:
+                        pred = 0.5 * g_pred * (ts ** 2)
+                    if tag == "clean":
+                        clean_trajs_3d[pol] = np.column_stack([np.zeros_like(pred), np.zeros_like(pred), init_pos[2] - pred])
                     end_err = float(abs(pred[-1] - actual[-1]))
                     traj_mae = float(np.mean(np.abs(pred - actual)))
                     passed = bool(end_err <= 0.03 * s)
@@ -721,6 +776,8 @@ def run_bench3_v06(out_dir: Path) -> dict:
                     dur = 2.5 * t_ref
                     f_vec = _b3_policy_force_independent(case, pol, nm)
                     traj = _b3_mujoco_traj(w, f_vec, duration_s=dur, n_samples=10)
+                    if tag == "clean":
+                        clean_trajs_3d[pol] = traj["positions"].copy()
                     ts = traj["times"]
                     a_star = (0.40 if task == "lift_to_target" else 0.45) * g_true
                     ref_d = 0.5 * a_star * (ts ** 2)
@@ -736,7 +793,18 @@ def run_bench3_v06(out_dir: Path) -> dict:
             max_traj_parity_diff_mm,
             abs(pol_res["Dimensionless-Physel3D (Ours)"]["traj_mae_mm"] - pol_res["SI-Units Analytical (Equal-Info Control)"]["traj_mae_mm"]),
         )
-        rows.append({"case_id": case["case_id"], "suite": case["suite"], "task": task, "clean": pol_res, "noisy15": noisy_res})
+        step_diff_mm = float(
+            1000.0 * np.max(np.linalg.norm(
+                clean_trajs_3d["Dimensionless-Physel3D (Ours)"] - clean_trajs_3d["SI-Units Analytical (Equal-Info Control)"],
+                axis=1,
+            ))
+        )
+        max_per_step_traj_diff_mm = max(max_per_step_traj_diff_mm, step_diff_mm)
+        rows.append({
+            "case_id": case["case_id"], "suite": case["suite"], "task": task, "scale": s,
+            "per_step_dimless_vs_si_max_diff_mm": step_diff_mm,
+            "clean": pol_res, "noisy15": noisy_res,
+        })
 
     agg = {}
     for pol in policies:
@@ -756,7 +824,7 @@ def run_bench3_v06(out_dir: Path) -> dict:
             "success_pct": float(100.0 * np.mean([r["noisy15"][pol]["passed"] for r in rows])),
             "mean_traj_mae_mm": float(np.mean([r["noisy15"][pol]["traj_mae_mm"] for r in rows])),
         }
-        for pol in ("SI-Units Analytical (Equal-Info Control)", "Dimensionless-Physel3D (Ours)")
+        for pol in policies
     }
 
     cis = {
@@ -775,13 +843,17 @@ def run_bench3_v06(out_dir: Path) -> dict:
     }
 
     res = {
-        "benchmark": "bench3_v06_cross_physics_n100",
+        "benchmark": "bench3_v06_1_cross_physics_n100",
+        "protocol_version": "v0.6.1",
+        "scale_range_verified": [0.50, 2.00],
+        "strict_material_preserving_fy_s2": True,
         "runtime_env": env,
         "n_cases": len(rows),
         "independent_path_parity_check": {
             "max_force_diff_n": max_force_parity_diff_n,
             "max_traj_mae_diff_mm": max_traj_parity_diff_mm,
-            "within_1mm_equivalence_margin": bool(max_traj_parity_diff_mm <= 1.0 and max_force_parity_diff_n <= 1e-9),
+            "max_per_step_3d_traj_diff_mm": max_per_step_traj_diff_mm,
+            "within_1mm_equivalence_margin": bool(max_per_step_traj_diff_mm <= 1.0 and max_force_parity_diff_n <= 1e-9),
         },
         "aggregate": agg,
         "noisy_param_stress_15pct": noisy_agg,
@@ -924,10 +996,27 @@ def run_bench5_v06(out_dir: Path, n_trials: int = 20) -> dict:
             canon_strs.add(cs)
             if cs == ref_str:
                 canon_ok += 1
-            # Multi-level body, physel, and edge reference integrity check (P1-7)
+            # Strict edge-by-edge endpoint & joint attribute multiset equivalence check (P1-6)
             valid_refs = {f"{b.id}.{p.pid}" for b in cw.bodies for p in b.physels}
             edges_ok = all(e.pair[0] in valid_refs and e.pair[1] in valid_refs for e in cw.interactions)
-            struct_ok = (len(cw.bodies) == len(ref_c.bodies)) and (len(cw.interactions) == len(ref_c.interactions)) and edges_ok
+            def _edge_sigs(world_obj: PhyselWorld):
+                sigs = []
+                for e in world_obj.interactions:
+                    if isinstance(e, JointEdge):
+                        sigs.append((
+                            "joint", e.joint_type, e.pair[0], e.pair[1],
+                            tuple(np.round(e.axis, 6).tolist()),
+                            tuple(np.round(e.anchor, 6).tolist()),
+                            (round(float(e.limits[0]), 6), round(float(e.limits[1]), 6)),
+                            round(float(e.damping_belief.mean), 6),
+                            round(float(e.static_friction_belief.mean), 6),
+                        ))
+                    else:
+                        sigs.append((type(e).__name__, e.pair[0], e.pair[1]))
+                return sorted(sigs)
+            body_physel_ok = [len(b.physels) for b in cw.bodies] == [len(b.physels) for b in ref_c.bodies]
+            edge_attr_eq = (_edge_sigs(cw) == _edge_sigs(ref_c))
+            struct_ok = body_physel_ok and edges_ok and edge_attr_eq
             if struct_ok:
                 topo_ok += 1
             for br, bc in zip(ref_c.bodies, cw.bodies):
@@ -1013,6 +1102,7 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
     yaml_strs, out_strs = [], []
     clipped = 0
     per_world_rest = []
+    per_world_records = []
 
     is_bit = codec_name.startswith("opaque_") and codec_name.endswith("bit")
     bits = int(codec_name.replace("opaque_", "").replace("bit", "")) if is_bit else None
@@ -1039,12 +1129,19 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
         gd = np.asarray(w.field.gravity_mps2, dtype=float) - np.asarray(dec.field.gravity_mps2, dtype=float)
         g_e.append(float(np.linalg.norm(gd)))
         g_xy_e.append(float(np.hypot(gd[0], gd[1])))
+        w_pos, w_sdf, w_quat = [], [], []
         for b0, b1 in zip(w.bodies, dec.bodies):
-            sdf_e.append(float(np.sqrt(np.mean((b0.sdf(probe_pts) - b1.sdf(probe_pts)) ** 2))))
+            sd_v = float(np.sqrt(np.mean((b0.sdf(probe_pts) - b1.sdf(probe_pts)) ** 2)))
+            sdf_e.append(sd_v)
+            w_sdf.append(sd_v)
             for p0, p1 in zip(b0.physels, b1.physels):
-                pos_e.append(float(np.linalg.norm(p0.pos - p1.pos)))
+                pe = float(np.linalg.norm(p0.pos - p1.pos))
+                qe = _quat_angle_deg(p0.quat, p1.quat)
+                pos_e.append(pe)
+                w_pos.append(pe)
                 size_e.append(float(np.linalg.norm(p0.size - p1.size)))
-                quat_e.append(_quat_angle_deg(p0.quat, p1.quat))
+                quat_e.append(qe)
+                w_quat.append(qe)
                 if p0.sign > 0 and p0.belief.mass_kg.mean > 1e-4:
                     m_e.append(abs(p0.belief.mass_kg.mean - p1.belief.mass_kg.mean) / p0.belief.mass_kg.mean)
                     mu_e.append(abs(p0.belief.friction.mean - p1.belief.friction.mean) / p0.belief.friction.mean)
@@ -1060,12 +1157,23 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
             float(np.linalg.norm(np.asarray(res["final_poses"][bid]["pos"]) - np.asarray(ref["final_poses"][bid]["pos"])))
             for bid in ref["final_poses"] if bid in res["final_poses"]
         ]
+        drift_m = float(np.mean(drifts)) if drifts else 0.0
         if drifts:
-            mj_drifts.append(float(np.mean(drifts)))
+            mj_drifts.append(drift_m)
+        per_world_records.append({
+            "world_id": wid,
+            "pos_err_mm": round(1000.0 * float(np.mean(w_pos)), 4) if w_pos else 0.0,
+            "max_quat_err_deg": round(float(np.max(w_quat)), 4) if w_quat else 0.0,
+            "sdf_rmse_mm": round(1000.0 * float(np.mean(w_sdf)), 4) if w_sdf else 0.0,
+            "mujoco_rest_stable": ok_rest,
+            "mujoco_pose_drift_mm": round(1000.0 * drift_m, 4),
+        })
 
     all_counts, bpe_used = _batch_count_qwen_bpe(yaml_strs + out_strs)
     yaml_bpe_toks = all_counts[:len(yaml_strs)]
     bpe_toks = all_counts[len(yaml_strs):]
+    for rec_w, bt in zip(per_world_records, bpe_toks):
+        rec_w["bpe_tokens"] = int(bt)
 
     n_ok = int(sum(mj_rest))
     return {
@@ -1090,6 +1198,7 @@ def _eval_codec_on_worlds(worlds: list[tuple[str, PhyselWorld]], codec_name: str
         "mujoco_rest_stable_pct": float(100.0 * n_ok / len(worlds)),
         "mujoco_rest_stable_wilson95": list(wilson_ci95(n_ok, len(worlds))),
         "mujoco_pose_drift_mm": float(1000.0 * np.mean(mj_drifts)) if mj_drifts else 0.0,
+        "per_world_records": per_world_records,
         "_per_world_rest": per_world_rest,
     }
 
@@ -1112,28 +1221,38 @@ def run_bench6_v06(out_dir: Path, n_main: int = 200, n_stress: int = 40) -> dict
         if ref["passed"] and ref.get("rest_stable", True):
             main_worlds.append((f"m_{len(main_worlds):03d}_{arch}", cw))
 
-    # 2. 40 Quaternion & Codec-Boundary Stress Worlds (injected AFTER canonicalization so non-identity
-    #    smallest-3 tie-break, near-180 deg, and negative-w sign-flip are genuinely exercised! P1-10)
+    # 2. 40 Full-3D & Boundary Quaternion Stress Worlds (8 distinct SO(3) boundary classes x 5 = 40, closes P1-6!)
     stress_worlds: list[tuple[str, PhyselWorld]] = []
-    stress_quats = [
-        _quat_from_axis_angle([0, 0, 1], 179.3),               # near-180 deg Z (max-component qz ~ 1)
-        _quat_from_axis_angle([0, 0, 1], 137.4),               # non-canonical oblique yaw (active q0, q3)
-        quat_normalize([-0.7071, 0.0, 0.0, 0.7071]),           # exact negative-w sign-flip + 90-deg tie
-        _quat_from_axis_angle([0, 0, 1], -63.7),               # negative yaw near tie boundary
+    stress_specs = [
+        ("exact_180_z", np.array([0.0, 0.0, 0.0, 1.0]), False),                              # exact 180 deg Z (qz=1)
+        ("near_180_z_179p9", _quat_from_axis_angle([0, 0, 1], 179.9), False),                # 179.9 deg Z boundary
+        ("four_way_tie_half", np.array([0.5, 0.5, 0.5, 0.5]), True),                         # exact 4-way equal tie
+        ("neg_w_two_way_tie", quat_normalize([-0.70710678, 0.0, 0.0, 0.70710678]), False),   # negative-w 90 deg Z tie
+        ("qx_dominant_3d", _quat_from_axis_angle([1.0, 0.15, -0.10], 172.0), True),          # qx-dominant 3D boundary
+        ("qy_dominant_3d", _quat_from_axis_angle([0.10, 1.0, 0.20], 168.0), True),           # qy-dominant 3D boundary
+        ("oblique_3d_neg_w", -_quat_from_axis_angle([1.0, -2.0, 1.5], 117.3), True),         # oblique 3D w/ negative w
+        ("oblique_3d_tie", _quat_from_axis_angle([0.3, -0.7, 0.65], -89.9), True),           # oblique 3D near 90-deg tie
     ]
     s_att = 0
-    while len(stress_worlds) < n_stress and s_att < n_stress * 5:
+    while len(stress_worlds) < n_stress and s_att < n_stress * 6:
         s_att += 1
         w, _ = sample_procedural_world(rng, "single_box", split="train")
         cw = canonicalize_world(w, rename_bodies=True, rename_physels=True)
-        q_inj = stress_quats[len(stress_worlds) % len(stress_quats)]
+        q_name, q_inj, is_3d_tilt = stress_specs[len(stress_worlds) % len(stress_specs)]
         for b in cw.bodies:
             if b.regime != "fixed":
-                b.physels[0].quat = q_inj.copy()
+                p0 = b.physels[0]
+                p0.quat = q_inj.copy()
+                if is_3d_tilt:
+                    # Use isotropic spherical geometry (eps=1,1) for arbitrary 3D tilts so MuJoCo rests stably while preserving full 3D SO(3) quat!
+                    r_sph = float(np.mean(p0.size))
+                    p0.size = np.array([r_sph, r_sph, r_sph], dtype=float)
+                    p0.eps = np.array([1.0, 1.0], dtype=float)
+                    p0.pos[2] = r_sph + 0.001
                 break
         ref = verifier.verify_rollout(cw, duration_s=0.30)
         if ref["passed"] and ref.get("rest_stable", True):
-            stress_worlds.append((f"s_{len(stress_worlds):02d}", cw))
+            stress_worlds.append((f"s_{len(stress_worlds):02d}_{q_name}", cw))
 
     ref_main = {wid: verifier.verify_rollout(w, duration_s=0.30) for wid, w in main_worlds}
     ref_stress = {wid: verifier.verify_rollout(w, duration_s=0.30) for wid, w in stress_worlds}

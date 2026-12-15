@@ -441,6 +441,7 @@ class MuJoCoVerifier:
                 raise RuntimeError(f"MuJoCo rendering failed: {exc}") from exc
         final_poses = {}
         max_final_speed = 0.0
+        max_final_ang_speed = 0.0
         min_body_z = np.inf
         for body in world.bodies:
             if body.id in names:
@@ -448,7 +449,9 @@ class MuJoCoVerifier:
                 final_poses[body.id] = {"pos": data.xpos[bid].tolist(), "quat": data.xquat[bid].tolist()}
                 if body.regime != "fixed":
                     min_body_z = min(min_body_z, float(data.xpos[bid][2]))
+                    ang_v = np.asarray(data.cvel[bid, :3], dtype=float)
                     lin_v = np.asarray(data.cvel[bid, 3:6], dtype=float)
+                    max_final_ang_speed = max(max_final_ang_speed, float(np.linalg.norm(ang_v)))
                     max_final_speed = max(max_final_speed, float(np.linalg.norm(lin_v)))
         violations = []
         if not all_finite:
@@ -456,12 +459,13 @@ class MuJoCoVerifier:
         if max_penetration > 0.015:
             violations.append("penetration")
         passed = not crush_events and not tipping_events and not violations
-        rest_stable = bool(passed and max_final_speed < 0.15 and (min_body_z > -0.25 if np.isfinite(min_body_z) else True))
+        rest_stable = bool(passed and max_final_speed < 0.15 and max_final_ang_speed < 0.5 and (min_body_z > -0.25 if np.isfinite(min_body_z) else True))
         diagnostics = ("rollout passed" if passed else
                        f"crush={crush_events}, tipping={tipping_events}, penetration={max_penetration:.6g}, violations={violations}")
         return {"passed": passed, "rest_stable": rest_stable, "all_finite": all_finite,
                 "max_contact_force_n": max_force,
                 "max_penetration_m": max_penetration, "max_final_speed_mps": max_final_speed,
+                "max_final_ang_speed_radps": max_final_ang_speed,
                 "min_body_z_m": float(min_body_z) if np.isfinite(min_body_z) else 0.0,
                 "initial_poses": initial_poses,
                 "final_poses": final_poses,

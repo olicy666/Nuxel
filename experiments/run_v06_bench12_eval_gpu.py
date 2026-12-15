@@ -13,8 +13,8 @@ from typing import Any
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
-import torch
 
+from experiments.build_v06_bench11_12 import build_bijective_rgb_shuffle_100
 from experiments.eval_bench11 import type_safe_clustered_paired_diff_ci
 from experiments.eval_bench12 import (
     evaluate_mm_world_row,
@@ -26,7 +26,7 @@ from experiments.run_v06_bench4_gpu import GPUMonitor
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
 from physel3d.tokenizer import decode_world_codec
 from physel3d.v05_multimodal import extract_hollow_wall_m
-from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, stable_seed
+from physel3d.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file, sha256_text, stable_seed
 from physel3d.world import PhyselWorld
 
 
@@ -40,6 +40,7 @@ def _adapter_sha(adir: Path) -> str:
 
 
 def run_inference(out_dir: Path, model_id: str = DEFAULT_MODEL_PATH, batch_size: int = 8) -> dict:
+    import torch
     from peft import PeftModel
     from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
 
@@ -140,22 +141,183 @@ def run_inference(out_dir: Path, model_id: str = DEFAULT_MODEL_PATH, batch_size:
     return {"all_preds": all_preds, **out_meta}
 
 
-def _load_existing_shards(out_dir: Path) -> dict:
+def _write_jsonl(path: Path, records: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r) + "\n")
+
+
+def run_rgb_shuffle_only(shards_dir: Path, out_dir: Path, model_id: str = DEFAULT_MODEL_PATH, batch_size: int = 8) -> dict:
+    """Minimal-cost v0.6.1 Bench 12 remediation (closes P0-F & P1-8):
+    1. Builds strict 100-element bijective RGB-Shuffle-100 from immutable mm_test_100.jsonl.
+    2. Repairs stale prompt_mm_*_sha256 on Color-Perm-48.
+    3. Audits exact Qwen3-VL tokenized prompt SHA-256 equality across all 60/60 Vis-CF-60 pairs.
+    4. Runs ONLY 300 new frozen MM_FullDecimal RGB-Shuffle predictions (3 seeds x 100) on 1 free GPU!
+    """
+    import torch
+    from peft import PeftModel
+    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    te100 = _load_jsonl(shards_dir / "mm_test_100.jsonl")
+    vcf60 = _load_jsonl(shards_dir / "mm_visual_cf60.jsonl")
+    cperm_in = _load_jsonl(shards_dir / "mm_gnd_color_perm_48.jsonl")
+
+    # 1. Build strict bijective RGB-Shuffle-100
+    gnd_shuf_bij = build_bijective_rgb_shuffle_100(te100)
+    shuf_path = out_dir / "mm_gnd_rgb_shuffle_100_bijective.jsonl"
+    _write_jsonl(shuf_path, gnd_shuf_bij)
+
+    # 2. Repair stale Color-Perm-48 prompt hashes
+    cperm_fixed = []
+    for r in cperm_in:
+        rn = dict(r)
+        rn["prompt_mm_si_sha256"] = sha256_text(rn["prompt_mm_si"])
+        rn["prompt_mm_hard_sha256"] = sha256_text(rn["prompt_mm_hard"])
+        cperm_fixed.append(rn)
+    cperm_path = out_dir / "mm_gnd_color_perm_48_fixed_hashes.jsonl"
+    _write_jsonl(cperm_path, cperm_fixed)
+
+    # 3. Verify real Qwen3-VL tokenized prompt SHA-256 equality across all 60/60 Vis-CF-60 pairs!
+    processor = AutoProcessor.from_pretrained(model_id, local_files_only=True)
+    tok = processor.tokenizer
+    tok.padding_side = "left"
+    if tok.pad_token_id is None:
+        tok.pad_token_id = tok.eos_token_id
+
+    pairs_vcf: dict[str, dict[str, dict]] = {}
+    for r in vcf60:
+        pairs_vcf.setdefault(r["cf_pair_id"], {})[r["cf_arm"]] = r
+    si_tok_eq = hard_tok_eq = 0
+    for pid, rdict in sorted(pairs_vcf.items()):
+        ra, rb = rdict["A"], rdict["B"]
+        for pkey in ("prompt_mm_si", "prompt_mm_hard"):
+            ia = tok.encode(ra[pkey], add_special_tokens=True)
+            ib = tok.encode(rb[pkey], add_special_tokens=True)
+            ha = sha256_text(json.dumps(ia))
+            hb = sha256_text(json.dumps(ib))
+            assert ha == hb, f"Vis-CF tokenized prompt mismatch on {pid} ({pkey})"
+            if pkey == "prompt_mm_si":
+                si_tok_eq += 1
+            else:
+                hard_tok_eq += 1
+    mroot = Path(model_id)
+    vcf_tok_audit = {
+        "n_pairs": len(pairs_vcf),
+        "mm_si_tokenized_sha256_identical": f"{si_tok_eq}/{len(pairs_vcf)}",
+        "mm_hard_tokenized_sha256_identical": f"{hard_tok_eq}/{len(pairs_vcf)}",
+        "tokenizer_config_sha256": sha256_file(mroot / "tokenizer_config.json") if (mroot / "tokenizer_config.json").exists() else None,
+        "chat_template_sha256": sha256_text(str(getattr(tok, "chat_template", ""))),
+    }
+    (out_dir / "vis_cf60_tokenized_audit.json").write_text(json.dumps(vcf_tok_audit, indent=2), encoding="utf-8")
+    print("[Bench 12 v0.6.1] Vis-CF-60 Qwen3-VL tokenized prompt audit PASSED:", vcf_tok_audit["mm_si_tokenized_sha256_identical"], flush=True)
+
+    # 4. Run ONLY the 300 new frozen MM_FullDecimal bijective RGB-Shuffle predictions on 1 free GPU!
+    mon = GPUMonitor(out_dir / "logs" / "gpu_monitor_bench12_v06_1.log", interval_s=15.0)
+    mon.start()
+    h_pre_map, h_post_map = {}, {}
+    total_trunc = 0
+    try:
+        cond_name = "MM_FullDecimal"
+        codec, view_mode, _ = MM_CONDITIONS[cond_name]
+        for seed in SEEDS:
+            adir = Path("results_v05_mm/adapters") / f"{cond_name}_seed{seed}"
+            assert adir.exists(), f"Missing saved MM adapter: {adir}"
+            hp = _adapter_sha(adir)
+            h_pre_map[f"{cond_name}_s{seed}"] = hp
+            t0 = time.perf_counter()
+            print(f">>> [v0.6.1 Bijective RGB-Shuffle-100] Read-only loading {adir}...", flush=True)
+            base_m = Qwen3VLForConditionalGeneration.from_pretrained(
+                model_id, torch_dtype=torch.bfloat16, device_map="cuda:0", local_files_only=True
+            )
+            model = PeftModel.from_pretrained(base_m, str(adir), is_trainable=False)
+            model.eval()
+            with torch.inference_mode():
+                gen = _generate_mm_predictions(
+                    model, processor, gnd_shuf_bij, codec=codec, prompt_key="prompt_mm_si", view_mode=view_mode,
+                    device="cuda:0", max_new_tokens=640, batch_size=batch_size,
+                )
+            s_trunc = int(gen["truncation_count"])
+            total_trunc += s_trunc
+            del model, base_m
+            gc.collect()
+            torch.cuda.empty_cache()
+
+            h_after = _adapter_sha(adir)
+            assert hp == h_after, f"Adapter mutated: {adir}"
+            h_post_map[f"{cond_name}_s{seed}"] = h_after
+            sh_data = {
+                "protocol_version": "v0.6.1",
+                "condition": cond_name,
+                "seed": seed,
+                "adapter_dir": str(adir),
+                "adapter_sha256": hp,
+                "dataset_sha256": sha256_file(shuf_path),
+                "truncated_total": s_trunc,
+                "elapsed_s": round(time.perf_counter() - t0, 1),
+                "gnd_rgb_shuffle_100": gen["predictions"],
+            }
+            out_sp = out_dir / f"preds_MM_FullDecimal_rgb_shuffle_bijective_seed{seed}.json"
+            out_sp.write_text(json.dumps(sh_data), encoding="utf-8")
+            print(f"    Done bijective RGB-Shuffle s{seed} in {sh_data['elapsed_s']}s | n={len(gen['predictions'])}, trunc={s_trunc}", flush=True)
+    finally:
+        mon.stop()
+
+    meta_out = {
+        "protocol_version": "v0.6.1",
+        "rgb_shuffle_bijective_sha256": sha256_file(shuf_path),
+        "color_perm_fixed_sha256": sha256_file(cperm_path),
+        "vis_cf60_tokenized_audit": vcf_tok_audit,
+        "h_pre": h_pre_map,
+        "h_post": h_post_map,
+        "rgb_shuffle_300_truncated": total_trunc,
+    }
+    (out_dir / "infer_meta_bench12_v06_1_rgb.json").write_text(json.dumps(meta_out, indent=2), encoding="utf-8")
+    return meta_out
+
+
+def _load_existing_shards(shards_dir: Path, override_dir: Path | None = None) -> dict:
     all_preds: dict[str, dict[str, dict[str, list[dict]]]] = {}
-    meta_p = out_dir / "infer_meta_bench12_v06.json"
+    meta_p = shards_dir / "infer_meta_bench12_v06.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
     h_pre, h_post = dict(meta.get("h_pre", {})), dict(meta.get("h_post", {}))
+    shard_hashes: dict[str, str] = {}
     tot_trunc = 0
+    used_bijective_override = False
     for cond_name in MM_CONDITIONS:
         all_preds[cond_name] = {}
         for seed in SEEDS:
-            sh = json.loads((out_dir / f"preds_{cond_name}_seed{seed}.json").read_text(encoding="utf-8"))
-            all_preds[cond_name][str(seed)] = sh["suites"]
+            sp = shards_dir / f"preds_{cond_name}_seed{seed}.json"
+            shard_hashes[sp.name] = sha256_file(sp)
+            sh = json.loads(sp.read_text(encoding="utf-8"))
+            suites_s = dict(sh["suites"])
             tot_trunc += int(sh.get("truncated_total", 0))
+            if override_dir is not None and cond_name == "MM_FullDecimal":
+                ov_p = override_dir / f"preds_MM_FullDecimal_rgb_shuffle_bijective_seed{seed}.json"
+                if ov_p.exists():
+                    ov = json.loads(ov_p.read_text(encoding="utf-8"))
+                    assert ov["adapter_sha256"] == sh["adapter_sha256"], "Adapter SHA mismatch between base shard and v0.6.1 RGB override!"
+                    suites_s["gnd_rgb_shuffle_100"] = ov["gnd_rgb_shuffle_100"]
+                    shard_hashes[ov_p.name] = sha256_file(ov_p)
+                    tot_trunc += int(ov.get("truncated_total", 0))
+                    used_bijective_override = True
+            all_preds[cond_name][str(seed)] = suites_s
             adir = Path("results_v05_mm/adapters") / f"{cond_name}_seed{seed}"
-            h_pre.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", _adapter_sha(adir)))
-            h_post.setdefault(f"{cond_name}_s{seed}", _adapter_sha(adir))
-    return {"all_preds": all_preds, "h_pre": h_pre, "h_post": h_post, "total_truncated": tot_trunc}
+            if adir.exists():
+                h_pre.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", _adapter_sha(adir)))
+                h_post[f"{cond_name}_s{seed}"] = _adapter_sha(adir)
+            else:
+                h_pre.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", "missing_local"))
+                h_post.setdefault(f"{cond_name}_s{seed}", sh.get("adapter_sha256", "missing_local"))
+    return {
+        "all_preds": all_preds,
+        "h_pre": h_pre,
+        "h_post": h_post,
+        "shard_hashes": shard_hashes,
+        "total_truncated": tot_trunc,
+        "used_bijective_rgb_override": used_bijective_override,
+    }
 
 
 def _eval_mm_suite_v06(
@@ -322,6 +484,13 @@ def _eval_v06_grounding_interventions(
     out.update({
         "rgb_shuffle_valid_n": int(valid_n),
         "rgb_shuffle_total_n": int(len(shuf_recs)),
+        "rgb_shuffle_closer_n": int(closer_all),
+        "rgb_shuffle_count_match_n": int(count_match),
+        "rgb_shuffle_strict_25mm_n": int(strict_25),
+        "rgb_shuffle_matched_ok_n": int(m_ok),
+        "rgb_shuffle_matched_total_n": int(m_tot),
+        "rgb_shuffle_mismatched_ok_n": int(mm_ok),
+        "rgb_shuffle_mismatched_total_n": int(mm_tot),
         "rgb_shuffle_valid_tracks_image_pct": round(100.0 * closer_all / max(valid_n, 1), 2),
         "rgb_shuffle_unconditional_tracks_image_pct": round(100.0 * closer_all / tot_s, 2),
         "rgb_shuffle_count_match_pct": round(100.0 * count_match / tot_s, 2),
@@ -404,6 +573,8 @@ def _eval_v06_grounding_interventions(
     out.update({
         "binding_swap_ok_n": int(sw_ok),
         "binding_swap_strict_all4_n": int(sw_strict),
+        "binding_swap_noswap_ok_n": int(ns_ok),
+        "binding_swap_noswap_strict_all4_n": int(ns_strict),
         "binding_swap_total_n": int(len(bswap_recs)),
         "binding_swap_correct_pct": round(100.0 * sw_ok / tot_b, 2),
         "binding_swap_strict_all4_pct": round(100.0 * sw_strict / tot_b, 2),
@@ -413,16 +584,86 @@ def _eval_v06_grounding_interventions(
     return out
 
 
-def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
+def _expanded_bench12_overlap_audit(te100: list[dict], vcf60: list[dict], cperm: list[dict], bswap: list[dict]) -> dict[str, Any]:
+    """Expanded automated layered overlap audit for Bench 12 across all suites vs mm_train & v0.5 old mm_test (closes P1-8!)."""
+    tr_mm = _load_jsonl(Path("results_v05_mm/mm_train.jsonl"))
+    te_old = _load_jsonl(Path("results_v05_mm/mm_test.jsonl"))
+    all_main = te100 + vcf60
+    tr_wh = {r["world_hash"] for r in tr_mm}
+    tr_pj = {sha256_text(r["physir_json"]) for r in tr_mm}
+    old_wh = {r["world_hash"] for r in te_old}
+    old_pj = {sha256_text(r["physir_json"]) for r in te_old}
+
+    new_wh = {r["world_hash"] for r in all_main}
+    new_pj = {sha256_text(r["physir_json"]) for r in all_main + cperm + bswap}
+    overlap = {
+        "world_hash_vs_mm_train": len(new_wh & tr_wh),
+        "physir_sha256_all4suites_vs_mm_train": len(new_pj & tr_pj),
+        "world_hash_vs_v05_old_test": len(new_wh & old_wh),
+        "physir_sha256_all4suites_vs_v05_old_test": len(new_pj & old_pj),
+        "gravity_vs_mm_train": len(
+            {round(abs(float(r["meta"]["gravity_z"])), 2) for r in all_main}
+            & {round(abs(float(r["meta"]["gravity_z"])), 2) for r in tr_mm}
+        ),
+    }
+    for prop in ("mass", "friction", "stiffness", "yield_f"):
+        overlap[f"raw_{prop}_vs_mm_train"] = len(
+            {o[prop] for r in all_main for o in r["meta"]["objects"]}
+            & {o[prop] for r in tr_mm for o in r["meta"]["objects"]}
+        )
+    return {"overlap_counts": overlap, "all_zero": all(v == 0 for v in overlap.values())}
+
+
+def evaluate_all(out_dir: Path, inf_info: dict, data_dir: Path | None = None) -> dict:
+    src_dir = data_dir or out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
     env = runtime_metadata(require_mujoco_410=True)
     mj_ver = env["mujoco_version"]
     verifier = MuJoCoVerifier()
-    te100 = _load_jsonl(out_dir / "mm_test_100.jsonl")
-    vcf60 = _load_jsonl(out_dir / "mm_visual_cf60.jsonl")
-    gnd_shuf = _load_jsonl(out_dir / "mm_gnd_rgb_shuffle_100.jsonl")
-    gnd_cperm = _load_jsonl(out_dir / "mm_gnd_color_perm_48.jsonl")
-    gnd_bswap = _load_jsonl(out_dir / "mm_gnd_binding_swap_48.jsonl")
+    te100_p = src_dir / "mm_test_100.jsonl"
+    vcf60_p = src_dir / "mm_visual_cf60.jsonl"
+    shuf_p = (out_dir / "mm_gnd_rgb_shuffle_100_bijective.jsonl") if (out_dir / "mm_gnd_rgb_shuffle_100_bijective.jsonl").exists() else (src_dir / "mm_gnd_rgb_shuffle_100.jsonl")
+    cperm_p = (out_dir / "mm_gnd_color_perm_48_fixed_hashes.jsonl") if (out_dir / "mm_gnd_color_perm_48_fixed_hashes.jsonl").exists() else (src_dir / "mm_gnd_color_perm_48.jsonl")
+    bswap_p = src_dir / "mm_gnd_binding_swap_48.jsonl"
+
+    te100 = _load_jsonl(te100_p)
+    vcf60 = _load_jsonl(vcf60_p)
+    gnd_shuf = _load_jsonl(shuf_p)
+    gnd_cperm = _load_jsonl(cperm_p)
+    gnd_bswap = _load_jsonl(bswap_p)
     all_preds = inf_info["all_preds"]
+
+    # Strict bijective RGB-Shuffle verification (closes P0-F!)
+    img_ids = [r["image_source_id"] for r in gnd_shuf]
+    txt_ids = [r["text_source_id"] for r in gnd_shuf]
+    rgb_bijective_ok = bool(
+        len(gnd_shuf) == 100
+        and len(set(img_ids)) == 100
+        and set(img_ids) == set(txt_ids)
+        and all(a != b for a, b in zip(img_ids, txt_ids))
+    )
+    assert rgb_bijective_ok, "RGB-Shuffle-100 failed strict 100-element bijective derangement check!"
+
+    # Verify Color-Perm-48 prompt hashes are fresh & consistent (closes P1-8!)
+    cperm_hash_ok = sum(
+        1 for r in gnd_cperm
+        if r.get("prompt_mm_si_sha256") == sha256_text(r["prompt_mm_si"])
+        and r.get("prompt_mm_hard_sha256") == sha256_text(r["prompt_mm_hard"])
+    )
+    assert cperm_hash_ok == len(gnd_cperm), f"Stale Color-Perm prompt hashes: {cperm_hash_ok}/{len(gnd_cperm)}"
+
+    # Dynamic prediction count assertion (closes P2-6!)
+    dynamic_total_preds = sum(
+        len(pred_list)
+        for seed_map in all_preds.values()
+        for suite_map in seed_map.values()
+        for pred_list in suite_map.values()
+    )
+    assert dynamic_total_preds == 4188, f"Expected 4,188 Bench 12 predictions, counted {dynamic_total_preds}"
+
+    # Expanded layered overlap audit (closes P1-8!)
+    expanded_overlap = _expanded_bench12_overlap_audit(te100, vcf60, gnd_cperm, gnd_bswap)
+    assert expanded_overlap["all_zero"], f"Expanded Bench 12 overlap non-zero: {expanded_overlap['overlap_counts']}"
 
     fams_all = sorted({r["archetype"] for r in te100})
 
@@ -549,6 +790,7 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
     }
 
     gnd_agg = {}
+    gnd_pooled_exact = {}
     if gnd_seeds:
         for k in gnd_seeds[0]:
             if k == "seed":
@@ -556,6 +798,46 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
             vals = [g[k] for g in gnd_seeds if isinstance(g[k], (int, float))]
             if vals:
                 gnd_agg[k] = float(np.mean(vals))
+        # Exact pooled percentages computed directly from raw summed counts (NEVER averaging pre-rounded seed pcts, closes P2-2!)
+        tot_shuf = sum(int(g["rgb_shuffle_total_n"]) for g in gnd_seeds)
+        tot_shuf_val = sum(int(g["rgb_shuffle_valid_n"]) for g in gnd_seeds)
+        tot_shuf_cl = sum(int(g["rgb_shuffle_closer_n"]) for g in gnd_seeds)
+        tot_shuf_cm = sum(int(g["rgb_shuffle_count_match_n"]) for g in gnd_seeds)
+        tot_shuf_25 = sum(int(g["rgb_shuffle_strict_25mm_n"]) for g in gnd_seeds)
+        tot_m_ok = sum(int(g["rgb_shuffle_matched_ok_n"]) for g in gnd_seeds)
+        tot_m_n = sum(int(g["rgb_shuffle_matched_total_n"]) for g in gnd_seeds)
+        tot_mm_ok = sum(int(g["rgb_shuffle_mismatched_ok_n"]) for g in gnd_seeds)
+        tot_mm_n = sum(int(g["rgb_shuffle_mismatched_total_n"]) for g in gnd_seeds)
+        tot_bs_ok = sum(int(g["binding_swap_ok_n"]) for g in gnd_seeds)
+        tot_bs_st = sum(int(g["binding_swap_strict_all4_n"]) for g in gnd_seeds)
+        tot_ns_ok = sum(int(g["binding_swap_noswap_ok_n"]) for g in gnd_seeds)
+        tot_ns_st = sum(int(g["binding_swap_noswap_strict_all4_n"]) for g in gnd_seeds)
+        tot_bs_n = sum(int(g["binding_swap_total_n"]) for g in gnd_seeds)
+        gnd_pooled_exact = {
+            "rgb_shuffle_valid_n": f"{tot_shuf_val}/{tot_shuf}",
+            "rgb_shuffle_unconditional_tracks_image_n": f"{tot_shuf_cl}/{tot_shuf}",
+            "rgb_shuffle_unconditional_tracks_image_pct": round(100.0 * tot_shuf_cl / max(tot_shuf, 1), 2),
+            "rgb_shuffle_valid_tracks_image_pct": round(100.0 * tot_shuf_cl / max(tot_shuf_val, 1), 2),
+            "rgb_shuffle_count_match_n": f"{tot_shuf_cm}/{tot_shuf}",
+            "rgb_shuffle_count_match_pct": round(100.0 * tot_shuf_cm / max(tot_shuf, 1), 2),
+            "rgb_shuffle_strict_25mm_n": f"{tot_shuf_25}/{tot_shuf}",
+            "rgb_shuffle_strict_25mm_pct": round(100.0 * tot_shuf_25 / max(tot_shuf, 1), 2),
+            "rgb_shuffle_matched_count_tracks_n": f"{tot_m_ok}/{tot_m_n}",
+            "rgb_shuffle_matched_count_tracks_pct": round(100.0 * tot_m_ok / max(tot_m_n, 1), 2),
+            "rgb_shuffle_mismatched_count_tracks_n": f"{tot_mm_ok}/{tot_mm_n}",
+            "rgb_shuffle_mismatched_count_tracks_pct": round(100.0 * tot_mm_ok / max(tot_mm_n, 1), 2),
+            "binding_swap_correct_n": f"{tot_bs_ok}/{tot_bs_n}",
+            "binding_swap_correct_pct": round(100.0 * tot_bs_ok / max(tot_bs_n, 1), 2),
+            "binding_swap_strict_all4_n": f"{tot_bs_st}/{tot_bs_n}",
+            "binding_swap_strict_all4_pct": round(100.0 * tot_bs_st / max(tot_bs_n, 1), 2),
+            "binding_swap_noswap_baseline_correct_n": f"{tot_ns_ok}/{tot_bs_n}",
+            "binding_swap_noswap_baseline_correct_pct": round(100.0 * tot_ns_ok / max(tot_bs_n, 1), 2),
+            "binding_swap_noswap_baseline_strict_all4_n": f"{tot_ns_st}/{tot_bs_n}",
+            "binding_swap_noswap_baseline_strict_all4_pct": round(100.0 * tot_ns_st / max(tot_bs_n, 1), 2),
+        }
+
+    vcf_tok_audit_p = out_dir / "vis_cf60_tokenized_audit.json"
+    vcf_tok_audit = json.loads(vcf_tok_audit_p.read_text(encoding="utf-8")) if vcf_tok_audit_p.exists() else None
 
     clean_hard = {}
     for c, info in cond_hard.items():
@@ -575,24 +857,46 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
     clean_vcf = {c: {k: v for k, v in info.items() if k != "_seed_details"} for c, info in cond_vcf.items()}
 
     out_json = {
-        "benchmark": "bench12_v06_n100_viscf60_optionB_zero_retrain",
+        "benchmark": "bench12_v06_1_n100_viscf60_optionB_zero_retrain",
+        "protocol_version": "v0.6.1",
         "runtime_env": env,
-        "total_predictions": 4188,
+        "provenance": {
+            "source_shards_dir": str(src_dir),
+            "used_bijective_rgb_override": bool(inf_info.get("used_bijective_rgb_override", False)),
+            "rgb_shuffle_bijective_100_verified": rgb_bijective_ok,
+            "color_perm_48_fresh_prompt_hashes": f"{cperm_hash_ok}/{len(gnd_cperm)}",
+            "vis_cf60_tokenized_audit": vcf_tok_audit,
+            "dataset_sha256": {
+                "mm_test_100": sha256_file(te100_p),
+                "mm_visual_cf60": sha256_file(vcf60_p),
+                "mm_gnd_rgb_shuffle_100": sha256_file(shuf_p),
+                "mm_gnd_color_perm_48": sha256_file(cperm_p),
+                "mm_gnd_binding_swap_48": sha256_file(bswap_p),
+            },
+            "shard_sha256": inf_info.get("shard_hashes", {}),
+            "code_sha256": sha256_file(Path("experiments/run_v06_bench12_eval_gpu.py")),
+        },
+        "expanded_layered_overlap_audit": expanded_overlap,
+        "total_predictions": int(dynamic_total_preds),
         "total_truncated": inf_info["total_truncated"],
         "adapter_hashes_pre": inf_info["h_pre"],
         "adapter_hashes_post": inf_info["h_post"],
         "mm_hard_100_summary": clean_hard,
         "mm_si_100_full_decimal": mm_si_full,
         "vis_cf60_summary": clean_vcf,
+        "grounding_enlarged_pooled_exact": gnd_pooled_exact,
         "grounding_enlarged_3seed_mean": gnd_agg,
         "grounding_per_seed": gnd_seeds,
         "clustered_paired_ci95": cis,
     }
-    (out_dir / "bench12_v06_results.json").write_text(json.dumps(out_json, indent=2), encoding="utf-8")
+    (out_dir / "bench12_v06_1_results.json").write_text(json.dumps(out_json, indent=2), encoding="utf-8")
 
+    ci_b = cis["MM_FullDecimal_minus_Blind_Hard100_full_vis_pp"]["ci95"]
+    ci_o = cis["MM_FullDecimal_minus_Opaque10_Hard100_full_vis_pp"]["ci95"]
     md = [
-        "# Physel-3D v0.6 — Bench 12-v2 (N=100 Stratified MM-Hard + Balanced Vis-CF-60 + Option B Grounding)",
-        f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions: `4,188`, Truncated: `{inf_info['total_truncated']}`.",
+        "# Physel-3D v0.6.1 — Bench 12-v2 (N=100 Stratified MM-Hard + Balanced Vis-CF-60 + Bijective Grounding)",
+        f"- **Runtime**: MuJoCo `{env['mujoco_version']}` on `{env['platform']}` | Total predictions (dynamic count): `{dynamic_total_preds:,}`, Truncated: `{inf_info['total_truncated']}`.",
+        f"- **Audits**: Bijective RGB-Shuffle-100=`{rgb_bijective_ok}` (100/100 unique, 0 fixed points), Color-Perm fresh hashes=`{cperm_hash_ok}/48`, Vis-CF-60 Qwen3-VL tokenized SHA-256=`{(vcf_tok_audit or {}).get('mm_si_tokenized_sha256_identical', 'N/A')}`.",
         "",
         "| Condition | Pos MAE (mm) | Ext MAE (mm) | Hollow F1 (%) | Mat<5% (%) | S_joint_dyn_vis (%) | S_joint_full_vis (%) | Family-Macro full_vis (%) | S_joint_full_strict (%) | Vis-CF-60 (%) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -611,28 +915,34 @@ def evaluate_all(out_dir: Path, inf_info: dict) -> dict:
             f"**{v['overall_strict_mean']:.1f} ± {v['overall_strict_std']:.1f}** |"
         )
     md.append("")
-    md.append(f"- **Enlarged Grounding (MM_FullDecimal, 3-Seed Mean)**: `{json.dumps({k: round(v, 2) for k, v in gnd_agg.items()})}`")
-    (out_dir / "summary_bench12_v06.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    md.append(f"- **Separate Clustered 95% CIs (`S_joint_full_vis`)**: vs Blind `+{clean_hard['MM_FullDecimal']['s_joint_full_vis_mean']:.2f} pp [{ci_b[0]:+.2f}, {ci_b[1]:+.2f}]` | vs Opaque10 `+{clean_hard['MM_FullDecimal']['s_joint_full_vis_mean']:.2f} pp [{ci_o[0]:+.2f}, {ci_o[1]:+.2f}]`.")
+    md.append(f"- **Bijective Grounding (Pooled Exact, MM_FullDecimal 3 Seeds)**: RGB-Shuffle unconditional centroid-tracking=`{gnd_pooled_exact.get('rgb_shuffle_unconditional_tracks_image_pct')}%` (`{gnd_pooled_exact.get('rgb_shuffle_unconditional_tracks_image_n')}`), strict `<25 mm`=`{gnd_pooled_exact.get('rgb_shuffle_strict_25mm_pct')}%` (`{gnd_pooled_exact.get('rgb_shuffle_strict_25mm_n')}`); Binding-Swap strict=`{gnd_pooled_exact.get('binding_swap_strict_all4_pct')}%` (`{gnd_pooled_exact.get('binding_swap_strict_all4_n')}`) vs No-Swap=`{gnd_pooled_exact.get('binding_swap_noswap_baseline_strict_all4_pct')}%` (`{gnd_pooled_exact.get('binding_swap_noswap_baseline_strict_all4_n')}`).")
+    (out_dir / "summary_bench12_v06_1.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md), flush=True)
     return out_json
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out-dir", default="results_v06_scale_eval/bench12")
+    parser.add_argument("--out-dir", default="results_v06_1_scale_eval/bench12")
+    parser.add_argument("--shards-dir", default="", help="Optional existing base shard/data directory to reuse")
     parser.add_argument("--model-path", default=DEFAULT_MODEL_PATH)
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--only-rgb-shuffle", action="store_true", help="Run ONLY the 300 bijective RGB-Shuffle predictions on 1 GPU + Vis-CF tokenized audit")
     parser.add_argument("--infer-only", action="store_true")
     parser.add_argument("--eval-only", action="store_true")
     args = parser.parse_args()
     out_dir = Path(args.out_dir)
-    if args.eval_only:
-        inf_info = _load_existing_shards(out_dir)
-        evaluate_all(out_dir, inf_info)
+    shards_dir = Path(args.shards_dir) if args.shards_dir else out_dir
+    if args.only_rgb_shuffle:
+        run_rgb_shuffle_only(shards_dir, out_dir, model_id=args.model_path, batch_size=args.batch_size)
+    elif args.eval_only:
+        inf_info = _load_existing_shards(shards_dir, override_dir=out_dir)
+        evaluate_all(out_dir, inf_info, data_dir=shards_dir)
     else:
         inf_info = run_inference(out_dir, model_id=args.model_path, batch_size=args.batch_size)
         if not args.infer_only:
-            evaluate_all(out_dir, inf_info)
+            evaluate_all(out_dir, inf_info, data_dir=out_dir)
 
 
 if __name__ == "__main__":

@@ -69,7 +69,7 @@ def runtime_metadata(require_mujoco_410: bool = False) -> dict[str, Any]:
 
 
 def wilson_ci95(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
-    """Boundary-safe Wilson score confidence interval (in %) for k successes out of n."""
+    """Boundary-safe approximate Wilson score confidence interval (in %) for k independent successes out of n."""
     if n <= 0:
         return (0.0, 0.0)
     z = float(norm.ppf(1.0 - alpha / 2.0))
@@ -81,7 +81,11 @@ def wilson_ci95(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
 
 
 def exact_mcnemar(a_ok: Sequence[bool], b_ok: Sequence[bool]) -> dict[str, Any]:
-    """Exact two-sided McNemar test + Newcombe-style paired proportion CI (in pp)."""
+    """Exact two-sided binomial McNemar test + Newcombe (1998) Method 10 approximate paired-proportion CI (in pp).
+
+    Note: The Newcombe-style score CI uses a continuity-corrected phi correlation estimate and is an
+    approximate confidence interval rather than an exact inversion of the discrete binomial McNemar test.
+    """
     a = np.asarray(a_ok, dtype=bool)
     b = np.asarray(b_ok, dtype=bool)
     assert len(a) == len(b) and len(a) > 0
@@ -193,6 +197,31 @@ def paired_bootstrap_ci(
         "mean_diff": mean_diff,
         "ci95": [float(lo), float(hi)],
         "excludes_zero": bool(lo > 0.0 or hi < 0.0),
+    }
+
+
+def cluster_bootstrap_mean_ci95(
+    vals: Sequence[float],
+    clusters: Sequence[str],
+    n_boot: int = 10000,
+    seed: int = 202606,
+) -> dict[str, Any]:
+    """Cluster-resampled percentile bootstrap 95% CI for a single-method mean (handles correlated twin pairs)."""
+    arr = np.asarray(vals, dtype=float)
+    cl_arr = np.asarray(clusters)
+    assert len(arr) == len(cl_arr) and len(arr) > 0
+    uniq = list(dict.fromkeys(cl_arr.tolist()))
+    cl_means = np.array([float(np.mean(arr[cl_arr == c])) for c in uniq], dtype=float)
+    n_cl = len(cl_means)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_cl, size=(n_boot, n_cl))
+    boot = np.mean(cl_means[idx], axis=1)
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    return {
+        "n_clusters": int(n_cl),
+        "n_obs": int(len(arr)),
+        "mean": float(np.mean(cl_means)),
+        "ci95": [float(lo), float(hi)],
     }
 
 

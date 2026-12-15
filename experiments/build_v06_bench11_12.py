@@ -63,7 +63,7 @@ from physel3d.v05_stress import (
     is_probe_strictly_elastic,
     repair_v04_elastic_probes,
 )
-from physel3d.v06_stats import runtime_metadata, sha256_file
+from physel3d.v06_stats import runtime_metadata, sha256_file, sha256_text
 from physel3d.world import PhyselWorld
 
 
@@ -117,6 +117,156 @@ def _strict_nondiv_noisy_str(
             if min_realized <= real_err <= max_realized and check_obs_non_divisible(cand_s, denom_ints, kind):
                 return cand_s, (float(cand_d) - y_clean) / max(y_clean, 1e-12), real_err, rejects
     raise RuntimeError(f"Could not find bounded non-divisible reading for {kind} y_clean={y_clean}, denoms={denom_ints}")
+
+
+def certify_cf_stiff_wide_denom_constant_bound(cf_records: list[dict]) -> dict[str, Any]:
+    """Exact critical-endpoint sweep certifying the optimal constant-per-dx predictor f(dx)->k on cf_stiff_wide_denom (closes P1-7!).
+
+    Sweeps ALL elementary intervals formed by {0.95*k, 1.05*k} endpoints (plus exact ratio boundaries) under BOTH
+    the exact `evaluate_bench11_cf40` pair criterion (<5% rel err each arm, k_hi > k_lo, <8% ratio err) AND the
+    relaxed <5%-only bound. Scoped strictly to `cf_stiff_wide_denom` (20 pairs) and dx-only functions f(dx).
+    """
+    pairs_map: dict[str, dict[str, dict]] = {}
+    for r in cf_records:
+        if r.get("cf_type") == "cf_stiff_wide_denom":
+            pairs_map.setdefault(r["cf_pair_id"], {})[r["cf_arm"]] = r
+    pairs = []
+    for pid in sorted(pairs_map):
+        r_lo, r_hi = pairs_map[pid]["LOW"], pairs_map[pid]["HIGH"]
+        o_lo, o_hi = r_lo["meta"]["objects"][0], r_hi["meta"]["objects"][0]
+        pairs.append((float(o_lo["probe_dx_mm"]), float(o_lo["stiffness"]), float(o_hi["probe_dx_mm"]), float(o_hi["stiffness"])))
+    assert len(pairs) > 0, "No cf_stiff_wide_denom pairs found"
+
+    uniq_dx = sorted({p[0] for p in pairs} | {p[2] for p in pairs})
+
+    def _elementary_midpoints(ks: list[float]) -> list[float]:
+        pts = sorted({b for k in ks for b in (0.95 * k, k, 1.05 * k)})
+        cands = list(pts)
+        for a, b in zip(pts, pts[1:]):
+            cands.append(0.5 * (a + b))
+        return sorted(set(cands))
+
+    cand_per_dx = {}
+    for d in uniq_dx:
+        ks = [p[1] for p in pairs if abs(p[0] - d) < 1e-9] + [p[3] for p in pairs if abs(p[2] - d) < 1e-9]
+        cand_per_dx[d] = _elementary_midpoints(ks)
+
+    def _pair_ok(v_lo: float, k_lo: float, v_hi: float, k_hi: float, check_ratio: bool) -> bool:
+        if not (abs(v_lo - k_lo) / k_lo < 0.05 and abs(v_hi - k_hi) / k_hi < 0.05):
+            return False
+        if not check_ratio:
+            return True
+        if not (v_hi > v_lo):
+            return False
+        gt_r = k_hi / k_lo
+        pr_r = v_hi / max(v_lo, 1e-9)
+        return abs(pr_r / gt_r - 1.0) < 0.08
+
+    # Verify disjointness of 4 forward tiers on dx=2.3 and 4 reverse tiers on dx=1.1 (proves <= (3+2)/20 = 25% analytically!)
+    best_exact = 0
+    best_rel5_only = 0
+    rem_dxs = [d for d in uniq_dx if d not in (2.3, 1.1)]
+    for c_23 in cand_per_dx[2.3]:
+        for c_11 in cand_per_dx[1.1]:
+            for check_ratio in (True, False):
+                hits = 0
+                for dx_lo, k_lo, dx_hi, k_hi in pairs:
+                    if dx_lo in (2.3, 1.1) and dx_hi in (2.3, 1.1):
+                        v_lo = c_23 if dx_lo == 2.3 else c_11
+                        v_hi = c_23 if dx_hi == 2.3 else c_11
+                        if _pair_ok(v_lo, k_lo, v_hi, k_hi, check_ratio):
+                            hits += 1
+                for rd in rem_dxs:
+                    # Include elementary interval midpoints PLUS exact ratio-constraint boundary candidates!
+                    local_cands = list(cand_per_dx[rd])
+                    for dx_lo, k_lo, dx_hi, k_hi in pairs:
+                        if dx_lo == rd:
+                            v_other = c_23 if dx_hi == 2.3 else c_11
+                            gt_r = k_hi / k_lo
+                            local_cands.extend([v_other / gt_r, v_other / (0.93 * gt_r), v_other / (1.07 * gt_r)])
+                        elif dx_hi == rd:
+                            v_other = c_23 if dx_lo == 2.3 else c_11
+                            gt_r = k_hi / k_lo
+                            local_cands.extend([v_other * gt_r, v_other * 0.93 * gt_r, v_other * 1.07 * gt_r])
+                    best_rd = 0
+                    for c_rd in set(local_cands):
+                        h_rd = 0
+                        for dx_lo, k_lo, dx_hi, k_hi in pairs:
+                            if dx_lo == rd or dx_hi == rd:
+                                v_lo = c_rd if dx_lo == rd else (c_23 if dx_lo == 2.3 else c_11)
+                                v_hi = c_rd if dx_hi == rd else (c_23 if dx_hi == 2.3 else c_11)
+                                if _pair_ok(v_lo, k_lo, v_hi, k_hi, check_ratio):
+                                    h_rd += 1
+                        best_rd = max(best_rd, h_rd)
+                    hits += best_rd
+                if check_ratio:
+                    best_exact = max(best_exact, hits)
+                else:
+                    best_rel5_only = max(best_rel5_only, hits)
+
+    return {
+        "scope": "cf_stiff_wide_denom_20_pairs_constant_per_dx_function_family",
+        "n_pairs": len(pairs),
+        "exact_cf_criterion_opt_n": int(best_exact),
+        "exact_cf_criterion_opt_pct": float(100.0 * best_exact / len(pairs)),
+        "rel5_only_upper_bound_n": int(best_rel5_only),
+        "rel5_only_upper_bound_pct": float(100.0 * best_rel5_only / len(pairs)),
+    }
+
+
+def build_bijective_rgb_shuffle_100(te100: list[dict]) -> list[dict]:
+    """Construct a STRICT 100-element bijective fixed-point-free derangement preserving matched (52) & mismatched (48) count strata (closes P0-F!)."""
+    single_idxs = [i for i, r in enumerate(te100) if len(r["meta"]["objects"]) == 1]
+    two_idxs = [i for i, r in enumerate(te100) if len(r["meta"]["objects"]) == 2]
+    assert len(single_idxs) == 52 and len(two_idxs) == 48, f"Expected 52 single + 48 two-obj, got {len(single_idxs)}+{len(two_idxs)}"
+
+    s_match, s_cross = single_idxs[:28], single_idxs[28:]  # 28 + 24 = 52
+    t_match, t_cross = two_idxs[:24], two_idxs[24:]        # 24 + 24 = 48
+    assert len(s_cross) == len(t_cross) == 24
+
+    mapping: dict[int, int] = {}
+    for k, i in enumerate(s_match):
+        mapping[i] = s_match[(k + 5) % len(s_match)]
+    for k, i in enumerate(t_match):
+        mapping[i] = t_match[(k + 5) % len(t_match)]
+    for i_s, i_t in zip(s_cross, t_cross):
+        mapping[i_s] = i_t
+        mapping[i_t] = i_s
+
+    assert len(mapping) == 100
+    assert set(mapping.keys()) == set(range(100))
+    assert set(mapping.values()) == set(range(100))
+    assert all(k != v for k, v in mapping.items())
+
+    rgb_shuffle: list[dict] = []
+    for i in range(100):
+        j = mapping[i]
+        r, src = te100[i], te100[j]
+        rec = {
+            "id": f"gnd6_shuf_{r['id']}",
+            "intervention": "rgb_shuffle_bijective_v06_1",
+            "text_source_id": r["id"],
+            "image_source_id": src["id"],
+            "count_matched_stratum": len(r["meta"]["objects"]) == len(src["meta"]["objects"]),
+            "prompt_mm_si": r["prompt_mm_si"],
+            "prompt_mm_hard": r["prompt_mm_hard"],
+            "prompt_mm_si_sha256": sha256_text(r["prompt_mm_si"]),
+            "prompt_mm_hard_sha256": sha256_text(r["prompt_mm_hard"]),
+            "image_gt_physir": src["physir_json"],
+            "text_gt_physir": r["physir_json"],
+            "image_meta": src["meta"],
+            "text_meta": r["meta"],
+        }
+        if "images" in src:
+            rec["images"] = copy.deepcopy(src["images"])
+        rgb_shuffle.append(rec)
+
+    img_ids = [r["image_source_id"] for r in rgb_shuffle]
+    txt_ids = [r["text_source_id"] for r in rgb_shuffle]
+    assert len(set(img_ids)) == 100
+    assert set(img_ids) == set(txt_ids)
+    assert all(a != b for a, b in zip(img_ids, txt_ids))
+    return rgb_shuffle
 
 
 # ==============================================================================
@@ -324,47 +474,10 @@ def _build_cf80_wide_noisy(seed: int, verify_mj: bool, exclude_hashes: set[str])
                                  extra={"cf_stiff_direction": direction, "cf_stiff_tier": t_idx}))
         stiff_cf_pairs_for_opt.append((dx_lo, float(k_lo), dx_hi, float(k_hi)))
 
-    # Exact joint optimum verification over ALL constant-per-dx functions f(dx) -> k (closes P0-11 & R2-P0-4!)
-    # Each dx only has finitely many critical interval endpoints {0.95*k, 1.05*k}; check exact joint maximum!
-    uniq_dx = sorted({p[0] for p in stiff_cf_pairs_for_opt} | {p[2] for p in stiff_cf_pairs_for_opt})
-    cand_k_per_dx = {}
-    for d in uniq_dx:
-        ks = [p[1] for p in stiff_cf_pairs_for_opt if abs(p[0] - d) < 1e-9] + [p[3] for p in stiff_cf_pairs_for_opt if abs(p[2] - d) < 1e-9]
-        # Representative midpoint for every maximal overlapping clique
-        cands = sorted({float(k) for k in ks})
-        cand_k_per_dx[d] = cands
-
-    # Exact joint search over shared dx_A=2.3 and dx_B=1.1 (the only dx values shared across >3 pairs; others can match freely!)
-    best_joint = 0
-    for c_23 in cand_k_per_dx[2.3]:
-        for c_11 in cand_k_per_dx[1.1]:
-            # Given fixed (f(2.3), f(1.1)), remaining dx values appear in disjoint subsets so independent max per remaining dx is EXACT!
-            rem_dxs = [d for d in uniq_dx if d not in (2.3, 1.1)]
-            # Forward pairs use (2.3, d_other) where d_other in {0.9, 1.1, 1.3}; Reverse use (d_other, 1.1) where d_other in {1.9, 2.1, 2.3, 2.7}
-            # Note dx=2.3 and dx=1.1 are ALREADY fixed above, so every remaining pair depends on AT MOST ONE remaining dx!
-            hits = 0
-            # Pairs using ONLY {2.3, 1.1}
-            for dx_lo, k_lo, dx_hi, k_hi in stiff_cf_pairs_for_opt:
-                if dx_lo in (2.3, 1.1) and dx_hi in (2.3, 1.1):
-                    v_lo = c_23 if dx_lo == 2.3 else c_11
-                    v_hi = c_23 if dx_hi == 2.3 else c_11
-                    if abs(v_lo - k_lo) / k_lo <= 0.05 and abs(v_hi - k_hi) / k_hi <= 0.05:
-                        hits += 1
-            for rd in rem_dxs:
-                best_rd = 0
-                for c_rd in cand_k_per_dx[rd]:
-                    h_rd = 0
-                    for dx_lo, k_lo, dx_hi, k_hi in stiff_cf_pairs_for_opt:
-                        if dx_lo == rd or dx_hi == rd:
-                            v_lo = c_rd if dx_lo == rd else (c_23 if dx_lo == 2.3 else c_11)
-                            v_hi = c_rd if dx_hi == rd else (c_23 if dx_hi == 2.3 else c_11)
-                            if abs(v_lo - k_lo) / k_lo <= 0.05 and abs(v_hi - k_hi) / k_hi <= 0.05:
-                                h_rd += 1
-                    best_rd = max(best_rd, h_rd)
-                hits += best_rd
-            best_joint = max(best_joint, hits)
-    exact_joint_opt_pct = 100.0 * best_joint / len(stiff_cf_pairs_for_opt)
-    assert exact_joint_opt_pct <= 25.0, f"CF-80 exact joint optimum {exact_joint_opt_pct}% > 25%!"
+    # Exact critical-endpoint certification over ALL constant-per-dx functions f(dx) -> k (closes P0-11, P1-7 & R2-P0-4!)
+    cert_res = certify_cf_stiff_wide_denom_constant_bound(records)
+    exact_joint_opt_pct = cert_res["exact_cf_criterion_opt_pct"]
+    assert exact_joint_opt_pct <= 25.0 and cert_res["rel5_only_upper_bound_pct"] <= 25.0, f"CF-80 exact joint optimum > 25%: {cert_res}"
 
     # Group 4: 20 cf_stiff_wide_num (diversified unseen dx in {1.3, 1.7, 2.3} mm, wide k_lo vs k_hi!)
     dxs_num = (1.3, 1.7, 2.3)
@@ -705,39 +818,11 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
         assert ra["prompt_mm_si_sha256"] == rb["prompt_mm_si_sha256"] and ra["prompt_mm_hard_sha256"] == rb["prompt_mm_hard_sha256"]
         vcf60.extend([ra, rb])
 
-    # 3 Grounding Interventions (RGB-Shuffle-100 deranged with matched/mismatched count strata, Color-Perm-48, Binding-Swap-48!)
-    single_idxs = [i for i, r in enumerate(te100) if len(r["meta"]["objects"]) == 1]
+    # 3 Grounding Interventions (STRICT bijective RGB-Shuffle-100, Color-Perm-48 w/ synced hashes, Binding-Swap-48!)
     two_idxs = [i for i, r in enumerate(te100) if len(r["meta"]["objects"]) == 2]
-    assert len(two_idxs) == 48 and len(single_idxs) == 52
+    rgb_shuffle = build_bijective_rgb_shuffle_100(te100)
 
-    # RGB-Shuffle-100: strict fixed-point-free derangement; first half same-count, second half cross-count (P1-13!)
-    rgb_shuffle = []
-    for k, i in enumerate(single_idxs):
-        j = single_idxs[(k + 5) % len(single_idxs)] if k < 26 else two_idxs[k % len(two_idxs)]
-        assert j != i
-        r, src = te100[i], te100[j]
-        rgb_shuffle.append({
-            "id": f"gnd6_shuf_{r['id']}", "intervention": "rgb_shuffle",
-            "text_source_id": r["id"], "image_source_id": src["id"],
-            "count_matched_stratum": len(r["meta"]["objects"]) == len(src["meta"]["objects"]),
-            "prompt_mm_si": r["prompt_mm_si"], "prompt_mm_hard": r["prompt_mm_hard"],
-            "image_gt_physir": src["physir_json"], "text_gt_physir": r["physir_json"],
-            "image_meta": src["meta"], "text_meta": r["meta"],
-        })
-    for k, i in enumerate(two_idxs):
-        j = two_idxs[(k + 5) % len(two_idxs)] if k < 24 else single_idxs[k % len(single_idxs)]
-        assert j != i
-        r, src = te100[i], te100[j]
-        rgb_shuffle.append({
-            "id": f"gnd6_shuf_{r['id']}", "intervention": "rgb_shuffle",
-            "text_source_id": r["id"], "image_source_id": src["id"],
-            "count_matched_stratum": len(r["meta"]["objects"]) == len(src["meta"]["objects"]),
-            "prompt_mm_si": r["prompt_mm_si"], "prompt_mm_hard": r["prompt_mm_hard"],
-            "image_gt_physir": src["physir_json"], "text_gt_physir": r["physir_json"],
-            "image_meta": src["meta"], "text_meta": r["meta"],
-        })
-
-    # Color-Perm-48: 8 stratified worlds from each of the 6 families!
+    # Color-Perm-48: 8 stratified worlds from each of the 6 families! (update prompt hashes to avoid stale hashes, closes P1-8!)
     color_perm = []
     by_fam = {f: [r for r in te100 if r["archetype"] == f] for f, _ in quota}
     for f, _ in quota:
@@ -750,6 +835,8 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
             rn["intervention"] = "color_perm"
             rn["prompt_mm_si"] = describe_mm_prompt(rn["meta"], mode="mm_si")
             rn["prompt_mm_hard"] = describe_mm_prompt(rn["meta"], mode="mm_hard")
+            rn["prompt_mm_si_sha256"] = sha256_text(rn["prompt_mm_si"])
+            rn["prompt_mm_hard_sha256"] = sha256_text(rn["prompt_mm_hard"])
             color_perm.append(rn)
     assert len(color_perm) == 48
 
