@@ -19,8 +19,6 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from pathlib import Path
 from typing import Any
 
-os.environ["CUDA_VISIBLE_DEVICES"] = ""
-
 import numpy as np
 
 from physel3d.bridges.mujoco_bridge import MuJoCoVerifier
@@ -952,6 +950,7 @@ def build_bench12_v06(out_dir: Path, samples: int = 16, workers: int = 12, verif
 
 
 def main():
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-root", default="results_v06_scale_eval")
     parser.add_argument("--workers", type=int, default=12)
