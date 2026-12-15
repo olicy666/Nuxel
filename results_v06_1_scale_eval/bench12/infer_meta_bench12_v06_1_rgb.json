@@ -1,0 +1,23 @@
+{
+  "protocol_version": "v0.6.1",
+  "rgb_shuffle_bijective_sha256": "2c0a9f31259488d881d0cb59fcaad99572938ea3d92793d230d9dfbf980b4d86",
+  "color_perm_fixed_sha256": "7a61903b0176ccb6c0a9d460207441ab33f743238ee7ff87bf6ad3e665a072f5",
+  "vis_cf60_tokenized_audit": {
+    "n_pairs": 60,
+    "mm_si_tokenized_sha256_identical": "60/60",
+    "mm_hard_tokenized_sha256_identical": "60/60",
+    "tokenizer_config_sha256": "c2da771801886ad9ae98181793ffd3dfb7f1af30f6f7c6a4e15d7dbba52e2399",
+    "chat_template_sha256": "3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4"
+  },
+  "h_pre": {
+    "MM_FullDecimal_s42": "5be94cb741fcc55a21dde1b2a567a89742bf07ec117bbf4ebf7175942b3c955c",
+    "MM_FullDecimal_s123": "3fd31a29a34f9c86eb59c7a1081d94c6478ec7f15593bfc325c563db0713cebb",
+    "MM_FullDecimal_s2026": "d117328baced69580aee8d5ac608f58f6cdca046a982ea1195b5582f38cb2b39"
+  },
+  "h_post": {
+    "MM_FullDecimal_s42": "5be94cb741fcc55a21dde1b2a567a89742bf07ec117bbf4ebf7175942b3c955c",
+    "MM_FullDecimal_s123": "3fd31a29a34f9c86eb59c7a1081d94c6478ec7f15593bfc325c563db0713cebb",
+    "MM_FullDecimal_s2026": "d117328baced69580aee8d5ac608f58f6cdca046a982ea1195b5582f38cb2b39"
+  },
+  "rgb_shuffle_300_truncated": 0
+}

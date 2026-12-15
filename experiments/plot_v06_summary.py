@@ -14,17 +14,29 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def make_figures(root: Path) -> None:
-    b1 = json.loads((root / "results_v06_core/bench1_v06_n100.json").read_text())
-    b2 = json.loads((root / "results_v06_core/bench2_v06_n100.json").read_text())
-    b3 = json.loads((root / "results_v06_core/bench3_v06_n100.json").read_text())
-    b6 = json.loads((root / "results_v06_core/bench6_v06_n200.json").read_text())
-    b7 = json.loads((root / "results_v06_core/bench7_v06_n100.json").read_text())
-    b4 = json.loads((root / "results_v06_bench4/bench4_v06_results.json").read_text())
-    b11 = json.loads((root / "results_v06_scale_eval/bench11/bench11_v06_results.json").read_text())
-    b12 = json.loads((root / "results_v06_scale_eval/bench12/bench12_v06_results.json").read_text())
-
-    out_dir = root / "results_v06_scale_eval"
+def make_figures(root: Path, version: str = "v06_1") -> None:
+    if version == "v06_1":
+        b1 = json.loads((root / "results_v06_1_core/bench1_v06_n100.json").read_text())
+        b2 = json.loads((root / "results_v06_1_core/bench2_v06_n100.json").read_text())
+        b3 = json.loads((root / "results_v06_1_core/bench3_v06_n100.json").read_text())
+        b6 = json.loads((root / "results_v06_1_core/bench6_v06_n200.json").read_text())
+        b7 = json.loads((root / "results_v06_1_core/bench7_v06_n100.json").read_text())
+        b4 = json.loads((root / "results_v06_1_bench4/bench4_v06_1_results.json").read_text())
+        b11 = json.loads((root / "results_v06_1_scale_eval/bench11/bench11_v06_1_results.json").read_text())
+        b12 = json.loads((root / "results_v06_1_scale_eval/bench12/bench12_v06_1_results.json").read_text())
+        out_dir = root / "results_v06_1_scale_eval"
+        tag = "v06_1"
+    else:
+        b1 = json.loads((root / "results_v06_core/bench1_v06_n100.json").read_text())
+        b2 = json.loads((root / "results_v06_core/bench2_v06_n100.json").read_text())
+        b3 = json.loads((root / "results_v06_core/bench3_v06_n100.json").read_text())
+        b6 = json.loads((root / "results_v06_core/bench6_v06_n200.json").read_text())
+        b7 = json.loads((root / "results_v06_core/bench7_v06_n100.json").read_text())
+        b4 = json.loads((root / "results_v06_bench4/bench4_v06_results.json").read_text())
+        b11 = json.loads((root / "results_v06_scale_eval/bench11/bench11_v06_results.json").read_text())
+        b12 = json.loads((root / "results_v06_scale_eval/bench12/bench12_v06_results.json").read_text())
+        out_dir = root / "results_v06_scale_eval"
+        tag = "v06"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # =========================================================================
@@ -47,8 +59,8 @@ def make_figures(root: Path) -> None:
     ]
     xs = np.arange(len(b4_order))
     vals = [b4["summaries"][k]["success_pct"] for k, _, _ in b4_order]
-    lo = [vals[i] - b4["summaries"][k]["success_wilson95"][0] for i, (k, _, _) in enumerate(b4_order)]
-    hi = [b4["summaries"][k]["success_wilson95"][1] - vals[i] for i, (k, _, _) in enumerate(b4_order)]
+    lo = [max(0.0, vals[i] - b4["summaries"][k]["success_wilson95"][0]) for i, (k, _, _) in enumerate(b4_order)]
+    hi = [max(0.0, b4["summaries"][k]["success_wilson95"][1] - vals[i]) for i, (k, _, _) in enumerate(b4_order)]
     cols = [c for _, _, c in b4_order]
     bars = ax.bar(xs, vals, yerr=[lo, hi], capsize=3, color=cols, alpha=0.92, edgecolor="#222", linewidth=0.5)
     for bar, v in zip(bars, vals):
@@ -58,35 +70,39 @@ def make_figures(root: Path) -> None:
     ax.set_ylim(0, 92)
     ax.set_xticks(xs, [lbl for _, lbl, _ in b4_order], fontsize=7.0)
     ax.set_ylabel("Task Success Rate (%) ± Wilson 95% CI")
-    ax.set_title("A. Bench 4-v2 (N=100, Frozen Qwen3-VL-4B, 2×2 Factorial)")
+    ax.set_title("A. Bench 4-v2 v0.6.1 (N=100, Executable Equal-Info, 2×2 Factorial)")
     ax.grid(axis="y", alpha=0.25)
 
-    # Panel B: Bench 1-v2 (N=100 Clean vs 3% Outlier Stress, Surface RMSE & IO)
+    # Panel B: Bench 1-v2 (N=100 Unified Euclidean Surface Distance & Equal-Budget Input)
     ax = axes[0, 1]
     b1_c = b1["clean_aggregate_n100"]
-    b1_o = b1["shared_3pct_outlier_aggregate_n100"]
+    b1_o = b1.get("nominal_3pct_added_outliers_aggregate_n100", b1.get("shared_3pct_outlier_aggregate_n100"))
+    p3_k = "Physel-3D (Auto-LOD, Equal-Budget Surface-Only)" if "Physel-3D (Auto-LOD, Equal-Budget Surface-Only)" in b1_c else "Physel-3D (Auto-LOD Primary)"
+    p3_ok = "Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)" if "Physel-3D (Auto-LOD Surface-Only, Nominal +3% Added Outliers)" in b1_o else "Physel-3D (Auto-LOD, 3% Outliers)"
+    pc_ok = "PointCloud (Oriented, Nominal +3% Added Outliers)" if "PointCloud (Oriented, Nominal +3% Added Outliers)" in b1_o else "PointCloud (Oriented, 3% Outliers)"
+    gs_ok = "Gaussian Splat Proxy (1200 Oriented, Nominal +3% Added Outliers)" if "Gaussian Splat Proxy (1200 Oriented, Nominal +3% Added Outliers)" in b1_o else "Gaussian Splat Proxy (1200 Oriented, 3% Outliers)"
     m_list = [
-        ("PC (Orient)", b1_c["PointCloud (Oriented Normals)"]["inside_outside_acc_pct"], b1_o["PointCloud (Oriented, 3% Outliers)"]["inside_outside_acc_pct"], b1_c["PointCloud (Oriented Normals)"]["surface_rmse_mm"]),
+        ("PC (Orient)", b1_c["PointCloud (Oriented Normals)"]["inside_outside_acc_pct"], b1_o[pc_ok]["inside_outside_acc_pct"], b1_c["PointCloud (Oriented Normals)"]["surface_rmse_mm"]),
         ("3DGS Proxy\n(1200 Dens)", b1_c["Gaussian Splat Proxy (1200, Density IO)"]["inside_outside_acc_pct"], np.nan, b1_c["Gaussian Splat Proxy (1200, Density IO)"]["surface_rmse_mm"]),
-        ("3DGS Proxy\n(1200 Orient)", b1_c["Gaussian Splat Proxy (1200, Oriented IO)"]["inside_outside_acc_pct"], b1_o["Gaussian Splat Proxy (1200 Oriented, 3% Outliers)"]["inside_outside_acc_pct"], b1_c["Gaussian Splat Proxy (1200, Oriented IO)"]["surface_rmse_mm"]),
+        ("3DGS Proxy\n(1200 Orient)", b1_c["Gaussian Splat Proxy (1200, Oriented IO)"]["inside_outside_acc_pct"], b1_o[gs_ok]["inside_outside_acc_pct"], b1_c["Gaussian Splat Proxy (1200, Oriented IO)"]["surface_rmse_mm"]),
         ("Mesh\n(ConvexHull)", b1_c["Mesh (ConvexHull)"]["inside_outside_acc_pct"], np.nan, b1_c["Mesh (ConvexHull)"]["surface_rmse_mm"]),
-        ("Physel-3D\n(Auto-LOD)", b1_c["Physel-3D (Auto-LOD Primary)"]["inside_outside_acc_pct"], b1_o["Physel-3D (Auto-LOD, 3% Outliers)"]["inside_outside_acc_pct"], b1_c["Physel-3D (Auto-LOD Primary)"]["surface_rmse_mm"]),
+        ("Physel-3D\n(Eq-Budget)", b1_c[p3_k]["inside_outside_acc_pct"], b1_o[p3_ok]["inside_outside_acc_pct"], b1_c[p3_k]["surface_rmse_mm"]),
     ]
     x1 = np.arange(len(m_list))
     w = 0.34
     c_io = [m[1] for m in m_list]
     o_io = [0.0 if np.isnan(m[2]) else m[2] for m in m_list]
     ax.bar(x1 - w / 2, c_io, w, label="Clean IO Acc (%)", color="#0072B2")
-    ax.bar(x1 + w / 2, o_io, w, label="3% Outlier IO Acc (%)", color="#D55E00")
+    ax.bar(x1 + w / 2, o_io, w, label="Nom. +3% Added Outlier IO (%)", color="#D55E00")
     for i, m in enumerate(m_list):
         ax.text(i - w / 2, m[1] + 1.5, f"{m[1]:.1f}", ha="center", va="bottom", fontsize=7.2)
         if not np.isnan(m[2]):
             ax.text(i + w / 2, m[2] + 1.5, f"{m[2]:.1f}", ha="center", va="bottom", fontsize=7.2)
-        ax.text(i, 5.0, f"RMSE\n{m[3]:.2f}mm", ha="center", va="bottom", fontsize=6.7, color="white", fontweight="bold")
+        ax.text(i, 5.0, f"Euclid\n{m[3]:.2f}mm", ha="center", va="bottom", fontsize=6.6, color="white", fontweight="bold")
     ax.set_ylim(0, 114)
     ax.set_xticks(x1, [m[0] for m in m_list], fontsize=7.4)
     ax.set_ylabel("Inside/Outside Classification Accuracy (%)")
-    ax.set_title("B. Bench 1-v2 (N=100, incl. 20 Non-Superquadrics) & 3% Outliers")
+    ax.set_title("B. Bench 1-v2 v0.6.1 (Unified Euclid Dist & Equal Input, N=100)")
     ax.legend(frameon=False, fontsize=7.8, loc="lower left")
     ax.grid(axis="y", alpha=0.25)
 
@@ -109,7 +125,7 @@ def make_figures(root: Path) -> None:
     ax.set_ylim(0, 118)
     ax.set_xticks(xc, cats, fontsize=8.0)
     ax.set_ylabel("Geometric Accuracy / Recall (%)")
-    ax.set_title("C. Bench 7-v2 (N=100, Blind 10-Cam 1.5mm Ray Marching)")
+    ax.set_title("C. Bench 7-v2 v0.6.1 (N=100, Exact-Clone Controls & Per-Ray Audit)")
     ax.legend(frameon=False, fontsize=7.4, loc="upper right")
     ax.grid(axis="y", alpha=0.25)
 
@@ -139,7 +155,7 @@ def make_figures(root: Path) -> None:
     ax.set_title("D. Bench 6-v2 Rate–Stability Frontier (Real Qwen3-VL BPE, N=200)")
     ax.grid(alpha=0.25)
 
-    fig.savefig(out_dir / "fig15_v06_core_and_bench4.png", dpi=300)
+    fig.savefig(out_dir / f"fig15_{tag}_core_and_bench4.png", dpi=300)
     plt.close(fig)
 
     # =========================================================================
@@ -168,7 +184,7 @@ def make_figures(root: Path) -> None:
                 ys.append(b11["suite_summary"][ck][sk]["s_joint_full_mean"])
                 errs.append(b11["suite_summary"][ck][sk]["s_joint_full_std"])
         ax.bar(x11 + (idx - 1.5) * bw, ys, bw, yerr=errs, capsize=2, label=lbl, color=col)
-    ax.axhline(25.0, color="#CC3311", linestyle="--", linewidth=1.0, label="CF-80 Const Bound (≤25%)")
+    ax.axhline(25.0, color="#CC3311", linestyle="--", linewidth=1.0, label="Stiff-Denom dx-Const Bound (≤25%)")
     ax.set_ylim(0, 118)
     ax.set_xticks(x11, [sl for _, sl in s_keys], fontsize=7.6)
     ax.set_ylabel("3-Seed Mean Rate ± SD (%)")
@@ -203,30 +219,31 @@ def make_figures(root: Path) -> None:
     ax.legend(frameon=False, fontsize=7.4, loc="upper left")
     ax.grid(axis="y", alpha=0.25)
 
-    # Panel C: Bench 12-v2 Enlarged Option-B Visual Grounding Interventions (MM_FullDecimal, 3-Seed)
+    # Panel C: Bench 12-v2 Bijective Visual Grounding Interventions (MM_FullDecimal, Pooled Exact 3-Seed)
     ax = axes[2]
-    g = b12["grounding_enlarged_3seed_mean"]
+    gp = b12.get("grounding_enlarged_pooled_exact") or b12["grounding_enlarged_3seed_mean"]
+    gm = b12["grounding_enlarged_3seed_mean"]
     g_items = [
-        ("RGB-Shuf\nValid Track\n(N=100)", g["rgb_shuffle_valid_tracks_image_pct"], "#0072B2"),
-        ("RGB-Shuf\nMatched Cnt\n(N=50)", g["rgb_shuffle_matched_count_tracks_pct"], "#56B4E9"),
-        ("RGB-Shuf\nMismatch Cnt\n(N=50)", g["rgb_shuffle_mismatched_count_tracks_pct"], "#009E73"),
-        ("Color-Perm\nHollow Inv.\n(N=48)", g["color_perm_hollow_invariant_pct"], "#E69F00"),
-        ("Bind-Swap\nStrict All-4\n(N=48)", g["binding_swap_strict_all4_pct"], "#CC79A7"),
-        ("Bind-Swap\nNo-Swap BL\n(N=48)", g["binding_swap_noswap_baseline_strict_all4_pct"], "#999999"),
+        ("RGB-Shuf\nUncond Track\n(N=100 Bij)", gp["rgb_shuffle_unconditional_tracks_image_pct"], "#0072B2"),
+        ("RGB-Shuf\nStrict <25mm\n(N=100 Bij)", gp["rgb_shuffle_strict_25mm_pct"], "#56B4E9"),
+        ("RGB-Shuf\nMismatch Cnt\n(N=48 Bij)", gp["rgb_shuffle_mismatched_count_tracks_pct"], "#009E73"),
+        ("Color-Perm\nHollow Inv.\n(N=48)", gm["color_perm_hollow_invariant_pct"], "#E69F00"),
+        ("Bind-Swap\nStrict All-4\n(123/144)", gp["binding_swap_strict_all4_pct"], "#CC79A7"),
+        ("Bind-Swap\nNo-Swap BL\n(0/144)", gp["binding_swap_noswap_baseline_strict_all4_pct"], "#999999"),
     ]
     xg = np.arange(len(g_items))
     bars = ax.bar(xg, [x[1] for x in g_items], color=[x[2] for x in g_items], width=0.62, edgecolor="#222", linewidth=0.5)
     for bar, (_, val, _) in zip(bars, g_items):
-        ax.text(bar.get_x() + bar.get_width() / 2, val + 2.0, f"{val:.1f}%", ha="center", va="bottom", fontsize=7.3, fontweight="bold")
+        ax.text(bar.get_x() + bar.get_width() / 2, val + 2.0, f"{val:.1f}%", ha="center", va="bottom", fontsize=7.2, fontweight="bold")
     ax.set_ylim(0, 118)
-    ax.set_xticks(xg, [x[0] for x in g_items], fontsize=6.7)
-    ax.set_ylabel("3-Seed Mean Rate (%)")
-    ax.set_title("C. Bench 12-v2 Enlarged Grounding (MM_FullDecimal)")
+    ax.set_xticks(xg, [x[0] for x in g_items], fontsize=6.5)
+    ax.set_ylabel("Pooled Exact Rate (%)")
+    ax.set_title("C. Bench 12-v2 v0.6.1 Bijective Grounding (MM_FullDecimal)")
     ax.grid(axis="y", alpha=0.25)
 
-    fig.savefig(out_dir / "fig16_v06_bench11_12_scale.png", dpi=300)
+    fig.savefig(out_dir / f"fig16_{tag}_bench11_12_scale.png", dpi=300)
     plt.close(fig)
-    print("Saved Fig 15 & Fig 16 cleanly to", out_dir)
+    print(f"Saved Fig 15 & Fig 16 ({tag}) cleanly to", out_dir)
 
 
 if __name__ == "__main__":

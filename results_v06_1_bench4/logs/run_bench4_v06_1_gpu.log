@@ -1,0 +1,33 @@
+Loading hash-verified Phase 0 audit from results_v06_1_bench4/phase0_bench4_v06_1.json
+`torch_dtype` is deprecated! Use `dtype` instead!
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.32s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.26s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.27s/it]
+
+>>> Running Bench 4-v2 v0.6.1 condition: PointCloud_Summary (max_rounds=1)...
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+    Done in 74.5s | success=0/100 (0.0%) | crush=0.0% | rep_tok=130.6 | schema_valid=100.0% | trunc=0
+
+>>> Running Bench 4-v2 v0.6.1 condition: 3DGS_Summary (max_rounds=1)...
+    Done in 77.9s | success=3/100 (3.0%) | crush=0.0% | rep_tok=97.1 | schema_valid=100.0% | trunc=0
+
+>>> Running Bench 4-v2 v0.6.1 condition: Static_URDF (max_rounds=1)...
+    Done in 142.9s | success=21/100 (21.0%) | crush=3.0% | rep_tok=644.4 | schema_valid=99.0% | trunc=1
+
+>>> Running Bench 4-v2 v0.6.1 condition: Blender_Code (max_rounds=1)...
+    Done in 126.3s | success=24/100 (24.0%) | crush=4.0% | rep_tok=432.0 | schema_valid=99.0% | trunc=1
+
+>>> Running Bench 4-v2 v0.6.1 condition: Physel3D_OpenLoop (max_rounds=1)...
+    Done in 113.8s | success=26/100 (26.0%) | crush=5.0% | rep_tok=303.5 | schema_valid=99.0% | trunc=1
+
+>>> Running Bench 4-v2 v0.6.1 condition: Blender_Code_ClosedLoop_Raw (max_rounds=4)...
+    Done in 268.3s | success=36/100 (36.0%) | crush=3.0% | rep_tok=432.0 | schema_valid=99.7% | trunc=1
+
+>>> Running Bench 4-v2 v0.6.1 condition: Physel3D_ClosedLoop_Raw (max_rounds=4)...
+    Done in 246.4s | success=36/100 (36.0%) | crush=1.0% | rep_tok=303.5 | schema_valid=100.0% | trunc=0
+
+>>> Running Bench 4-v2 v0.6.1 condition: Blender_Code_ClosedLoop_Full (max_rounds=4)...
+    Done in 278.6s | success=61/100 (61.0%) | crush=3.0% | rep_tok=461.4 | schema_valid=99.3% | trunc=1
+
+>>> Running Bench 4-v2 v0.6.1 condition: Physel3D_ClosedLoop_Full (max_rounds=4)...
+    Done in 240.3s | success=58/100 (58.0%) | crush=4.0% | rep_tok=326.4 | schema_valid=100.0% | trunc=0
+
+Saved summary to results_v06_1_bench4/summary_bench4_v06_1.md

@@ -1,0 +1,7 @@
+{
+  "n_pairs": 60,
+  "mm_si_tokenized_sha256_identical": "60/60",
+  "mm_hard_tokenized_sha256_identical": "60/60",
+  "tokenizer_config_sha256": "c2da771801886ad9ae98181793ffd3dfb7f1af30f6f7c6a4e15d7dbba52e2399",
+  "chat_template_sha256": "3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4"
+}

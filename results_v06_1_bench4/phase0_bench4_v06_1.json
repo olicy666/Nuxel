@@ -1,0 +1,76 @@
+{
+  "runtime_env": {
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "python": "3.11.16",
+    "executable": "/media/hznu-303/sde/xfy/physel3d/.venv/bin/python",
+    "mujoco_version": "4.1.0",
+    "torch_version": "2.7.0+cu128",
+    "transformers_version": null,
+    "peft_version": null
+  },
+  "protocol_version": "v0.6.1",
+  "tasks_sha256": "d021e08d2a057cae79c47b81f9bca5ac2c3eee810834cf4c9d437f5ad2fe887f",
+  "n_tasks": 100,
+  "manifest_roundtrip_pass": "100/100",
+  "manifest_roundtrip_type": "structured_3way_yaml_urdf_mockbpy_field_equality",
+  "hidden_truth_swap_all9conds_byte_identical": "900/900",
+  "hidden_truth_swap_all9conds_tokenized": "not_run_no_tokenizer",
+  "public_prior_direction_auc": {
+    "lift_loo_auc": 0.5385,
+    "push_loo_auc": 0.1859,
+    "lift_loo_perm_test_1000": {
+      "obs_auc": 0.5385,
+      "perm_mean_auc": 0.4575,
+      "perm_p5_p95": [
+        0.0833,
+        0.7115
+      ],
+      "two_sided_perm_p": 0.8332
+    },
+    "push_loo_perm_test_1000": {
+      "obs_auc": 0.1859,
+      "perm_mean_auc": 0.4551,
+      "perm_p5_p95": [
+        0.0705,
+        0.7179
+      ],
+      "two_sided_perm_p": 0.1129
+    },
+    "lift_feature_mw_auc": {
+      "mass_prior_auc": 0.5353,
+      "yield_prior_auc": 0.3974
+    },
+    "push_feature_mw_auc": {
+      "mass_prior_auc": 0.5064,
+      "friction_prior_auc": 0.5865
+    },
+    "generator_n1000_direction_check": {
+      "n_per_task": 1000,
+      "lift_loo_auc": 0.4932,
+      "lift_mass_mw_auc": 0.5062,
+      "lift_yield_mw_auc": 0.52,
+      "push_loo_auc": 0.539,
+      "push_mass_mw_auc": 0.5344,
+      "push_friction_mw_auc": 0.463
+    }
+  },
+  "layer1_hidden_gt_oracle_pass": 100,
+  "layer1_hidden_gt_oracle_fails": [],
+  "layer2_public_probe_oracle_pct": {
+    "uncertain_fragile_lift": 88.0,
+    "uncertain_friction_push": 100.0
+  },
+  "layer3_best_tested_constant_force_pct": {
+    "uncertain_fragile_lift": 48.0,
+    "uncertain_friction_push": 52.0,
+    "cross_gravity_lift": 44.0,
+    "articulated_drawer_pull": 53.84615384615385,
+    "drawer_constant_intersection_empty": true
+  },
+  "layer3_evaluated_prior_mean_analytical_pct": {
+    "uncertain_fragile_lift": 0.0,
+    "uncertain_friction_push": 8.0
+  },
+  "code_sha256": "7021e1e63b48bc968cd34021d60cabd2f37932521d0841be2305082de7b80bb2"
+}

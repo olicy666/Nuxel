@@ -1,0 +1,14 @@
+[1/2] Running Bench 1-v2 (N=100, incl. 20 out-of-family non-superquadrics)...
+  Bench 1-v2 done in 970.2s
+    PointCloud (Unoriented): IO=None, RMSE=9.02mm, uNorm=18.93deg, FC5mm=0.00%
+    PointCloud (Oriented Normals): IO=99.4625, RMSE=9.02mm, uNorm=11.03deg, FC5mm=0.00%
+    Voxel (1.5cm): IO=52.98125, RMSE=11.76mm, uNorm=48.16deg, FC5mm=0.01%
+    Mesh (ConvexHull): IO=99.78125, RMSE=1.92mm, uNorm=9.15deg, FC5mm=0.00%
+    Gaussian Splat Proxy (300, Density IO): IO=86.059375, RMSE=10.42mm, uNorm=12.84deg, FC5mm=0.00%
+    Gaussian Splat Proxy (1200, Density IO): IO=69.346875, RMSE=9.04mm, uNorm=11.07deg, FC5mm=0.00%
+    Gaussian Splat Proxy (1200, Oriented IO): IO=99.46875, RMSE=9.04mm, uNorm=11.07deg, FC5mm=0.00%
+    Physel-3D (Auto-LOD, Equal-Budget Surface-Only): IO=98.359375, RMSE=2.63mm, uNorm=10.01deg, FC5mm=0.01%
+    Physel-3D (Auto-LOD, +FreeSpace Rays): IO=98.171875, RMSE=2.62mm, uNorm=9.73deg, FC5mm=0.00%
+    Physel-3D (GT-K Surface-Only Secondary): IO=98.478125, RMSE=3.21mm, uNorm=11.68deg, FC5mm=0.07%
+[2/2] Running Bench 7-v2 (N=100, unified 10-cam ray sensor + Ray-Carved TSDF)...
+  Bench 7-v2 done in 490.3s | TPR=96.0%, FPR=0.0% (env_fp=0/15), CavRec Physel=94.0% vs TSDF=49.5% vs Hull=5.4%

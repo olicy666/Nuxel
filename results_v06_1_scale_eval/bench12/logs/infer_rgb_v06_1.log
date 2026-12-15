@@ -1,0 +1,12 @@
+[Bench 12 v0.6.1] Vis-CF-60 Qwen3-VL tokenized prompt audit PASSED: 60/60
+>>> [v0.6.1 Bijective RGB-Shuffle-100] Read-only loading results_v05_mm/adapters/MM_FullDecimal_seed42...
+`torch_dtype` is deprecated! Use `dtype` instead!
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.84s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:03<00:00,  1.63s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:03<00:00,  1.67s/it]
+The following generation flags are not valid and may be ignored: ['temperature', 'top_p', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+    Done bijective RGB-Shuffle s42 in 494.7s | n=100, trunc=0
+>>> [v0.6.1 Bijective RGB-Shuffle-100] Read-only loading results_v05_mm/adapters/MM_FullDecimal_seed123...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:04<00:04,  4.23s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:20<00:00, 11.22s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:20<00:00, 10.17s/it]
+    Done bijective RGB-Shuffle s123 in 541.8s | n=100, trunc=0
+>>> [v0.6.1 Bijective RGB-Shuffle-100] Read-only loading results_v05_mm/adapters/MM_FullDecimal_seed2026...
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.44s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.34s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.36s/it]
+    Done bijective RGB-Shuffle s2026 in 450.7s | n=100, trunc=0
