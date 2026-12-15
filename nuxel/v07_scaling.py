@@ -1208,13 +1208,13 @@ def _verify_all_multiobj_probes_gt(cw: NuxelWorld, meta: dict, verifier) -> tupl
     """Pre-verify rest stability + EVERY independent per-object probe with a 15% crush safety margin (R2-P0-3!)."""
     from scipy.optimize import linear_sum_assignment
 
-    # Tighten yield thresholds by 0.85x during GT screening to eliminate knife-edge crush cliffs!
+    # Tighten yield thresholds by 0.70x during GT screening to eliminate chaotic rim-chatter crush cliffs!
     cw_safe = copy.deepcopy(cw)
     for b in cw_safe.bodies:
         if b.regime != "fixed":
             for p in b.nuxels:
                 yf = float(p.belief.yield_force_n.mean)
-                p.belief.yield_force_n = GaussianParam(0.85 * yf, 0.85 * float(p.belief.yield_force_n.std))
+                p.belief.yield_force_n = GaussianParam(0.70 * yf, 0.70 * float(p.belief.yield_force_n.std))
 
     r_rest = verifier.verify_rollout(cw_safe, duration_s=0.30)
     if not (r_rest["passed"] and r_rest.get("rest_stable", True)):
@@ -1303,7 +1303,7 @@ def _generate_one_mo_slot_worker(task: tuple) -> dict:
             rej += 1
             continue
         raw_w, meta = sampled
-        cw = canonicalize_world(raw_w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode="closest_identity")
+        cw = NuxelTokenizer._canonicalize_decimal_quantized(raw_w, canon_mode="closest_identity")
         if verifier is not None:
             ok, _ = _verify_all_multiobj_probes_gt(cw, meta, verifier)
             if not ok:
