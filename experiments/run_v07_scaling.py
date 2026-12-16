@@ -22,8 +22,10 @@ from __future__ import annotations
 import os
 import sys
 
-# Strictly pin dedicated single free RTX 4090 GPU 1 BEFORE importing torch!
-GPU1_UUID = "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40"
+# Strictly pin dedicated single free RTX 4090 UUID BEFORE importing torch!
+# Default is GPU 1; override with NUXEL_GPU_UUID when switching to another verified-free single RTX 4090 (e.g. GPU 3).
+GPU1_UUID = os.environ.get("NUXEL_GPU_UUID", "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40").strip()
+assert GPU1_UUID.startswith("GPU-") and "," not in GPU1_UUID, f"Single GPU UUID required, got: {GPU1_UUID!r}"
 os.environ["CUDA_VISIBLE_DEVICES"] = GPU1_UUID
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["PYTORCH_ALLOC_CONF"] = "expandable_segments:True"
