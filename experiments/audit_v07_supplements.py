@@ -52,6 +52,10 @@ def _extract_world_shas_any_schema(rec: dict) -> list[str]:
         rec.get("physir_json"),
         rec.get("gt_nuxir_json"),
         rec.get("gt_physir_json"),
+        rec.get("image_gt_nuxir"),
+        rec.get("image_gt_physir"),
+        rec.get("text_gt_nuxir"),
+        rec.get("text_gt_physir"),
     ]
     for sub_key in ("image_source_gt", "text_source_gt", "swapped_gt", "gt"):
         sub = rec.get(sub_key)
@@ -121,9 +125,10 @@ def write_g01_amendment(out_root: Path) -> dict[str, Any]:
                 {"layer": 9, "max_abs": 12672.0, "p999": 5.59, "bf16_1ulp": 64.0},
             ],
             "note": (
-                "In Phase 0 audit run, realized cross-split cosine ranged from 0.9846 (4B MM mb=4 vs mb=2) to "
-                "0.9985 (4B Text mb=8 vs mb=2), while prior 8B mb=4 diagnostics dropped to 0.81-0.87 due to Layer 7's "
-                "pretrained 12,672.0 massive activation spike (1 bf16 ULP = 64.0)."
+                "Single-sample auxiliary diagnostic (bf16 FA2 forward on text_train_30000[0] logged in task-3478). "
+                "Demonstrates a pretrained 12,672.0 activation outlier at Layer 7 (1 bf16 ULP = 64.0), which is a "
+                "plausible contributor to bf16 cross-split gradient variance alongside general cuBLAS/FA2 bf16 rounding, "
+                "not claimed as the sole cause (lowest Phase 0 cross-split cosine 0.9846 occurred on 4B MM mb=4 vs mb=2)."
             ),
         },
         "scope_disclosures": [
@@ -285,13 +290,16 @@ def write_extended_g05_audit(out_root: Path) -> dict[str, Any]:
                 "tier1_collisions_with_v07_train": coll,
             })
 
-    # Realized text_train_30000 post-serialization noise & stratum summary
+    # Realized text_train_30000 post-serialization noise & stratum summary (reads w_delta/fb_delta/fc_delta!)
     text_recs = _load_jsonl(data_dir / "text_train_30000.jsonl")
     noisy_pcts = []
     for r in text_recs:
         if r.get("obs_mode") == "noisy15":
             for m in r.get("obs_measurements", []):
-                if "realized_max_rel_noise_pct" in m:
+                deltas = [abs(float(m[dk])) * 100.0 for dk in ("w_delta", "fb_delta", "fc_delta") if dk in m and m[dk] is not None]
+                if deltas:
+                    noisy_pcts.append(max(deltas))
+                elif "realized_max_rel_noise_pct" in m:
                     noisy_pcts.append(float(m["realized_max_rel_noise_pct"]))
                 elif "max_rel_noise_pct" in m:
                     noisy_pcts.append(float(m["max_rel_noise_pct"]))

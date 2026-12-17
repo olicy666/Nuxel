@@ -108,7 +108,7 @@ def plot_fig17_axis1(ckpts: dict, out_path: Path) -> None:
         (0, "Opaque10_Canon", 10800): (0, 7),
         # Panel B: Codec-Optimal Exact (values tightly grouped at 36-57%)
         (1, "FullDecimal_Canon", 1200): (0, -13),
-        (1, "FullDecimal_Canon", 3600): (-10, 7),
+        (1, "FullDecimal_Canon", 3600): (13, -1),
         (1, "FullDecimal_Canon", 10800): (0, 8),
         (1, "FullDecimal_Canon", 30000): (0, 8),
         (1, "CompactJSON_Canon", 1200): (10, 7),
@@ -162,10 +162,11 @@ def plot_fig17_axis1(ckpts: dict, out_path: Path) -> None:
         ax.set_ylabel(ylab)
         ax.set_ylim(-5, 108)
         ax.set_title(title)
-        ax.legend(frameon=False, loc="lower right" if pi != 1 else "upper left")
 
-    fig.suptitle("Nuxel v0.7 Axis 1: Large-Scale Data & Representation-Efficiency Scaling (Qwen3-VL-4B, Seed 42)", fontsize=11.5, fontweight="bold", y=1.02)
-    fig.tight_layout()
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, -0.06), ncol=4, frameon=False, fontsize=8.8)
+    fig.suptitle("Nuxel v0.7 Axis 1: Large-Scale Data & Representation-Efficiency Scaling (Qwen3-VL-4B, Seed 42)", fontsize=11.5, fontweight="bold", y=1.01)
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(out_path, dpi=300, bbox_inches="tight")
     plt.close(fig)
 
@@ -235,7 +236,7 @@ def plot_fig18_axis2(ckpts: dict, out_path: Path) -> None:
 
     # Panel C: Observed Compute–Performance Trade-Off (exact n/1000.0 labels, non-overlapping!)
     off_c = {
-        ("2B", 1200): (8, 5), ("2B", 3600): (-2, -13), ("2B", 10800): (0, -13), ("2B", 30000): (8, -12),
+        ("2B", 1200): (16, -2), ("2B", 3600): (14, -12), ("2B", 10800): (0, -13), ("2B", 30000): (8, -12),
         ("4B", 1200): (-4, 8), ("4B", 3600): (-6, 8), ("4B", 10800): (0, 8), ("4B", 30000): (-6, 8),
         ("8B", 1200): (8, 6), ("8B", 3600): (8, 5), ("8B", 10800): (-8, 8),
     }
@@ -286,7 +287,7 @@ def plot_fig19_axis3(ckpts: dict, out_path: Path) -> None:
     if len(xs_s):
         axes[0].plot(xs_s, ys_s, "o--", color="#08306b", lw=1.7, ms=5.5, label="4B Frozen-ViT Strict Physics", clip_on=False)
         for x, y in zip(xs_s, ys_s):
-            off = (10, -12) if int(x) == 1200 else ((0, -13) if int(x) != 9600 else (-12, 7))
+            off = (14, 3) if int(x) == 1200 else ((0, -13) if int(x) != 9600 else (-12, 7))
             axes[0].annotate(f"{y:.0f}%", (x, y), textcoords="offset points", xytext=off,
                              ha="center", fontsize=7.4, color="#08306b")
     for rid, lbl, col, mk in (
@@ -304,9 +305,9 @@ def plot_fig19_axis3(ckpts: dict, out_path: Path) -> None:
     axes[0].set_xlim(980, 12200)
     axes[0].set_xlabel("Multimodal Training Worlds N (1.0 epoch)")
     axes[0].set_ylabel("MM-Hard-100 Success Rate (%)")
-    axes[0].set_ylim(-5, 110)
+    axes[0].set_ylim(-6, 110)
     axes[0].set_title("A. Dual-View RGB → Nuxel Scaling (H5)")
-    axes[0].legend(frameon=False, loc="lower right", fontsize=7.1)
+    axes[0].legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2, fontsize=7.2)
 
     # Panel B: Capped 3D Position & Extent MAE (mm) vs N
     xs_p, ys_p = _extract_curve(ckpts, mm_4b, lambda c: c["suites"]["mm_hard_100"]["summary"]["vis_pos_mm"]["capped_unconditional_mean"])
@@ -314,10 +315,15 @@ def plot_fig19_axis3(ckpts: dict, out_path: Path) -> None:
     if len(xs_p):
         axes[1].plot(xs_p, ys_p, "o-", color=COLORS["4B"], lw=2.1, ms=6.2, label="3D Pos MAE (100% valid)")
         for x, y in zip(xs_p, ys_p):
-            axes[1].annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=7.6, color=COLORS["4B"], fontweight="semibold")
+            if int(x) == 2400:
+                axes[1].annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(6, 6), ha="left", fontsize=7.6, color=COLORS["4B"], fontweight="semibold")
+            elif int(x) in (4800, 9600):
+                axes[1].annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=7.6, color=COLORS["4B"], fontweight="semibold")
+            else:
+                axes[1].annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=7.6, color=COLORS["4B"], fontweight="semibold")
         axes[1].plot(xs_e, ys_e, "s-", color=COLORS["FullDecimal_NonCanon"], lw=2.0, ms=5.8, label="3D Ext MAE (100% valid)")
         for x, y in zip(xs_e, ys_e):
-            dy = -12 if int(x) in (1200, 2400) else 7
+            dy = -12 if int(x) in (1200, 2400) else 8
             axes[1].annotate(f"{y:.1f}", (x, y), textcoords="offset points", xytext=(0, dy), ha="center", fontsize=7.4, color=COLORS["FullDecimal_NonCanon"])
     if "w1b_4B_mm_vitlast4_N4800" in ckpts:
         vp = ckpts["w1b_4B_mm_vitlast4_N4800"]["suites"]["mm_hard_100"]["summary"]["vis_pos_mm"]["capped_unconditional_mean"]
@@ -327,7 +333,7 @@ def plot_fig19_axis3(ckpts: dict, out_path: Path) -> None:
     axes[1].set_xticks([1200, 2400, 4800, 9600])
     axes[1].set_xticklabels(["1.2k", "2.4k", "4.8k", "9.6k"])
     axes[1].set_xlim(980, 12200)
-    axes[1].set_ylim(0, 42)
+    axes[1].set_ylim(-2.5, 42)
     axes[1].set_xlabel("Multimodal Training Worlds N")
     axes[1].set_ylabel("3D Metric Localization Error (mm)")
     axes[1].set_title("B. 3D Localization Error vs N")
@@ -388,8 +394,8 @@ def plot_fig20_axis4(ckpts: dict, out_path: Path) -> None:
         ("FullDecimal_NonCanon", 6): (0, 7), ("FullDecimal_NonCanon", 8): (10, -4),
     }
     off_b = {
-        ("FullDecimal_Canon", 8): (-14, 7),
-        ("CompactJSON_Canon", 8): (12, -12),
+        ("FullDecimal_Canon", 8): (13, 6),
+        ("CompactJSON_Canon", 8): (13, -12),
         ("FullDecimal_NonCanon", 8): (10, 6),
     }
 
@@ -416,7 +422,7 @@ def plot_fig20_axis4(ckpts: dict, out_path: Path) -> None:
 
     for ax in axes:
         ax.axvline(7.0, color="#aa0000", ls="--", lw=1.2, alpha=0.75)
-        ax.text(7.12, 82, "Zero-Shot\nK=8 OOD", color="#aa0000", fontsize=8.0, fontweight="bold", va="top")
+        ax.text(7.12, 89, "Zero-Shot\nK=8 OOD", color="#aa0000", fontsize=8.0, fontweight="bold", va="top")
         ax.set_xticks(ks)
         ax.set_xlim(0.6, 8.65)
         ax.set_xlabel("Dynamic Bodies per Scene (K)")
