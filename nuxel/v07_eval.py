@@ -522,14 +522,14 @@ def _check_joint_edges_v07(
     gt_world: NuxelWorld,
     pred_world: NuxelWorld,
     gt_bid_to_pr_bid: dict[str, str],
-) -> bool:
+) -> tuple[bool, str]:
     """Verify full JointEdge correspondence: (type, parent, child, axis, limit, friction, damping) (P0-9)."""
     gt_jnts = [e for e in gt_world.interactions if isinstance(e, JointEdge)]
     pr_jnts = [e for e in pred_world.interactions if isinstance(e, JointEdge)]
     if len(gt_jnts) != len(pr_jnts):
-        return False
+        return False, "count_mismatch"
     if not gt_jnts:
-        return True
+        return True, "ok"
     pr_bmap = {b.id: b for b in pred_world.bodies}
     used_pr: set[int] = set()
     for ge in gt_jnts:
@@ -537,13 +537,14 @@ def _check_joint_edges_v07(
         exp_ba = gt_bid_to_pr_bid.get(g_ba)
         exp_bb = gt_bid_to_pr_bid.get(g_bb)
         if exp_ba is None or exp_bb is None:
-            return False
+            return False, "unmatched_endpoint"
         g_ax = np.asarray(ge.axis, dtype=float)
         g_ax = g_ax / max(float(np.linalg.norm(g_ax)), 1e-12)
         g_lim = float(ge.limits[1])
         g_fr = float(ge.static_friction_belief.mean)
         g_dp = float(ge.damping_belief.mean)
         matched = False
+        best_reason = "body_pair_mismatch"
         for pi, pe in enumerate(pr_jnts):
             if pi in used_pr:
                 continue
@@ -551,25 +552,31 @@ def _check_joint_edges_v07(
             if p_ba != exp_ba or p_bb != exp_bb:
                 continue
             if p_bb not in pr_bmap or pr_bmap[p_bb].regime != "articulated":
+                best_reason = "child_regime_mismatch"
                 continue
             if pe.joint_type != ge.joint_type:
+                best_reason = "joint_type_mismatch"
                 continue
             p_ax = np.asarray(pe.axis, dtype=float)
             p_ax = p_ax / max(float(np.linalg.norm(p_ax)), 1e-12)
             if float(np.dot(p_ax, g_ax)) < 0.99:
+                best_reason = "axis_mismatch"
                 continue
             if abs(float(pe.limits[1]) - g_lim) >= 0.02:
+                best_reason = "limit_mismatch"
                 continue
             if abs(float(pe.static_friction_belief.mean) - g_fr) / max(g_fr, 0.1) >= 0.15:
+                best_reason = "friction_mismatch"
                 continue
             if abs(float(pe.damping_belief.mean) - g_dp) / max(g_dp, 0.1) >= 0.15:
+                best_reason = "damping_mismatch"
                 continue
             used_pr.add(pi)
             matched = True
             break
         if not matched:
-            return False
-    return True
+            return False, best_reason
+    return True, "ok"
 
 
 def _get_gt_rollout_ref_v07(
@@ -754,6 +761,16 @@ def evaluate_world_v07(
         for qstar, qopt in ((float(qm), opt_f[0]), (float(qmu), opt_f[1]), (float(qk), opt_f[2])):
             uncond_eq_vals.append(100.0 * abs(qopt - qstar) / max(qstar, 1e-9))
 
+    has_obs_quotients = len(obs_by_meta_idx) > 0
+    is_multiobj = any(o.get("role") is not None for o in gt_objs) or ("k_bodies" in gt_record)
+    if verifier is not None:
+        if is_multiobj:
+            expected_eligible_probes = sum(2 if o.get("role") == "free" else 1 for o in gt_objs)
+        else:
+            expected_eligible_probes = 1
+    else:
+        expected_eligible_probes = 0
+
     dec = strict_decode_v07(pred_text, codec=codec)
     base_res: dict[str, Any] = {
         "id": gt_record["id"],
@@ -769,6 +786,7 @@ def evaluate_world_v07(
         "gravity_ok": False,
         "table_geom_ok": False,
         "joint_edge_ok": False,
+        "joint_edge_diag": "parse_failed" if not dec["grammar_valid"] else "unchecked",
         "csg_geometry_ok": False,
         "has_hollow": any(g["hollow"] for g in gt_objs),
         "csg_hollow_ok": (False if any(g["hollow"] for g in gt_objs) else None),
@@ -776,11 +794,12 @@ def evaluate_world_v07(
         "acc_material_1pct": False,
         "acc_material_3pct": False,
         "acc_material_5pct": False,
-        "codec_optimal_exact": False,
-        "div_err_2pct": False,
-        "div_err_5pct": False,
+        "has_obs_quotients": bool(has_obs_quotients),
+        "codec_optimal_exact": (False if has_obs_quotients else None),
+        "div_err_2pct": (False if has_obs_quotients else None),
+        "div_err_5pct": (False if has_obs_quotients else None),
         "e_arithmetic_pct": None,
-        "e_arithmetic_capped_pct": ERROR_CAPS_V07["e_arithmetic_pct"],
+        "e_arithmetic_capped_pct": (ERROR_CAPS_V07["e_arithmetic_pct"] if has_obs_quotients else None),
         "e_physical_pct": None,
         "e_quant_reference_pct": float(np.mean(uncond_eq_vals)) if uncond_eq_vals else None,
         "pos_err_mm": None,
@@ -791,7 +810,7 @@ def evaluate_world_v07(
         "mujoco_stable": False,
         "gt_controlled_rollout_ok": False,
         "executed_probe_count": 0,
-        "eligible_probe_count": 0,
+        "eligible_probe_count": int(expected_eligible_probes),
         "obj_pass_flags": [False] * len(gt_objs),
         "s_joint_dyn": False,
         "s_joint_full": False,
@@ -831,7 +850,10 @@ def evaluate_world_v07(
         gt_bid_to_pr_bid[g["canon_body_id"]] = pb.id
 
     # 4. Full JointEdge check
-    joint_edge_ok = (unmatched == 0) and _check_joint_edges_v07(gt_w, pw, gt_bid_to_pr_bid)
+    if unmatched == 0:
+        joint_edge_ok, joint_edge_diag = _check_joint_edges_v07(gt_w, pw, gt_bid_to_pr_bid)
+    else:
+        joint_edge_ok, joint_edge_diag = False, "body_count_unmatched"
 
     pos_errs, size_errs, ext_errs = [], [], []
     mat_rel_errs = {"mass": [], "friction": [], "stiffness": [], "yield_f": []}
@@ -979,12 +1001,12 @@ def evaluate_world_v07(
         gt_ref = _get_gt_rollout_ref_v07(cache_key, gt_record, gt_w, gt_objs, verifier, gt_rollout_cache)
         eligible_probes = int(gt_ref["eligible_probe_count"])
 
-        # Predicted world rest rollout: catch ONLY MuJoCo simulation/XML compile failures from malformed predicted physics!
+        # Predicted world rest rollout: catch ONLY mujoco.FatalError from malformed predicted physics (fail-fast P1-4)!
         try:
             rest_roll = verifier.verify_rollout(pw, duration_s=0.30)
             mj_stable = bool(rest_roll["passed"] and rest_roll.get("rest_stable", True))
             mj_diag = rest_roll["diagnostics_text"]
-        except (mujoco.FatalError, ValueError) as exc:
+        except mujoco.FatalError as exc:
             mj_stable = False
             mj_diag = f"pred_mujoco_compile_error: {exc}"
             rest_roll = None
@@ -1077,9 +1099,9 @@ def evaluate_world_v07(
                         executed_probes += 1
                     else:
                         raise ValueError(f"Unknown probe kind: {kind!r}")
-                except (mujoco.FatalError, ValueError):
+                except mujoco.FatalError:
+                    # Do NOT count aborted/crashed probes as executed, and never swallow internal ValueError bugs (P1-4)!
                     ok_one = False
-                    executed_probes += 1
 
                 if not ok_one:
                     obj_probes_ok[gi] = False
@@ -1105,25 +1127,26 @@ def evaluate_world_v07(
         for i in range(len(gt_objs))
     ]
 
-    e_arith_mean = float(np.mean(e_arith_vals)) if (e_arith_vals and unmatched == 0) else None
+    e_arith_mean = float(np.mean(e_arith_vals)) if (has_obs_quotients and e_arith_vals and unmatched == 0) else None
     cap_ea = ERROR_CAPS_V07["e_arithmetic_pct"]
-    e_arith_capped = min(e_arith_mean, cap_ea) if e_arith_mean is not None else cap_ea
+    e_arith_capped = (min(e_arith_mean, cap_ea) if e_arith_mean is not None else cap_ea) if has_obs_quotients else None
 
     base_res.update({
         "gravity_ok": bool(gravity_ok),
         "table_geom_ok": bool(table_geom_ok),
         "joint_edge_ok": bool(joint_edge_ok),
+        "joint_edge_diag": joint_edge_diag,
         "csg_geometry_ok": bool(csg_geometry_ok),
         "csg_hollow_ok": csg_hollow_ok,
         "full_scene_geom_ok": bool(full_scene_geom_ok),
         "acc_material_1pct": bool(acc_mat1),
         "acc_material_3pct": bool(acc_mat3),
         "acc_material_5pct": bool(acc_mat5),
-        "codec_optimal_exact": bool(dec["grammar_valid"] and codec_opt_all and unmatched == 0),
-        "div_err_2pct": bool(unmatched == 0 and bool(e_arith_vals) and max(e_arith_vals) < 2.0),
-        "div_err_5pct": bool(unmatched == 0 and bool(e_arith_vals) and max(e_arith_vals) < 5.0),
+        "codec_optimal_exact": (bool(dec["grammar_valid"] and codec_opt_all and unmatched == 0) if has_obs_quotients else None),
+        "div_err_2pct": (bool(unmatched == 0 and bool(e_arith_vals) and max(e_arith_vals) < 2.0) if has_obs_quotients else None),
+        "div_err_5pct": (bool(unmatched == 0 and bool(e_arith_vals) and max(e_arith_vals) < 5.0) if has_obs_quotients else None),
         "e_arithmetic_pct": e_arith_mean,
-        "e_arithmetic_capped_pct": float(e_arith_capped),
+        "e_arithmetic_capped_pct": (float(e_arith_capped) if e_arith_capped is not None else None),
         "e_physical_pct": float(np.mean(e_phys_vals)) if (e_phys_vals and unmatched == 0) else None,
         "pos_err_mm": pos_mm,
         "ext_err_mm": ext_mm,
@@ -1370,14 +1393,14 @@ def evaluate_mm_world_v07(
         pr_h = any(p.sign < 0 for p in pb.nuxels)
         if gt_h and pr_h:
             tp += 1
-            gt_wall = extract_hollow_wall_m(gb)
-            pr_wall = extract_hollow_wall_m(pb)
-            if gt_wall is not None and pr_wall is not None:
-                we = abs(pr_wall - gt_wall) * 1000.0
+            gt_wall_d = extract_hollow_wall_mm_dec(gb)
+            pr_wall_d = extract_hollow_wall_mm_dec(pb)
+            if gt_wall_d is not None and pr_wall_d is not None:
+                we = float(abs(pr_wall_d - gt_wall_d))
                 wall_errs.append(we)
                 wall_capped_errs.append(min(we, cap_wall))
-                wr_sdfs.append(100.0 * compute_wall_region_sdf_agreement(pb, gb, gt_wall))
-            elif gt_wall is not None:
+                wr_sdfs.append(100.0 * compute_wall_region_sdf_agreement(pb, gb, float(gt_wall_d) / 1000.0))
+            elif gt_wall_d is not None:
                 wall_capped_errs.append(cap_wall)
         elif gt_h and not pr_h:
             fn += 1
@@ -1407,6 +1430,22 @@ def evaluate_mm_world_v07(
     ev["s_joint_dyn_vis"] = bool(ev["grammar_valid"] and ev["gravity_ok"] and vis_dyn_geom and ev["acc_material_5pct"] and ev["mujoco_stable"])
     ev["s_joint_full_vis"] = bool(ev["s_joint_dyn_vis"] and vis_tbl_ok)
     return ev
+
+
+def extract_hollow_wall_mm_dec(body: NuxelBody) -> Decimal | None:
+    """Exact Decimal hollow wall thickness in mm (0-ULP binary-float immunity on 0/0.5/3.0 mm boundaries, P0-2)."""
+    sol = [p for p in body.nuxels if p.sign >= 0]
+    cav = [p for p in body.nuxels if p.sign < 0]
+    if not sol or not cav:
+        return None
+    s0 = Decimal(str(round(float(sol[0].size[0]), 6)))
+    s1 = Decimal(str(round(float(sol[0].size[1]), 6)))
+    c0 = Decimal(str(round(float(cav[0].size[0]), 6)))
+    c1 = Decimal(str(round(float(cav[0].size[1]), 6)))
+    r_out = (s0 + s1) / Decimal("2")
+    r_cav = (c0 + c1) / Decimal("2")
+    w_mm = (r_out - r_cav) * Decimal("1000")
+    return w_mm if w_mm > Decimal("0") else Decimal("0")
 
 
 def evaluate_vcf_v07(preds: list[dict], vcf_recs: list[dict], codec: str) -> dict[str, Any]:
@@ -1454,40 +1493,52 @@ def evaluate_vcf_v07(preds: list[dict], vcf_recs: list[dict], codec: str) -> dic
                     a_xy, a_dz = float(np.linalg.norm(pa0[:2] - pa1[:2])), abs(float(pa0[2] - pa1[2]))
                     b_xy, b_dz = float(np.linalg.norm(pb0[:2] - pb1[:2])), abs(float(pb0[2] - pb1[2]))
                     passed = bool(a_xy < 0.035 and a_dz > 0.040 and b_xy > 0.120 and b_dz < 0.035)
-        else:  # vis_cf_thin_vs_thick_wall OR vis_cf_wall_insupport
+        else:  # vis_cf_thin_vs_thick_wall OR vis_cf_wall_insupport (exact Decimal arithmetic, P0-2!)
             r_th, r_tk = rdict["thin"], rdict["thick"]
-            gt_th_mm = float(r_th["meta"]["objects"][0]["wall"]) * 1000.0
-            gt_tk_mm = float(r_tk["meta"]["objects"][0]["wall"]) * 1000.0
+            gt_th_mm = Decimal(str(round(float(r_th["meta"]["objects"][0]["wall"]), 6))) * Decimal("1000")
+            gt_tk_mm = Decimal(str(round(float(r_tk["meta"]["objects"][0]["wall"]), 6))) * Decimal("1000")
             dth_d = strict_decode_v07(pmap.get(r_th["id"], ""), codec=codec)
             dtk_d = strict_decode_v07(pmap.get(r_tk["id"], ""), codec=codec)
             legacy_ok = False
             dir05_ok = False
+            p_th_mm = p_tk_mm = None
             if dth_d["grammar_valid"] and dtk_d["grammar_valid"]:
                 dth = [b for b in dth_d["canon_world"].bodies if b.regime != "fixed"]
                 dtk = [b for b in dtk_d["canon_world"].bodies if b.regime != "fixed"]
                 if len(dth) == 1 and len(dtk) == 1:
-                    m_th = extract_hollow_wall_m(dth[0])
-                    m_tk = extract_hollow_wall_m(dtk[0])
-                    if m_th is not None and m_tk is not None:
-                        p_th_mm, p_tk_mm = 1000.0 * m_th, 1000.0 * m_tk
-                        dw_pr, dw_gt = p_tk_mm - p_th_mm, gt_tk_mm - gt_th_mm
-                        dir05_ok = bool(dw_pr > 0.5)
-                        legacy_ok = bool(dw_pr > 0.0 and abs(dw_pr - dw_gt) < 3.0)
+                    p_th_mm = extract_hollow_wall_mm_dec(dth[0])
+                    p_tk_mm = extract_hollow_wall_mm_dec(dtk[0])
+                    if p_th_mm is not None and p_tk_mm is not None:
+                        dw_pr = p_tk_mm - p_th_mm
+                        dw_gt = gt_tk_mm - gt_th_mm
+                        dir05_ok = bool(dw_pr > Decimal("0.5"))
+                        legacy_ok = bool(dw_pr > Decimal("0") and abs(dw_pr - dw_gt) < Decimal("3"))
                         passed = bool(
-                            dw_pr > 0.0
-                            and abs(p_th_mm - gt_th_mm) < 3.0
-                            and abs(p_tk_mm - gt_tk_mm) < 3.0
-                            and abs(dw_pr - dw_gt) < 3.0
+                            dw_pr > Decimal("0")
+                            and abs(p_th_mm - gt_th_mm) < Decimal("3")
+                            and abs(p_tk_mm - gt_tk_mm) < Decimal("3")
+                            and abs(dw_pr - dw_gt) < Decimal("3")
                         )
             wall_strict_flags.append(bool(passed))
             wall_legacy_flags.append(bool(legacy_ok))
             wall_dir05_flags.append(bool(dir05_ok))
 
         by_type[ct].append(bool(passed))
-        details.append({
+        det_entry: dict[str, Any] = {
             "pair_id": pid, "cf_type": ct, "passed": bool(passed),
             "wall_legacy_passed": legacy_ok, "wall_dir05_passed": dir05_ok,
-        })
+        }
+        if ct not in ("vis_cf_hollow_vs_solid", "vis_cf_stacked_vs_side"):
+            det_entry.update({
+                "gt_thin_mm": float(gt_th_mm),
+                "gt_thick_mm": float(gt_tk_mm),
+                "pred_thin_mm": float(p_th_mm) if p_th_mm is not None else None,
+                "pred_thick_mm": float(p_tk_mm) if p_tk_mm is not None else None,
+                "err_thin_mm": float(abs(p_th_mm - gt_th_mm)) if p_th_mm is not None else None,
+                "err_thick_mm": float(abs(p_tk_mm - gt_tk_mm)) if p_tk_mm is not None else None,
+                "pred_diff_mm": float(p_tk_mm - p_th_mm) if (p_th_mm is not None and p_tk_mm is not None) else None,
+            })
+        details.append(det_entry)
 
     all_p = [d["passed"] for d in details]
     return {
@@ -1645,19 +1696,27 @@ def summarize_continuous_v07(
     cap: float,
     rows_b: list[dict] | None = None,
     eligible_mask: Sequence[bool] | None = None,
+    capped_key: str | None = None,
     seed: int = 202607,
 ) -> dict[str, Any]:
     """Four-part survivor-bias-free continuous summary (DESIGN_V07.md G07, R2-P1-4):
     (1) valid coverage %, (2) uncapped valid-only mean & median,
-    (3) unconditional capped failure-penalized mean (min(raw, cap) on valid, cap on failed),
+    (3) unconditional capped failure-penalized mean (uses pre-capped `capped_key` when provided so multi-object
+        per-hollow penalties are preserved, else min(raw, cap) on valid and cap on failed),
     (4) common-valid paired difference (A - B) when `rows_b` is given.
     """
     idxs = [i for i in range(len(rows_a)) if (eligible_mask is None or eligible_mask[i])]
     raw_valid = [float(rows_a[i][key]) for i in idxs if rows_a[i].get(key) is not None]
-    capped_all = [
-        min(float(rows_a[i][key]), cap) if rows_a[i].get(key) is not None else float(cap)
-        for i in idxs
-    ]
+    if capped_key is not None:
+        capped_all = [
+            float(rows_a[i][capped_key]) if rows_a[i].get(capped_key) is not None else float(cap)
+            for i in idxs
+        ]
+    else:
+        capped_all = [
+            min(float(rows_a[i][key]), cap) if rows_a[i].get(key) is not None else float(cap)
+            for i in idxs
+        ]
     out: dict[str, Any] = {
         "n_eligible": len(idxs),
         "n_valid": len(raw_valid),
@@ -1687,8 +1746,22 @@ def summarize_suite_rows_v07(rows: list[dict], is_mm: bool = False) -> dict[str,
     if n == 0:
         return {"n_eval": 0}
     s_j_full = [bool(r["s_joint_full"]) for r in rows]
-    c_opt = [bool(r["codec_optimal_exact"]) for r in rows]
     g_val = [bool(r["grammar_valid"]) for r in rows]
+    has_arith = any(bool(r.get("has_obs_quotients", r.get("codec_optimal_exact") is not None)) for r in rows)
+    if has_arith:
+        c_opt = [bool(r["codec_optimal_exact"]) for r in rows]
+        c_opt_pct: float | None = round(100.0 * float(np.mean(c_opt)), 2)
+        c_opt_ci: list[float] | None = [round(x, 2) for x in wilson_ci95(sum(c_opt), n)]
+        div2_pct: float | None = round(100.0 * float(np.mean([bool(r["div_err_2pct"]) for r in rows])), 2)
+        div5_pct: float | None = round(100.0 * float(np.mean([bool(r["div_err_5pct"]) for r in rows])), 2)
+        e_arith_summary: dict[str, Any] | None = summarize_continuous_v07(rows, "e_arithmetic_pct", ERROR_CAPS_V07["e_arithmetic_pct"])
+    else:
+        c_opt_pct = None
+        c_opt_ci = None
+        div2_pct = None
+        div5_pct = None
+        e_arith_summary = None
+
     out: dict[str, Any] = {
         "n_eval": n,
         "grammar_valid_pct": round(100.0 * float(np.mean(g_val)), 2),
@@ -1696,17 +1769,17 @@ def summarize_suite_rows_v07(rows: list[dict], is_mm: bool = False) -> dict[str,
         "opaque_quat_domain_valid_pct": round(100.0 * float(np.mean([bool(r["opaque_quat_domain_valid"]) for r in rows])), 2),
         "opaque_quat_repair_attempts_total": int(sum(int(r["opaque_quat_repair_attempts"]) for r in rows)),
         "acc_material_5pct": round(100.0 * float(np.mean([bool(r["acc_material_5pct"]) for r in rows])), 2),
-        "codec_optimal_exact_pct": round(100.0 * float(np.mean(c_opt)), 2),
-        "codec_optimal_exact_wilson95": [round(x, 2) for x in wilson_ci95(sum(c_opt), n)],
-        "div_err_2pct": round(100.0 * float(np.mean([bool(r["div_err_2pct"]) for r in rows])), 2),
-        "div_err_5pct": round(100.0 * float(np.mean([bool(r["div_err_5pct"]) for r in rows])), 2),
+        "codec_optimal_exact_pct": c_opt_pct,
+        "codec_optimal_exact_wilson95": c_opt_ci,
+        "div_err_2pct": div2_pct,
+        "div_err_5pct": div5_pct,
         "mujoco_stable_pct": round(100.0 * float(np.mean([bool(r["mujoco_stable"]) for r in rows])), 2),
         "gt_controlled_rollout_ok_pct": round(100.0 * float(np.mean([bool(r["gt_controlled_rollout_ok"]) for r in rows])), 2),
         "s_joint_dyn_pct": round(100.0 * float(np.mean([bool(r["s_joint_dyn"]) for r in rows])), 2),
         "s_joint_full_pct": round(100.0 * float(np.mean(s_j_full)), 2),
         "s_joint_full_wilson95": [round(x, 2) for x in wilson_ci95(sum(s_j_full), n)],
         "seen_snap_rate_pct": round(100.0 * float(np.mean([float(r["seen_snap_rate"]) for r in rows])), 2),
-        "e_arithmetic": summarize_continuous_v07(rows, "e_arithmetic_pct", ERROR_CAPS_V07["e_arithmetic_pct"]),
+        "e_arithmetic": e_arith_summary,
         "e_quant_reference_mean_pct": (
             float(np.mean([r["e_quant_reference_pct"] for r in rows if r["e_quant_reference_pct"] is not None]))
             if any(r["e_quant_reference_pct"] is not None for r in rows) else None
@@ -1732,7 +1805,9 @@ def summarize_suite_rows_v07(rows: list[dict], is_mm: bool = False) -> dict[str,
             "s_joint_full_vis_wilson95": [round(x, 2) for x in wilson_ci95(sum(s_vis), n)],
             "vis_pos_mm": summarize_continuous_v07(rows, "vis_pos_err_mm", ERROR_CAPS_V07["vis_pos_err_mm"]),
             "vis_ext_mm": summarize_continuous_v07(rows, "vis_ext_err_mm", ERROR_CAPS_V07["vis_ext_err_mm"]),
-            "wall_mm": summarize_continuous_v07(rows, "wall_err_mm", ERROR_CAPS_V07["wall_err_mm"], eligible_mask=hol_mask),
+            "wall_mm": summarize_continuous_v07(
+                rows, "wall_err_mm", ERROR_CAPS_V07["wall_err_mm"], eligible_mask=hol_mask, capped_key="wall_err_capped_mm"
+            ),
         })
     return out
 
@@ -1867,15 +1942,18 @@ def _classify_crossing_n(
     target_y: float,
     higher_is_better: bool = True,
 ) -> tuple[str, float | None]:
-    """Classify piecewise log-linear crossing N*(target_y) into {finite, left_censored, right_censored, non_identifiable} (R2-P1-4)."""
+    """Classify piecewise log-linear crossing N*(target_y) into {finite, left_censored, right_censored, non_identifiable} (P0-1)."""
     # Transform so that reaching target means v >= 0
     v = (ys - target_y) if higher_is_better else (target_y - ys)
-    if v[0] >= 0.0:
+    if np.all(v >= 0.0):
         return "left_censored", None
     if np.all(v < 0.0):
         return "right_censored", None
+    # Started at/above target but subsequently dropped below target -> non-monotone repeated crossing!
+    if v[0] >= 0.0:
+        return "non_identifiable", None
 
-    # Count sign crossings along increasing N
+    # Count sign crossings along increasing N (v[0] < 0 guaranteed here)
     crossings: list[float] = []
     for i in range(len(ns) - 1):
         if (v[i] < 0.0 and v[i + 1] >= 0.0) or (v[i] >= 0.0 and v[i + 1] < 0.0):
@@ -1888,6 +1966,48 @@ def _classify_crossing_n(
     return "non_identifiable", None
 
 
+def _classify_meff_ratio(
+    st_a: str,
+    xa: float | None,
+    n_min_a: float,
+    n_max_a: float,
+    st_b: str,
+    xb: float | None,
+    n_min_b: float,
+    n_max_b: float,
+) -> tuple[str, float | None, float | None, float | None]:
+    """Unified ratio classification for M_eff(y) = N_B(y) / N_A(y) used identically for point & bootstrap (P0-1).
+
+    Returns `(category, meff_val, lower_bound_gt, upper_bound_lt)`:
+      - `finite`: both N_A and N_B finite -> exact `N_B / N_A`.
+      - `right_censored` (lower-bounded M_eff > LB):
+          (A=finite, B=right), (A=left, B=right), or (A=left, B=finite).
+      - `left_censored` (upper-bounded M_eff < UB):
+          (A=right, B=finite), (A=finite, B=left), or (A=right, B=left).
+      - `non_identifiable`: both left, both right, or either non_identifiable.
+    """
+    if st_a == "non_identifiable" or st_b == "non_identifiable":
+        return "non_identifiable", None, None, None
+    if st_a == "finite" and st_b == "finite" and xa is not None and xb is not None:
+        return "finite", float(xb / xa), None, None
+    # Right-censored ratio (lower bound on M_eff = N_B / N_A):
+    if st_a == "finite" and st_b == "right_censored" and xa is not None:
+        return "right_censored", None, float(n_max_b / xa), None
+    if st_a == "left_censored" and st_b == "right_censored":
+        return "right_censored", None, float(n_max_b / n_min_a), None
+    if st_a == "left_censored" and st_b == "finite" and xb is not None:
+        return "right_censored", None, float(xb / n_min_a), None
+    # Left-censored ratio (upper bound on M_eff = N_B / N_A):
+    if st_a == "right_censored" and st_b == "finite" and xb is not None:
+        return "left_censored", None, None, float(xb / n_max_a)
+    if st_a == "finite" and st_b == "left_censored" and xa is not None:
+        return "left_censored", None, None, float(n_min_b / xa)
+    if st_a == "right_censored" and st_b == "left_censored":
+        return "left_censored", None, None, float(n_min_b / n_max_a)
+    # Same-side censoring (both left or both right): ratio direction unidentifiable!
+    return "non_identifiable", None, None, None
+
+
 def compute_meff_bootstrap(
     ns_a: Sequence[int],
     mat_a: Sequence[Sequence[float]],
@@ -1898,10 +2018,7 @@ def compute_meff_bootstrap(
     n_boot: int = 10000,
     seed: int = 202607,
 ) -> dict[str, Any]:
-    """Compute M_eff(y) = N_B(y) / N_A(y) with strict first-crossing & 4-category censoring classification (R2-P1-4).
-
-    `mat_a` shape: (len(ns_a), N_worlds); `mat_b` shape: (len(ns_b), N_worlds) on identical shared worlds.
-    """
+    """Compute M_eff(y) = N_B(y) / N_A(y) with unified 4-category censoring classification across point & bootstrap (P0-1)."""
     na = np.asarray(ns_a, dtype=float)
     nb = np.asarray(ns_b, dtype=float)
     ma = np.asarray(mat_a, dtype=float)
@@ -1913,21 +2030,10 @@ def compute_meff_bootstrap(
     yb_pt = np.mean(mb, axis=1)
     st_a, n_star_a = _classify_crossing_n(na, ya_pt, target_y, higher_is_better)
     st_b, n_star_b = _classify_crossing_n(nb, yb_pt, target_y, higher_is_better)
-
-    point_cat = "finite"
-    point_meff: float | None = None
-    point_lower_bound: float | None = None
-    if st_a == "finite" and st_b == "finite" and n_star_a is not None and n_star_b is not None:
-        point_meff = float(n_star_b / n_star_a)
-    elif st_a == "finite" and st_b == "right_censored" and n_star_a is not None:
-        point_cat = "right_censored"
-        point_lower_bound = float(nb[-1] / n_star_a)
-    elif st_a == "left_censored" or st_b == "left_censored":
-        point_cat = "left_censored"
-    elif st_a == "right_censored" or st_b == "right_censored":
-        point_cat = "right_censored"
-    else:
-        point_cat = "non_identifiable"
+    point_cat, point_meff, point_lb, point_ub = _classify_meff_ratio(
+        st_a, n_star_a, float(na[0]), float(na[-1]),
+        st_b, n_star_b, float(nb[0]), float(nb[-1]),
+    )
 
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, n_worlds, size=(n_boot, n_worlds))
@@ -1939,27 +2045,95 @@ def compute_meff_bootstrap(
     for bi in range(n_boot):
         ca, xa = _classify_crossing_n(na, boot_ya[:, bi], target_y, higher_is_better)
         cb, xb = _classify_crossing_n(nb, boot_yb[:, bi], target_y, higher_is_better)
-        if ca == "finite" and cb == "finite" and xa is not None and xb is not None:
-            cats["finite"] += 1
-            finite_vals.append(float(xb / xa))
-        elif (ca == "finite" and cb == "right_censored") or ca == "right_censored" or cb == "right_censored":
-            cats["right_censored"] += 1
-        elif ca == "left_censored" or cb == "left_censored":
-            cats["left_censored"] += 1
-        else:
-            cats["non_identifiable"] += 1
+        b_cat, b_val, _, _ = _classify_meff_ratio(
+            ca, xa, float(na[0]), float(na[-1]),
+            cb, xb, float(nb[0]), float(nb[-1]),
+        )
+        cats[b_cat] += 1
+        if b_cat == "finite" and b_val is not None:
+            finite_vals.append(b_val)
 
     finite_ci = [round(float(x), 3) for x in np.percentile(finite_vals, [2.5, 97.5])] if len(finite_vals) >= 20 else None
     return {
         "target_y": float(target_y),
         "higher_is_better": bool(higher_is_better),
+        "n_boot": int(n_boot),
         "curve_a_status": st_a,
         "curve_a_n_star": round(float(n_star_a), 1) if n_star_a is not None else None,
         "curve_b_status": st_b,
         "curve_b_n_star": round(float(n_star_b), 1) if n_star_b is not None else None,
         "point_category": point_cat,
         "point_meff": round(float(point_meff), 3) if point_meff is not None else None,
-        "point_lower_bound_gt": round(float(point_lower_bound), 3) if point_lower_bound is not None else None,
+        "point_lower_bound_gt": round(float(point_lb), 3) if point_lb is not None else None,
+        "point_upper_bound_lt": round(float(point_ub), 3) if point_ub is not None else None,
         "bootstrap_category_pct": {k: round(100.0 * v / n_boot, 2) for k, v in cats.items()},
         "finite_boot_ci95_cond_seed42": finite_ci,
     }
+
+
+def compute_single_curve_crossing_bootstrap(
+    ns: Sequence[int],
+    mat: Sequence[Sequence[float]],
+    target_y: float,
+    higher_is_better: bool = False,
+    n_boot: int = 10000,
+    seed: int = 202607,
+) -> dict[str, Any]:
+    """Single-curve target crossing N*(y) with 10,000-bootstrap censoring breakdown (e.g. MM PosMAE 12mm/9mm, P0-1)."""
+    na = np.asarray(ns, dtype=float)
+    ma = np.asarray(mat, dtype=float)
+    n_worlds = ma.shape[1]
+    st, n_star = _classify_crossing_n(na, np.mean(ma, axis=1), target_y, higher_is_better)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_worlds, size=(n_boot, n_worlds))
+    boot_y = np.mean(ma[:, idx], axis=2)
+    cats = {"finite": 0, "right_censored": 0, "left_censored": 0, "non_identifiable": 0}
+    vals: list[float] = []
+    for bi in range(n_boot):
+        c, x = _classify_crossing_n(na, boot_y[:, bi], target_y, higher_is_better)
+        cats[c] += 1
+        if c == "finite" and x is not None:
+            vals.append(float(x))
+    ci = [round(float(x), 1) for x in np.percentile(vals, [2.5, 97.5])] if len(vals) >= 20 else None
+    return {
+        "target_y": float(target_y),
+        "higher_is_better": bool(higher_is_better),
+        "n_boot": int(n_boot),
+        "point_status": st,
+        "point_n_star": round(float(n_star), 1) if n_star is not None else None,
+        "bootstrap_category_pct": {k: round(100.0 * v / n_boot, 2) for k, v in cats.items()},
+        "finite_n_star_boot_ci95_cond_seed42": ci,
+    }
+
+
+def compute_local_loglog_increments(
+    ns: Sequence[int],
+    per_world_loss_by_n: Sequence[Sequence[float]],
+    floor_eps: float = 1e-4,
+    n_boot: int = 10000,
+    seed: int = 202607,
+) -> list[dict[str, Any]]:
+    """Adjacent local log-log slope increments `-d(log y)/d(log N)` with shared-world bootstrap CIs for 3-point curves (P1-5)."""
+    ns_arr = np.asarray(ns, dtype=float)
+    mat = np.asarray(per_world_loss_by_n, dtype=float)
+    n_worlds = mat.shape[1]
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_worlds, size=(n_boot, n_worlds))
+    boot_y = np.mean(mat[:, idx], axis=2)
+    pt_y = np.mean(mat, axis=1)
+    out: list[dict[str, Any]] = []
+    for i in range(len(ns_arr) - 1):
+        dlogn = math.log(ns_arr[i + 1]) - math.log(ns_arr[i])
+        slope_pt = -(math.log(max(float(pt_y[i + 1]), floor_eps)) - math.log(max(float(pt_y[i]), floor_eps))) / dlogn
+        ly0 = np.log(np.maximum(boot_y[i], floor_eps))
+        ly1 = np.log(np.maximum(boot_y[i + 1], floor_eps))
+        b_slopes = -(ly1 - ly0) / dlogn
+        lo, hi = np.percentile(b_slopes, [2.5, 97.5])
+        out.append({
+            "interval": f"N{int(ns_arr[i])}->N{int(ns_arr[i+1])}",
+            "y_start": round(float(pt_y[i]), 6),
+            "y_end": round(float(pt_y[i + 1]), 6),
+            "local_alpha": round(float(slope_pt), 4),
+            "boot_ci95_cond_seed42": [round(float(lo), 4), round(float(hi), 4)],
+        })
+    return out

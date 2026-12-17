@@ -1205,7 +1205,7 @@ def _sample_multiobj_world_v07(
 
 
 def _verify_all_multiobj_probes_gt(cw: NuxelWorld, meta: dict, verifier) -> tuple[bool, dict[str, Any]]:
-    """Pre-verify rest stability + EVERY independent per-object probe with a 15% crush safety margin (R2-P0-3!)."""
+    """Pre-verify rest stability + EVERY independent per-object probe with a 30% (0.70x) crush safety margin (R2-P0-3!)."""
     from scipy.optimize import linear_sum_assignment
 
     # Tighten yield thresholds by 0.70x during GT screening to eliminate chaotic rim-chatter crush cliffs!

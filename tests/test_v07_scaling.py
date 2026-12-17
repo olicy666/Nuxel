@@ -485,19 +485,106 @@ def test_confirmatory_stats_powerlaw_and_meff_censoring():
     fit = fit_power_law_2param(ns, mat, n_boot=500)
     assert abs(fit["alpha"] - 0.5) < 1e-3 and fit["r2_loglog"] > 0.9999
 
-    # 4. M_eff censoring classification: finite, right_censored, left_censored, non_identifiable
+    # 4. M_eff censoring classification: unified point & bootstrap ratio algebra (P0-1)
     ns4 = [1200, 3600, 10800, 30000]
+    ns3 = [1200, 3600, 10800]
     m_fast = np.array([[60.0] * 40, [85.0] * 40, [92.0] * 40, [96.0] * 40])
     m_slow = np.array([[40.0] * 40, [55.0] * 40, [75.0] * 40, [88.0] * 40])
     m_never = np.array([[30.0] * 40, [40.0] * 40, [50.0] * 40, [60.0] * 40])
+    m_never3 = np.array([[0.0] * 40, [0.0] * 40, [0.0] * 40])
     m_above = np.array([[85.0] * 40, [90.0] * 40, [93.0] * 40, [95.0] * 40])
     m_nonmono = np.array([[70.0] * 40, [85.0] * 40, [75.0] * 40, [90.0] * 40])
+    # Starts above target (0.65 <= 1.0) then dips above 1.0 (1.59) then back below 1.0 (0.58) -> MUST be non_identifiable!
+    m_nonmono_start_ok = np.array([[0.65] * 40, [1.59] * 40, [0.58] * 40])
 
     r_fin = compute_meff_bootstrap(ns4, m_fast, ns4, m_slow, target_y=80.0, higher_is_better=True, n_boot=200)
-    assert r_fin["point_category"] == "finite" and r_fin["point_meff"] > 3.0
+    assert r_fin["point_category"] == "finite" and r_fin["point_meff"] > 3.0 and r_fin["bootstrap_category_pct"]["finite"] == 100.0
     r_rc = compute_meff_bootstrap(ns4, m_fast, ns4, m_never, target_y=80.0, higher_is_better=True, n_boot=200)
-    assert r_rc["point_category"] == "right_censored" and r_rc["point_lower_bound_gt"] > 5.0
-    r_lc = compute_meff_bootstrap(ns4, m_above, ns4, m_slow, target_y=80.0, higher_is_better=True, n_boot=200)
-    assert r_lc["point_category"] == "left_censored"
+    assert r_rc["point_category"] == "right_censored" and r_rc["point_lower_bound_gt"] > 5.0 and r_rc["bootstrap_category_pct"]["right_censored"] == 100.0
+    # Left(A<=1200) vs Right(B>10800) => M_eff = N_B/N_A > 10800/1200 = 9.0 (right_censored, matching 100% bootstrap!)
+    r_lr = compute_meff_bootstrap(ns4, m_above, ns3, m_never3, target_y=80.0, higher_is_better=True, n_boot=200)
+    assert r_lr["point_category"] == "right_censored" and r_lr["point_lower_bound_gt"] == 9.0 and r_lr["bootstrap_category_pct"]["right_censored"] == 100.0
+    # Left(A<=1200) vs Finite(B) => M_eff >= N_B/1200 (right_censored!)
+    r_lf = compute_meff_bootstrap(ns4, m_above, ns4, m_slow, target_y=80.0, higher_is_better=True, n_boot=200)
+    assert r_lf["point_category"] == "right_censored" and r_lf["point_lower_bound_gt"] > 10.0 and r_lf["bootstrap_category_pct"]["right_censored"] == 100.0
+    # Finite(A) vs Left(B<=1200) => M_eff <= 1200/N_A (left_censored!)
+    r_fl = compute_meff_bootstrap(ns4, m_slow, ns4, m_above, target_y=80.0, higher_is_better=True, n_boot=200)
+    assert r_fl["point_category"] == "left_censored" and r_fl["point_upper_bound_lt"] < 0.1 and r_fl["bootstrap_category_pct"]["left_censored"] == 100.0
+    # Both right-censored => non_identifiable!
+    r_rr = compute_meff_bootstrap(ns4, m_never, ns4, m_never, target_y=80.0, higher_is_better=True, n_boot=200)
+    assert r_rr["point_category"] == "non_identifiable" and r_rr["bootstrap_category_pct"]["non_identifiable"] == 100.0
+    # Non-monotone (including starting on satisfied side then leaving) => non_identifiable!
     r_ni = compute_meff_bootstrap(ns4, m_nonmono, ns4, m_slow, target_y=80.0, higher_is_better=True, n_boot=200)
     assert r_ni["point_category"] == "non_identifiable"
+    r_ni2 = compute_meff_bootstrap(ns3, m_nonmono_start_ok, ns3, m_never3 + 2.0, target_y=1.0, higher_is_better=False, n_boot=200)
+    assert r_ni2["curve_a_status"] == "non_identifiable" and r_ni2["point_category"] == "non_identifiable"
+
+
+def test_wall_thickness_exact_decimal_boundaries_p0_2():
+    """Exact Decimal wall-thickness boundary test closing Astra P0-2 (err == 3.0mm MUST FAIL; diff == 0.5mm MUST FAIL)."""
+    from nuxel.v07_eval import evaluate_vcf_v07
+
+    def _make_hollow_world(r_out_m: float, wall_m: float) -> str:
+        r_in = round(r_out_m - wall_m, 4)
+        w = canonicalize_world(
+            NuxelWorld(
+                field=PhysicsField(scale_ref_m=0.10, mass_ref_kg=0.50, gravity_mps2=(0.0, 0.0, -9.81)),
+                bodies=[
+                    _table_body(0.60, 0.50, 0.05),
+                    NuxelBody("cup0", "rigid", [
+                        Nuxel("p0", [0.0, 0.0, 0.051], [1, 0, 0, 0], [r_out_m, r_out_m, 0.050], [0.20, 1.00],
+                              belief=_make_belief(0.50, 0.40, 1500.0, 20.0)),
+                        Nuxel("p1", [0.0, 0.0, 0.060], [1, 0, 0, 0], [r_in, r_in, 0.042], [0.20, 1.00],
+                              sign=-1, level=1, parent_pid="p0",
+                              belief=_make_belief(0.0, 0.40, 1500.0, 20.0)),
+                    ]),
+                ],
+            ),
+            True, True,
+        )
+        return encode_world_codec(w, "full_decimal", canonicalize=True)
+
+    # Exact Astra P0-2 counterexample: GT=(8mm, 13mm), Pred=(11mm via 0.030-0.019, 15mm via 0.030-0.015) -> err_thin == 3.0mm MUST FAIL!
+    recs = [
+        {"id": "p0_thin", "cf_pair_id": "p0", "cf_type": "vis_cf_wall_insupport", "cf_role": "thin", "meta": {"objects": [{"wall": 0.008}]}},
+        {"id": "p0_thick", "cf_pair_id": "p0", "cf_type": "vis_cf_wall_insupport", "cf_role": "thick", "meta": {"objects": [{"wall": 0.013}]}},
+    ]
+    # 1. Exact err == 3.0 mm (0.030 - 0.019 = 11.0 mm vs 8.0 mm): strict MUST FAIL, legacy (|4-5|=1<3) PASS, dir05 (4>0.5) PASS!
+    res_eq3 = evaluate_vcf_v07(
+        [{"id": "p0_thin", "prediction": _make_hollow_world(0.030, 0.011)},
+         {"id": "p0_thick", "prediction": _make_hollow_world(0.030, 0.015)}],
+        recs, codec="full_decimal",
+    )
+    assert res_eq3["wall_strict_abs_diff_pct"] == 0.0, f"Exact 3.0mm boundary erroneously passed: {res_eq3}"
+    assert res_eq3["wall_legacy_diff_only_pct"] == 100.0
+    assert res_eq3["wall_directional_05mm_pct"] == 100.0
+
+    # 2. err == 2.9 mm (10.9 mm vs 8.0 mm) and 2.0 mm (15.0 mm vs 13.0 mm): strict MUST PASS!
+    res_lt3 = evaluate_vcf_v07(
+        [{"id": "p0_thin", "prediction": _make_hollow_world(0.030, 0.0109)},
+         {"id": "p0_thick", "prediction": _make_hollow_world(0.030, 0.0150)}],
+        recs, codec="full_decimal",
+    )
+    assert res_lt3["wall_strict_abs_diff_pct"] == 100.0
+
+    # 3. Exact diff == 0.5 mm (10.0 vs 10.5 mm): directional >0.5mm MUST FAIL; diff == 0.6 mm MUST PASS!
+    res_eq05 = evaluate_vcf_v07(
+        [{"id": "p0_thin", "prediction": _make_hollow_world(0.030, 0.0100)},
+         {"id": "p0_thick", "prediction": _make_hollow_world(0.030, 0.0105)}],
+        recs, codec="full_decimal",
+    )
+    assert res_eq05["wall_directional_05mm_pct"] == 0.0
+    res_gt05 = evaluate_vcf_v07(
+        [{"id": "p0_thin", "prediction": _make_hollow_world(0.030, 0.0100)},
+         {"id": "p0_thick", "prediction": _make_hollow_world(0.030, 0.0106)}],
+        recs, codec="full_decimal",
+    )
+    assert res_gt05["wall_directional_05mm_pct"] == 100.0
+
+    # 4. Exact diff == 0.0 mm -> all three MUST FAIL!
+    res_eq0 = evaluate_vcf_v07(
+        [{"id": "p0_thin", "prediction": _make_hollow_world(0.030, 0.0100)},
+         {"id": "p0_thick", "prediction": _make_hollow_world(0.030, 0.0100)}],
+        recs, codec="full_decimal",
+    )
+    assert res_eq0["wall_strict_abs_diff_pct"] == 0.0 and res_eq0["wall_legacy_diff_only_pct"] == 0.0 and res_eq0["wall_directional_05mm_pct"] == 0.0

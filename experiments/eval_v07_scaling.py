@@ -24,11 +24,13 @@ from typing import Any
 import numpy as np
 
 from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
-from nuxel.v06_stats import paired_bootstrap_ci, runtime_metadata
+from nuxel.v06_stats import paired_bootstrap_ci, runtime_metadata, sha256_file
 from nuxel.v07_eval import (
     ERROR_CAPS_V07,
     compute_confirmatory_h1_h6,
+    compute_local_loglog_increments,
     compute_meff_bootstrap,
+    compute_single_curve_crossing_bootstrap,
     evaluate_cf80_v07,
     evaluate_grounding_v07,
     evaluate_mm_world_v07,
@@ -38,6 +40,9 @@ from nuxel.v07_eval import (
     summarize_continuous_v07,
     summarize_suite_rows_v07,
 )
+
+# Bump whenever evaluator logic, thresholds, or summary schema changes (P1-6)!
+EVAL_SCHEMA_VERSION = "v07_eval_20261217_r2"
 
 
 FROZEN_TEXT_SUITES = {
@@ -110,24 +115,38 @@ def evaluate_one_run(
     ref_suites: dict[str, list[dict]],
     n_workers: int = 24,
     mj_ver: str = "4.1.0",
+    force: bool = False,
 ) -> dict[str, Any]:
     run_id = done_meta["run_id"]
     eval_dir = out_root / "eval"
     eval_dir.mkdir(parents=True, exist_ok=True)
     eval_path = eval_dir / f"{run_id}.eval.json"
 
-    if eval_path.exists():
+    preds_file = Path(done_meta["preds_path"])
+    actual_preds_sha = sha256_file(preds_file)
+    if done_meta.get("preds_sha256"):
+        assert actual_preds_sha == done_meta["preds_sha256"], (
+            f"Prediction file SHA-256 mismatch for {run_id}: {actual_preds_sha} != {done_meta['preds_sha256']}"
+        )
+
+    if (not force) and eval_path.exists():
         cached = json.loads(eval_path.read_text(encoding="utf-8"))
-        if cached.get("preds_sha256") == done_meta.get("preds_sha256"):
+        if (
+            cached.get("eval_schema_version") == EVAL_SCHEMA_VERSION
+            and cached.get("preds_sha256") == actual_preds_sha
+            and cached.get("mujoco_version") == mj_ver
+        ):
             print(f"  [Reuse eval] {run_id}", flush=True)
             return cached
 
     t0 = time.perf_counter()
-    preds_doc = json.loads(Path(done_meta["preds_path"]).read_text(encoding="utf-8"))
+    preds_doc = json.loads(preds_file.read_text(encoding="utf-8"))
     axis = done_meta["axis"]
     codec = done_meta["codec"]
     suites_pred = preds_doc["suites"]
     eval_out: dict[str, Any] = {
+        "eval_schema_version": EVAL_SCHEMA_VERSION,
+        "mujoco_version": mj_ver,
         "run_id": run_id,
         "wave": done_meta["wave"],
         "axis": axis,
@@ -135,7 +154,7 @@ def evaluate_one_run(
         "codec": codec,
         "n_train": done_meta["n_train"],
         "vit_last4": done_meta["vit_last4"],
-        "preds_sha256": done_meta["preds_sha256"],
+        "preds_sha256": actual_preds_sha,
         "compute": done_meta["compute"],
         "val_ood_nll": done_meta["val_ood_nll"],
         "truncation_by_suite": done_meta["truncation_by_suite"],
@@ -191,6 +210,14 @@ def evaluate_one_run(
             if k == 1:
                 p_obj_1 = float(ks["p_obj_pct"]) / 100.0
             ks["indep_error_baseline_p1_pow_k_pct"] = round(100.0 * (p_obj_1 ** k), 2) if p_obj_1 is not None else None
+            # JointEdge failure breakdown per K (P1-4 / K=8 diagnostic!)
+            j_diag_counts: dict[str, int] = {}
+            for rw in kr:
+                jd = str(rw.get("joint_edge_diag", "unknown"))
+                j_diag_counts[jd] = j_diag_counts.get(jd, 0) + 1
+            ks["joint_edge_diag_counts"] = j_diag_counts
+            ks["joint_edge_ok_pct"] = round(100.0 * float(np.mean([bool(rw["joint_edge_ok"]) for rw in kr])), 2)
+            ks["full_scene_geom_ok_pct"] = round(100.0 * float(np.mean([bool(rw["full_scene_geom_ok"]) for rw in kr])), 2)
             by_k[str(k)] = ks
         k68_rows = [r for r in rows if int(r["k_bodies"]) in (6, 8)]
         eval_out["suites"]["mo_test_500"] = {
@@ -249,13 +276,32 @@ def build_confirmatory_and_scaling_analyses(evals: dict[str, dict], out_root: Pa
             })
         confirmatory = compute_confirmatory_h1_h6(comps, alpha=0.05, n_boot=10000, seed=202607)
         # Also include H2 99-world valid-GT sensitivity (excluding frozen test_0067, P0-12)
+        # Note: exploratory sensitivity ONLY (not a 7th confirmatory hypothesis; raw p reported separately!).
         r2a = [r for r in evals["w1a_4B_text_full_decimal_N10800"]["suites"]["unseen_irreg_dx_100"]["rows"] if r["id"] != "test_0067"]
         r2b = [r for r in evals["w1a_4B_text_opaque10_N10800"]["suites"]["unseen_irreg_dx_100"]["rows"] if r["id"] != "test_0067"]
-        confirmatory["h2_sensitivity_99_valid_gt"] = compute_confirmatory_h1_h6([{
-            "id": "H2_99", "label": "H2 sensitivity excluding frozen test_0067",
+        h2_99 = compute_confirmatory_h1_h6([{
+            "id": "H2_99_sensitivity", "label": "Exploratory H2 sensitivity excluding frozen test_0067 (99 raw-GT valid worlds)",
             "a_flags": [bool(r["s_joint_full"]) for r in r2a],
             "b_flags": [bool(r["s_joint_full"]) for r in r2b],
         }], alpha=0.05, n_boot=10000, seed=202699)["hypotheses"][0]
+        h2_99.pop("confirmed_fwer_05", None)
+        h2_99.pop("holm_adj_p", None)
+        confirmatory["h2_sensitivity_99_valid_gt"] = h2_99
+        ora_diag_p = out_root / "phase0" / "unseen_irreg_dx_oracle_diagnostics.json"
+        if ora_diag_p.exists():
+            ora_diag = json.loads(ora_diag_p.read_text(encoding="utf-8"))
+            bad_dec_ids = set(ora_diag.get("full_decimal_gt_failed_ids", []))
+            r2a_dec = [r for r in evals["w1a_4B_text_full_decimal_N10800"]["suites"]["unseen_irreg_dx_100"]["rows"] if r["id"] not in bad_dec_ids]
+            r2b_dec = [r for r in evals["w1a_4B_text_opaque10_N10800"]["suites"]["unseen_irreg_dx_100"]["rows"] if r["id"] not in bad_dec_ids]
+            h2_dec = compute_confirmatory_h1_h6([{
+                "id": f"H2_{len(r2a_dec)}_v07_decimal_oracle_sensitivity",
+                "label": f"Exploratory H2 sensitivity excluding {sorted(bad_dec_ids)} (v0.7 FullDecimal-Oracle passing worlds)",
+                "a_flags": [bool(r["s_joint_full"]) for r in r2a_dec],
+                "b_flags": [bool(r["s_joint_full"]) for r in r2b_dec],
+            }], alpha=0.05, n_boot=10000, seed=202697)["hypotheses"][0]
+            h2_dec.pop("confirmed_fwer_05", None)
+            h2_dec.pop("holm_adj_p", None)
+            confirmatory["h2_sensitivity_v07_decimal_oracle"] = h2_dec
         (eval_dir / "confirmatory_h1_h6.json").write_text(json.dumps(confirmatory, indent=2), encoding="utf-8")
 
     # ------------------------------------------------------------------
@@ -355,25 +401,83 @@ def build_confirmatory_and_scaling_analyses(evals: dict[str, dict], out_root: Pa
             na, ma = _curve_mat(ca_s, suite, field, scale)
             nb, mb = _curve_mat(cb_s, suite, field, scale)
             for ty in targets:
-                meff_table[pair_lbl][f"{m_lbl}@{ty}"] = compute_meff_bootstrap(na, ma, nb, mb, target_y=ty, higher_is_better=higher, n_boot=5000)
+                meff_table[pair_lbl][f"{m_lbl}@{ty}"] = compute_meff_bootstrap(
+                    na, ma, nb, mb, target_y=ty, higher_is_better=higher, n_boot=10000
+                )
+
+    # Single-curve MM PosMAE target crossings (12 mm & 9 mm) for 4B_mm_full_decimal (P0-1)
+    mm_crossings: dict[str, Any] = {}
+    if all(rid in evals for rid, _ in mm_4pt):
+        ns_mm = [n for _, n in mm_4pt]
+        mat_pos = [[float(r["vis_pos_err_capped_mm"]) for r in evals[rid]["suites"]["mm_hard_100"]["rows"]] for rid, _ in mm_4pt]
+        for tgt_mm in (12.0, 9.0):
+            mm_crossings[f"4B_MM_Hard_PosMAE_capped@{tgt_mm}mm"] = compute_single_curve_crossing_bootstrap(
+                ns_mm, mat_pos, target_y=tgt_mm, higher_is_better=False, n_boot=10000
+            )
+
+    # Local log-log increments for 3-point curves (NonCanon, CompactJSON, Opaque10, 8B_text, P1-5)
+    local_increments_3pt: dict[str, Any] = {}
+    for cname in ("4B_NonCanon", "4B_CompactJSON", "4B_Opaque10", "8B_Canon"):
+        cspec = curves_text[cname]
+        if all(r in evals for r, _ in cspec):
+            ns3 = [n for _, n in cspec]
+            local_increments_3pt[cname] = {
+                "noisy15_err_1_minus_sjoint": compute_local_loglog_increments(
+                    ns3, [[0.0 if r["s_joint_full"] else 1.0 for r in evals[rid]["suites"]["noisy15_100"]["rows"]] for rid, _ in cspec]
+                ),
+                "noisy15_err_1_minus_exact": compute_local_loglog_increments(
+                    ns3, [[0.0 if r["codec_optimal_exact"] else 1.0 for r in evals[rid]["suites"]["noisy15_100"]["rows"]] for rid, _ in cspec]
+                ),
+                "noisy15_e_arith_capped_pct": compute_local_loglog_increments(
+                    ns3, [[float(r["e_arithmetic_capped_pct"]) for r in evals[rid]["suites"]["noisy15_100"]["rows"]] for rid, _ in cspec]
+                ),
+                "val_ood_nll_world_macro": compute_local_loglog_increments(
+                    ns3, [evals[rid]["val_ood_nll"]["per_world_nll"] for rid, _ in cspec]
+                ),
+            }
 
     # ------------------------------------------------------------------
-    # 4. Survivor-Bias-Free Paired Continuous Diagnostics (ViT-Last4, H1..H5)
+    # 4. Survivor-Bias-Free Paired Continuous Diagnostics (ALL H1..H5 + ViT-Last4, P1-5)
     # ------------------------------------------------------------------
     paired_cont: dict[str, Any] = {}
-    if "w1b_4B_mm_vitlast4_N4800" in evals and "w1b_4B_mm_full_decimal_N4800" in evals:
-        ra = evals["w1b_4B_mm_vitlast4_N4800"]["suites"]["mm_hard_100"]["rows"]
-        rb = evals["w1b_4B_mm_full_decimal_N4800"]["suites"]["mm_hard_100"]["rows"]
-        paired_cont["ViTLast4_vs_FrozenViT_4800_mm_hard"] = {
-            "vis_pos_mm": summarize_continuous_v07(ra, "vis_pos_err_mm", ERROR_CAPS_V07["vis_pos_err_mm"], rows_b=rb),
-            "vis_ext_mm": summarize_continuous_v07(ra, "vis_ext_err_mm", ERROR_CAPS_V07["vis_ext_err_mm"], rows_b=rb),
-            "wall_mm": summarize_continuous_v07(ra, "wall_err_mm", ERROR_CAPS_V07["wall_err_mm"], rows_b=rb, eligible_mask=[r["has_hollow"] for r in ra]),
-            "s_joint_full_vis_diff_pp": paired_bootstrap_ci([float(r["s_joint_full_vis"]) for r in ra], [float(r["s_joint_full_vis"]) for r in rb], scale=100.0),
-        }
+    for tag, ra_id, rb_id, suite in (
+        ("H1_4B_Canon_vs_NonCanon_10800_noisy15", "w1a_4B_text_full_decimal_N10800", "w1a_4B_text_noncanon_N10800", "noisy15_100"),
+        ("H2_4B_Decimal_vs_Opaque10_10800_unseen", "w1a_4B_text_full_decimal_N10800", "w1a_4B_text_opaque10_N10800", "unseen_irreg_dx_100"),
+        ("H3_4B_Canon_30k_vs_1.2k_noisy15", "w1a_4B_text_full_decimal_N30000", "w1a_4B_text_full_decimal_N1200", "noisy15_100"),
+        ("H4_8B_vs_2B_Canon_10800_noisy15", "w1a_8B_text_full_decimal_N10800", "w1a_2B_text_full_decimal_N10800", "noisy15_100"),
+    ):
+        if ra_id in evals and rb_id in evals:
+            ra = evals[ra_id]["suites"][suite]["rows"]
+            rb = evals[rb_id]["suites"][suite]["rows"]
+            paired_cont[tag] = {
+                "e_arithmetic_pct": summarize_continuous_v07(ra, "e_arithmetic_pct", ERROR_CAPS_V07["e_arithmetic_pct"], rows_b=rb),
+                "e_arith_capped_diff": paired_bootstrap_ci([float(r["e_arithmetic_capped_pct"]) for r in ra], [float(r["e_arithmetic_capped_pct"]) for r in rb], scale=1.0),
+            }
+
+    for tag, ra_id, rb_id in (
+        ("H5_4B_MM_9600_vs_1200_mm_hard", "w1a_4B_mm_full_decimal_N9600", "w1a_4B_mm_full_decimal_N1200"),
+        ("ViTLast4_vs_FrozenViT_4800_mm_hard", "w1b_4B_mm_vitlast4_N4800", "w1b_4B_mm_full_decimal_N4800"),
+    ):
+        if ra_id in evals and rb_id in evals:
+            ra = evals[ra_id]["suites"]["mm_hard_100"]["rows"]
+            rb = evals[rb_id]["suites"]["mm_hard_100"]["rows"]
+            paired_cont[tag] = {
+                "vis_pos_mm": summarize_continuous_v07(ra, "vis_pos_err_mm", ERROR_CAPS_V07["vis_pos_err_mm"], rows_b=rb),
+                "vis_ext_mm": summarize_continuous_v07(ra, "vis_ext_err_mm", ERROR_CAPS_V07["vis_ext_err_mm"], rows_b=rb),
+                "wall_mm": summarize_continuous_v07(
+                    ra, "wall_err_mm", ERROR_CAPS_V07["wall_err_mm"], rows_b=rb,
+                    eligible_mask=[r["has_hollow"] for r in ra], capped_key="wall_err_capped_mm",
+                ),
+                "s_joint_full_vis_diff_pp": paired_bootstrap_ci([float(r["s_joint_full_vis"]) for r in ra], [float(r["s_joint_full_vis"]) for r in rb], scale=100.0),
+                "s_joint_full_strict_diff_pp": paired_bootstrap_ci([float(r["s_joint_full"]) for r in ra], [float(r["s_joint_full"]) for r in rb], scale=100.0),
+            }
 
     scaling_doc = {
+        "eval_schema_version": EVAL_SCHEMA_VERSION,
         "power_law_2param_fits": power_laws,
+        "local_loglog_increments_3pt": local_increments_3pt,
         "meff_censoring_table": meff_table,
+        "mm_single_curve_crossings": mm_crossings,
         "paired_continuous_diagnostics": paired_cont,
     }
     (eval_dir / "scaling_laws_v07.json").write_text(json.dumps(scaling_doc, indent=2), encoding="utf-8")
@@ -384,6 +488,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-root", type=Path, default=Path("results_v07_scaling"))
     ap.add_argument("--workers", type=int, default=24)
+    ap.add_argument("--force", action="store_true", help="Ignore cached .eval.json files and recompute from raw predictions.")
     args = ap.parse_args()
 
     env = runtime_metadata(require_mujoco_410=True)
@@ -403,7 +508,7 @@ def main():
     compact_summaries: dict[str, dict] = {}
     for dp in done_paths:
         dm = json.loads(dp.read_text(encoding="utf-8"))
-        ev = evaluate_one_run(dm, args.out_root, ref_suites, n_workers=min(int(args.workers), 24), mj_ver=mj_ver)
+        ev = evaluate_one_run(dm, args.out_root, ref_suites, n_workers=min(int(args.workers), 24), mj_ver=mj_ver, force=bool(args.force))
         evals[dm["run_id"]] = ev
         # Compact summary without heavy per-world rows for quick inspection & plotting
         cs = {k: v for k, v in ev.items() if k != "suites"}
