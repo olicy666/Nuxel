@@ -191,10 +191,11 @@
     <div class="wrap nav-in">
       <div class="brand"><span class="brand-dot"></span>Nuxel <span style="color:var(--muted);font-weight:500;font-size:0.85rem;">v1.0</span></div>
       <div class="nav-links">
-        <a href="#demos">Live Demos</a>
+        <a href="#demos">X-Ray &amp; Demos</a>
+        <a href="#compare">4-Camp Showdown</a>
+        <a href="#speed">Bench-Speed</a>
         <a href="#explorer">Token Grammar</a>
-        <a href="#compare">Why Nuxel</a>
-        <a href="#benchmarks">Benchmarks</a>
+        <a href="#benchmarks">Scaling &amp; 7-DoF</a>
         <a href="#quickstart">Quickstart</a>
         <a href="#limitations">Honest Limits</a>
       </div>
@@ -202,56 +203,59 @@
   </nav>
 
   <header class="hero wrap">
-    <div class="pill">Open-Source MIT · MuJoCo 4.1.0 · URDF / GLB / Blender · 30-Checkpoint Scaling Law</div>
-    <h1>A Canonical, Language-Native 3D World Representation for Physical AI</h1>
+    <div class="pill">Open-Source MIT · 526 B / 311 BPE · 224 Rollouts/s (1 Thread) · MuJoCo 4.1.0 · URDF / GLB / Blender</div>
+    <h1>Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo.<br/>Nuxel Is the 300-Token Physical Brain in Between.</h1>
     <p class="tagline">
-      <strong>Nuxel</strong> (<em>nux</em> "solid core" + <em>element</em>) unifies analytical solid geometry, CSG hollow cavities,
-      uncertainty-aware material beliefs, and articulated joints into a compact canonical token stream that foundation models can generate
-      directly from RGB—and compile straight into <strong>MuJoCo, URDF, GLB, and Blender</strong>.
+      <strong>3DGS &amp; Meshes</strong> render pixels with zero physics (134&times;&ndash;1,526&times; larger).
+      <strong>URDF XML</strong> is too verbose (2.88&times; tokens) and non-canonical for end-to-end VLM generation.
+      <strong>Discrete 3D Bins</strong> collapse OOD (0.0%).
+      <strong>Nuxel</strong> compiles solid geometry, CSG hollow cavities, yield-capped material beliefs, and articulated joints into
+      <strong>~311 canonical decimal tokens</strong>&mdash;generated directly from 2 RGB images to <strong>2.58 mm MAE</strong> and simulated at <strong>112&times; real-time</strong>.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#quickstart">pip install nuxel</a>
-      <a class="btn" href="#demos">Watch 7-DoF Franka Demos</a>
-      <a class="btn" href="#benchmarks">480-Trial Embodied &amp; Scaling Results</a>
-      <a class="btn" href="#limitations">Honest Boundaries</a>
+      <a class="btn btn-primary" href="#demos">Watch Cycles X-Ray Hero</a>
+      <a class="btn" href="#speed">Bench-Speed (311&times; SDF &middot; 224/s)</a>
+      <a class="btn" href="#compare">4-Camp Showdown</a>
+      <a class="btn" href="#quickstart">pip install nuxel</a>
     </div>
 
     <div class="kpi-grid">
       <div class="kpi">
-        <div class="kpi-val">2.58 <span>mm</span></div>
-        <div class="kpi-lbl">Dual-View RGB &rarr; 3D PosMAE (down from 36.36 mm, R&sup2;=0.980, identical 4B architecture)</div>
+        <div class="kpi-val">134&times;&ndash;<span>1,526&times;</span></div>
+        <div class="kpi-lbl">Smaller than GLB Mesh / PointCloud / SH0 3DGS layout (526 B vs 69&ndash;784 KiB) &middot; 2.88&times; fewer Qwen3-VL BPE tokens than URDF (100 OOD worlds)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">311&times;&ndash;<span>1,250&times;</span></div>
+        <div class="kpi-lbl">Faster hollow-cup SDF + normal queries than Trimesh BVH (3.10 ms vs 0.97&ndash;3.88 s for 4,096 pts, 1,152/4,352 tris, 1 CPU thread)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">224 <span>rollouts/s</span></div>
+        <div class="kpi-lbl">MuJoCo 4.1.0 7-DoF 0.5 s passive rollouts on 1 CPU thread (4.46 ms, 112.1&times; real-time, 1.74&times;&ndash;2.13&times; faster than mesh variants)</div>
       </div>
       <div class="kpi">
         <div class="kpi-val">88.3% <span>/ 92.5%</span></div>
-        <div class="kpi-lbl">7-DoF closed-loop success (Exact / +3.9mm Synth Noise) vs 14.2% Geometry-Only across 480 MuJoCo trials</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-val">97.0% <span>vs 2.0%</span></div>
-        <div class="kpi-lbl">Cluttered K=6 multi-object success with vs without geodesic canonicalization (+95 pp)</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-val">93.0% <span>vs 0.0%</span></div>
-        <div class="kpi-lbl">OOD noisy physics inversion: FullDecimal (93/100 observed-quotient oracle) vs 10-bit opaque codebook</div>
+        <div class="kpi-lbl">7-DoF closed-loop success (Exact / +3.9 mm Synth Noise) vs 14.2% Geometry-Only &middot; 2.58 mm dual-view VLM PosMAE</div>
       </div>
     </div>
   </header>
 
   <section id="demos" class="wrap">
-    <h2>See Nuxel in Action (100% Real MuJoCo 4.1.0 Physics)</h2>
-    <p class="sec-sub">Switch between our core showcases: dual-view perception into live simulation, one-token counterfactual physics editing, and 7-DoF Franka Panda closed-loop manipulation.</p>
+    <h2>See the Advantage in 5 Seconds (Photorealistic Cycles PBR Skins + Live MuJoCo 4.1.0)</h2>
+    <p class="sec-sub">Start with our curated Cycles X-Ray Physical Brain showcase (seed 13), then inspect real Qwen3-VL-4B perception, one-token counterfactual editing, and all four 7-DoF manipulation tasks.</p>
     <div class="tabs" id="demo-tabs">
-      <button class="tab-btn active" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B (N=9.6k) dual-view RGB prediction &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">1. Vision &rarr; Nuxel &rarr; Physics</button>
-      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth g=-9.81 &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">2. One-Token Physics Edit</button>
-      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked fragile cup (30% overall), while Nuxel's mental MuJoCo rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">3. 7-DoF Anti-Collapse Rollout</button>
-      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin-walled hollow vessels (16.7%), while Nuxel's yield-capped Coulomb grip adapts to mass &amp; yield force (93.3% / 96.7%).">4. 7-DoF Hollow vs Heavy Grasp</button>
-      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), while Nuxel JointEdge guides compliant axis-aligned drawer pulling (93.3% / 96.7%).">5. 7-DoF Articulated Drawer</button>
-      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only slips or crushes (10%), Nuxel yield-capped grip adapts zero-shot (73.3% / 80.0%).">6. 7-DoF Cross-Gravity &amp; Ice</button>
+      <button class="tab-btn active" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Curated representative seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms standalone mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield, 0 crush).">1. Photorealistic X-Ray Physical Brain</button>
+      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B (N=9.6k) dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">2. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
+      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth g=-9.81 &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">3. One-Token Physics Edit</button>
+      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked fragile cup (30% overall), while Nuxel's mental MuJoCo rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">4. 7-DoF Anti-Collapse Rollout</button>
+      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin-walled hollow vessels (16.7%), while Nuxel's yield-capped Coulomb grip adapts to mass &amp; yield force (93.3% / 96.7%).">5. 7-DoF Hollow vs Heavy Grasp</button>
+      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), while Nuxel JointEdge guides compliant axis-aligned drawer pulling (93.3% / 96.7%).">6. 7-DoF Articulated Drawer</button>
+      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only slips or crushes (10%), Nuxel yield-capped grip adapts zero-shot (73.3% / 80.0%).">7. 7-DoF Cross-Gravity &amp; Ice</button>
     </div>
     <div class="video-stage">
-      <video id="hero-video" controls autoplay loop muted playsinline src="assets/hero1_vision_to_physics.mp4"></video>
+      <video id="hero-video" controls autoplay loop muted playsinline src="assets/hero3_xray_physical_brain.mp4"></video>
       <div class="video-cap">
-        <span id="hero-caption">Authentic Qwen3-VL-4B (N=9.6k) dual-view RGB prediction &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.</span>
-        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.8rem;">Zero Blender · Zero Fake Teleportation</span>
+        <span id="hero-caption"><strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Curated representative seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms standalone mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield, 0 crush).</span>
+        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.8rem;">100% Real MuJoCo 4.1.0 Trajectories &middot; Zero Fake Teleportation</span>
       </div>
     </div>
   </section>
@@ -280,38 +284,48 @@
         <h3>&lt;W&gt; ... &lt;/W&gt; — Canonical World Envelope</h3>
         <p>Every Nuxel world is geodesically canonicalized under Closest-to-Identity symmetry reduction so identical physical worlds map to a single unique token string (100% string-idempotent: <code>E(D(E(W))) == E(W)</code>).</p>
         <div>
-          <span class="slot-badge">~314 BPE tokens/world</span>
-          <span class="slot-badge">3.42&times; shorter than YAML</span>
-          <span class="slot-badge">1.5&times; faster than JSON</span>
+          <span class="slot-badge">~311 BPE (100 OOD worlds)</span>
+          <span class="slot-badge">2.88&times; shorter than URDF</span>
+          <span class="slot-badge">1.5&times; faster train than JSON</span>
         </div>
       </div>
     </div>
   </section>
 
   <section id="compare" class="wrap">
-    <h2>Why Nuxel? Physical AI Representation Matrix</h2>
-    <p class="sec-sub">Traditional 3D representations optimize for rendering pixels—not physical interaction, LLM generation, or cross-condition robotics planning.</p>
+    <h2>4-Camp Showdown: Why Neither 3DGS, URDF, Nor Discrete Bins Suffice</h2>
+    <p class="sec-sub">Every existing format breaks at least half the Physical AI loop. Nuxel is the canonical middle layer connecting visual foundation models directly to real-time physics engines.</p>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Capability for Physical AI</th>
-            <th>Point Cloud</th>
-            <th>Triangle Mesh</th>
-            <th>NeRF</th>
-            <th>3DGS</th>
+            <th>Physical AI Requirement</th>
+            <th>3DGS / PointCloud / Mesh</th>
+            <th>URDF / MJCF XML</th>
+            <th>Discrete 3D / VLA Bins</th>
             <th>Nuxel v1.0</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td>Analytical Inside / Outside Solid SDF</td><td class="no">No</td><td class="part">Watertight only</td><td class="part">Density proxy</td><td class="no">No</td><td class="yes">Exact Analytical</td></tr>
-          <tr><td>Hollow Interior &amp; CSG Cavities</td><td class="no">Surface only</td><td class="part">Manual CAD</td><td class="no">No</td><td class="no">Surface blobs</td><td class="yes">Native (sign = &minus;1)</td></tr>
-          <tr><td>Per-Object Mass / Friction / Yield Beliefs</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="yes">Gaussian (mean, std)</td></tr>
-          <tr><td>Articulated Joints (Prismatic / Revolute)</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="yes">Inline Spatial-Anchor</td></tr>
-          <tr><td>Direct Compilation to MuJoCo / URDF / GLB</td><td class="no">No</td><td class="part">Convex decomp</td><td class="no">No</td><td class="no">No</td><td class="yes">1-Line Native Compiler</td></tr>
-          <tr class="hl-row"><td>Direct VLM / LLM Generation &amp; Scaling</td><td class="no">Too many pts</td><td class="no">10k+ faces</td><td class="no">MLP weights</td><td class="no">100k+ splats</td><td class="yes">~314 BPE Tokens (R&sup2;=0.98)</td></tr>
+          <tr><td>World Payload Size (4-scene mean, full_decimal)</td><td class="no">68.9&ndash;784.0 KiB (134&ndash;1,526&times;; SH0 layout)</td><td class="part">2.0&ndash;3.2 KiB (3.8&ndash;6.3&times;)</td><td class="yes">~0.5 KiB</td><td class="yes">526 B (1.0&times;; anchored 528 B)</td></tr>
+          <tr><td>Exact Qwen3-VL BPE Cost (100 OOD Worlds)</td><td class="no">Cannot fit VLM context</td><td class="no">895 BPE (2.88&times;, primitive export)</td><td class="yes">~259 BPE (v0.6.1)</td><td class="yes">311 BPE (1.0&times;)</td></tr>
+          <tr><td>Hollow CSG Cavities + Yield + Beliefs</td><td class="no">Geometry skin only</td><td class="no">Primitive export drops 47/47 cavities</td><td class="part">Partial</td><td class="yes">Native (sign=&minus;1, &mu;&plusmn;&sigma;, F_yield)</td></tr>
+          <tr><td>Hollow Contact SDF + Normal (4k pts, 1 Thread)</td><td class="no">17.2 ms (3DGS proxy 30%) &middot; 0.97&ndash;3.88 s (Trimesh)</td><td class="no">No native SDF</td><td class="no">Needs decode</td><td class="yes">3.10 ms (311&ndash;1,250&times; vs Trimesh; KKT 15 ms)</td></tr>
+          <tr><td>MuJoCo 4.1.0 7-DoF 0.5 s Rollout (1 Thread)</td><td class="part">7.76&ndash;9.48 ms (Mesh / 17-part hollow)</td><td class="part">Depends on primitive vs mesh</td><td class="no">&mdash;</td><td class="yes">4.46 ms (112.1&times; RTF &middot; 224/s)</td></tr>
+          <tr class="hl-row"><td>End-to-End 4B VLM 2&times;RGB &rarr; Physics &amp; OOD</td><td class="no">Multi-stage pipeline</td><td class="no">Non-canonical XML</td><td class="no">0.0% OOD (inverse scaling)</td><td class="yes">2.58 mm MAE &middot; 93&ndash;95% OOD</td></tr>
         </tbody>
       </table>
+    </div>
+  </section>
+
+  <section id="speed" class="wrap">
+    <h2>Bench-Speed: Footprint Compression, Contact SDF Speed &amp; MuJoCo 4.1.0 Throughput</h2>
+    <p class="sec-sub">Zero-GPU single-thread CPU measurements (Linux x86_64, OMP/OPENBLAS/MKL=1, MuJoCo 4.1.0, Trimesh 4.5.1, exact Qwen3-VL BPE). Mesh MuJoCo baselines match Nuxel final equilibrium positions within 0.04&ndash;1.40 mm (17-part hollow preserves open cavity collision; Nuxel/single-hull use closed envelopes).</p>
+    <div class="fig-card" style="margin-bottom:20px;">
+      <img src="assets/fig22_nuxel_v10_speed_footprint.png" alt="Nuxel v1.0 Bench-Speed 4-Panel Results" />
+      <div class="fig-cap">
+        <strong>Bench-Speed Highlights (1 CPU Thread):</strong> (A) <strong>134&times;&ndash;1,526&times;</strong> smaller payload than GLB/PointCloud/SH0-3DGS layout (4-scene mean) and <strong>2.88&times;</strong> fewer BPE tokens than primitive URDF across 100 real OOD worlds; (B) <strong>311&times;&ndash;1,250&times;</strong> faster hollow-cup SDF + normal queries than Trimesh pure-Python/Rtree BVH (3.10 ms vs 966&ndash;3,876 ms for 1,152/4,352 tris; 8-iter KKT = 14.96 ms); (C) <strong>1.69&times;&ndash;2.36&times;</strong> faster MuJoCo 4.1.0 250-step rollouts than Mesh/17-part variants (4.46 ms = <strong>224 rollouts/s</strong> on 7-DoF); (D) Directly measured E2E cold-compile loop (parse + inline XML compile + 4-candidate MPC rollout/selection + Bayesian/CBF) runs in <strong>82.9 ms (12.1 Hz) on 1 CPU thread</strong>.
+      </div>
     </div>
   </section>
 
@@ -392,7 +406,7 @@ res = lunar.simulate(duration_s=0.8, video_path="rollout.mp4") # real MuJoCo 4.1
       W: {
         title: "<W> ... </W> — Canonical World Envelope",
         body: "Marks a self-contained physical world. Closest-to-Identity geodesic canonicalization guarantees every physically identical scene maps to one unique token stream (100% round-trip string idempotence).",
-        badges: ["~314 BPE tokens", "Exact Idempotence", "Zero Blender"]
+        badges: ["~311 BPE (100 OOD)", "Exact Idempotence", "Zero Blender"]
       },
       F: {
         title: "F — Global PhysicsField (Buckingham-Pi Scales)",
