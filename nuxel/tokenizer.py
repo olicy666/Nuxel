@@ -61,6 +61,7 @@ SUPPORTED_CODECS = (
     "opaque_10bit",
     "material_decimal",
     "full_decimal",
+    "full_decimal_anchored",
     "compact_json",
 )
 
@@ -962,8 +963,21 @@ class NuxelTokenizer:
                 break
         return w
 
-    def encode_decimal_str(self, world: NuxelWorld, canonicalize: bool = True, canon_mode: str = "closest_identity") -> str:
-        """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent."""
+    def encode_decimal_str(
+        self,
+        world: NuxelWorld,
+        canonicalize: bool = True,
+        canon_mode: str = "closest_identity",
+        anchored_joints: bool = False,
+    ) -> str:
+        """Mode B (Full-Decimal Canonical): fixed 21-slot SI decimal grammar, string-idempotent.
+
+        When `anchored_joints=True` (Nuxel v1.0 `full_decimal_anchored` codec), JointEdge and BondEdge
+        declarations are emitted inline inside their child `B ... /B` block using the parent body's
+        canonical 3D root position `(px, py, pz)` instead of global ordinal body indices (`b0..bK`).
+        This eliminates unseen ordinal indices and long-range counting, enabling zero-shot extrapolation
+        to arbitrary object counts K.
+        """
         w = self._canonicalize_decimal_quantized(world, canon_mode=canon_mode) if canonicalize else world
         f = w.field
         parts: list[str] = [
@@ -978,6 +992,62 @@ class NuxelTokenizer:
             ]),
         ]
         body_idx = {b.id: i for i, b in enumerate(w.bodies)}
+        body_root_pos = {
+            b.id: np.asarray(next((p.pos for p in b.nuxels if p.sign >= 0), b.nuxels[0].pos), dtype=float)
+            for b in w.bodies
+            if b.nuxels
+        }
+        inline_joints: dict[str, list[str]] = {}
+        inline_bonds: dict[str, list[str]] = {}
+        if anchored_joints:
+            # Guard P0-2: reject colliding parent root positions at encode time so spatial anchors are unambiguous!
+            for edge in w.interactions:
+                if isinstance(edge, (JointEdge, BondEdge)):
+                    ba = edge.pair[0].split(".", 1)[0]
+                    bb = edge.pair[1].split(".", 1)[0]
+                    if ba in body_root_pos and bb in body_idx:
+                        p_pos = body_root_pos[ba]
+                        for other_id, other_pos in body_root_pos.items():
+                            if other_id != ba and other_id != bb:
+                                if float(np.linalg.norm(other_pos - p_pos)) <= 1e-3:
+                                    raise ValueError(
+                                        f"ambiguous spatial anchor for parent {ba!r} (coincides within 1mm with {other_id!r}); "
+                                        f"use distinct body root positions or ordinal `full_decimal` codec"
+                                    )
+            for edge in w.interactions:
+                if isinstance(edge, JointEdge):
+                    ba = edge.pair[0].split(".", 1)[0]
+                    bb = edge.pair[1].split(".", 1)[0]
+                    if ba not in body_idx or bb not in body_idx or ba not in body_root_pos:
+                        continue
+                    j_code = 0 if edge.joint_type == "prismatic" else 1
+                    ax_id = self._nearest_axis_id(edge.axis)
+                    p_pos = body_root_pos[ba]
+                    line = "J " + " ".join([
+                        str(j_code),
+                        _fmt_canon_dec(p_pos[0], 4),
+                        _fmt_canon_dec(p_pos[1], 4),
+                        _fmt_canon_dec(p_pos[2], 4),
+                        str(ax_id),
+                        _fmt_canon_dec(float(edge.limits[1]), 4),
+                        _fmt_canon_dec(edge.static_friction_belief.mean, 1),
+                        _fmt_canon_dec(edge.damping_belief.mean, 1),
+                    ])
+                    inline_joints.setdefault(bb, []).append(line)
+                elif isinstance(edge, BondEdge):
+                    ba = edge.pair[0].split(".", 1)[0]
+                    bb = edge.pair[1].split(".", 1)[0]
+                    if ba not in body_idx or bb not in body_idx or ba not in body_root_pos:
+                        continue
+                    p_pos = body_root_pos[ba]
+                    line = "JB " + " ".join([
+                        _fmt_canon_dec(p_pos[0], 4),
+                        _fmt_canon_dec(p_pos[1], 4),
+                        _fmt_canon_dec(p_pos[2], 4),
+                        _fmt_canon_dec(float(edge.yield_strain), 2),
+                        _fmt_canon_dec(edge.stiffness_npm, 0),
+                    ])
+                    inline_bonds.setdefault(bb, []).append(line)
         for b in w.bodies:
             c_str = "-" if (b.container_id not in body_idx) else str(body_idx[b.container_id])
             fl_val = b.fill_ratio_belief.mean if b.fill_ratio_belief is not None else 0.0
@@ -1020,43 +1090,54 @@ class NuxelTokenizer:
                     _fmt_canon_dec(mb.friction.relative_uncertainty(), 2),
                     _fmt_canon_dec(mb.stiffness_npm.relative_uncertainty(), 2),
                 ]))
+            if anchored_joints:
+                for jline in sorted(inline_joints.get(b.id, [])):
+                    parts.append(jline)
+                for bline in sorted(inline_bonds.get(b.id, [])):
+                    parts.append(bline)
             parts.append("/B")
-        for edge in w.interactions:
-            if isinstance(edge, JointEdge):
-                ba = edge.pair[0].split(".", 1)[0]
-                bb = edge.pair[1].split(".", 1)[0]
-                if ba not in body_idx or bb not in body_idx:
-                    continue
-                j_code = 0 if edge.joint_type == "prismatic" else 1
-                ax_id = self._nearest_axis_id(edge.axis)
-                parts.append("EJ " + " ".join([
-                    str(j_code),
-                    str(body_idx[ba]),
-                    str(body_idx[bb]),
-                    str(ax_id),
-                    _fmt_canon_dec(float(edge.limits[1]), 4),
-                    _fmt_canon_dec(edge.static_friction_belief.mean, 1),
-                    _fmt_canon_dec(edge.damping_belief.mean, 1),
-                ]))
-            elif isinstance(edge, BondEdge):
-                ba = edge.pair[0].split(".", 1)[0]
-                bb = edge.pair[1].split(".", 1)[0]
-                if ba not in body_idx or bb not in body_idx:
-                    continue
-                parts.append("EB " + " ".join([
-                    "0",
-                    str(body_idx[ba]),
-                    str(body_idx[bb]),
-                    "0",
-                    _fmt_canon_dec(float(edge.yield_strain), 2),
-                    _fmt_canon_dec(edge.stiffness_npm, 0),
-                    "0",
-                ]))
+        if not anchored_joints:
+            for edge in w.interactions:
+                if isinstance(edge, JointEdge):
+                    ba = edge.pair[0].split(".", 1)[0]
+                    bb = edge.pair[1].split(".", 1)[0]
+                    if ba not in body_idx or bb not in body_idx:
+                        continue
+                    j_code = 0 if edge.joint_type == "prismatic" else 1
+                    ax_id = self._nearest_axis_id(edge.axis)
+                    parts.append("EJ " + " ".join([
+                        str(j_code),
+                        str(body_idx[ba]),
+                        str(body_idx[bb]),
+                        str(ax_id),
+                        _fmt_canon_dec(float(edge.limits[1]), 4),
+                        _fmt_canon_dec(edge.static_friction_belief.mean, 1),
+                        _fmt_canon_dec(edge.damping_belief.mean, 1),
+                    ]))
+                elif isinstance(edge, BondEdge):
+                    ba = edge.pair[0].split(".", 1)[0]
+                    bb = edge.pair[1].split(".", 1)[0]
+                    if ba not in body_idx or bb not in body_idx:
+                        continue
+                    parts.append("EB " + " ".join([
+                        "0",
+                        str(body_idx[ba]),
+                        str(body_idx[bb]),
+                        "0",
+                        _fmt_canon_dec(float(edge.yield_strain), 2),
+                        _fmt_canon_dec(edge.stiffness_npm, 0),
+                        "0",
+                    ]))
         parts.append("</W>")
         return "\n".join(parts)
 
-    def decode_decimal_str(self, text: str, strict: bool = True) -> NuxelWorld:
-        """Strictly parse Mode B (Full-Decimal Canonical) grammar back to NuxelWorld."""
+    def decode_decimal_str(
+        self,
+        text: str,
+        strict: bool = True,
+        anchor_tol_m: float = 0.05,
+    ) -> NuxelWorld:
+        """Strictly parse Mode B (`full_decimal` and `full_decimal_anchored`) grammar back to NuxelWorld."""
         block = self._extract_world_block(text, strict=strict)
         lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
         if len(lines) < 3 or lines[0] != "<W>" or lines[-1] != "</W>":
@@ -1065,6 +1146,8 @@ class NuxelTokenizer:
         field_obj: PhysicsField | None = None
         bodies: list[NuxelBody] = []
         interactions: list = []
+        pending_anchored_joints: list[tuple[int, np.ndarray, int, int, float, float, float]] = []
+        pending_anchored_bonds: list[tuple[int, np.ndarray, float, float]] = []
         in_body = False
         cur_regime = "rigid"
         cur_container: str | None = None
@@ -1171,6 +1254,43 @@ class NuxelTokenizer:
                         parent_pid=parent_pid,
                     )
                 )
+            elif head == "J":
+                if not in_body:
+                    raise ValueError("inline J line outside of B ... /B block")
+                if len(cols) != 9:
+                    raise ValueError(f"J expects 8 fields, got {len(cols) - 1}")
+                j_code = _parse_nonneg_int(cols[1], strict=strict)
+                if j_code not in (0, 1):
+                    raise ValueError(f"invalid joint type code {j_code}")
+                apx = _parse_canon_dec(cols[2], strict=strict, decimals=4)
+                apy = _parse_canon_dec(cols[3], strict=strict, decimals=4)
+                apz = _parse_canon_dec(cols[4], strict=strict, decimals=4)
+                ax_id = _parse_nonneg_int(cols[5], strict=strict)
+                if ax_id >= len(AXES):
+                    raise ValueError(f"invalid joint axis code {ax_id}")
+                lim_hi = _parse_canon_dec(cols[6], strict=strict, decimals=4)
+                sfric = _parse_canon_dec(cols[7], strict=strict, decimals=1)
+                damp = _parse_canon_dec(cols[8], strict=strict, decimals=1)
+                if lim_hi < 0.0 or sfric < 0.0 or damp < 0.0:
+                    raise ValueError("negative joint parameter rejected")
+                pending_anchored_joints.append(
+                    (len(bodies), np.array([apx, apy, apz], dtype=float), j_code, ax_id, lim_hi, sfric, damp)
+                )
+            elif head == "JB":
+                if not in_body:
+                    raise ValueError("inline JB line outside of B ... /B block")
+                if len(cols) != 6:
+                    raise ValueError(f"JB expects 5 fields, got {len(cols) - 1}")
+                apx = _parse_canon_dec(cols[1], strict=strict, decimals=4)
+                apy = _parse_canon_dec(cols[2], strict=strict, decimals=4)
+                apz = _parse_canon_dec(cols[3], strict=strict, decimals=4)
+                ystrain = _parse_canon_dec(cols[4], strict=strict, decimals=2)
+                stiff = _parse_canon_dec(cols[5], strict=strict, decimals=0)
+                if ystrain < 0.0 or stiff <= 0.0:
+                    raise ValueError("invalid anchored bond edge parameter")
+                pending_anchored_bonds.append(
+                    (len(bodies), np.array([apx, apy, apz], dtype=float), ystrain, stiff)
+                )
             elif head == "/B":
                 if not in_body or (strict and len(cols) != 1):
                     raise ValueError("unexpected or malformed /B delimiter")
@@ -1244,6 +1364,63 @@ class NuxelTokenizer:
             raise ValueError("missing F block")
         if in_body:
             raise ValueError("unclosed B block (missing /B)")
+        if pending_anchored_joints or pending_anchored_bonds:
+            body_roots = [
+                np.asarray(next((p.pos for p in b.nuxels if p.sign >= 0), b.nuxels[0].pos), dtype=float)
+                for b in bodies
+            ]
+
+            def _resolve_parent_anchor(child_idx: int, anchor_xyz: np.ndarray) -> int | None:
+                cands = sorted(
+                    (float(np.linalg.norm(body_roots[idx] - anchor_xyz)), idx)
+                    for idx in range(len(bodies))
+                    if idx != child_idx
+                )
+                if not cands or cands[0][0] > float(anchor_tol_m):
+                    if strict:
+                        best_d = cands[0][0] if cands else float("inf")
+                        raise ValueError(
+                            f"anchored edge on b{child_idx} cannot resolve parent near "
+                            f"{anchor_xyz.tolist()} (nearest={best_d:.4f}m > tol={anchor_tol_m}m)"
+                        )
+                    return None
+                # Always reject ambiguous parent anchors even when strict=False (never silently attach to wrong parent!)
+                if len(cands) >= 2 and (cands[1][0] - cands[0][0]) <= 1e-3:
+                    raise ValueError(
+                        f"ambiguous anchored parent on b{child_idx} near {anchor_xyz.tolist()}: "
+                        f"b{cands[0][1]} ({cands[0][0]:.4f}m) vs b{cands[1][1]} ({cands[1][0]:.4f}m)"
+                    )
+                return cands[0][1]
+
+            for child_idx, anchor_xyz, j_code, ax_id, lim_hi, sfric, damp in pending_anchored_joints:
+                p_idx = _resolve_parent_anchor(child_idx, anchor_xyz)
+                if p_idx is None:
+                    continue
+                interactions.append(
+                    JointEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{p_idx}.p0", f"b{child_idx}.p0"),
+                        joint_type="prismatic" if j_code == 0 else "revolute",
+                        axis=AXES[ax_id].copy(),
+                        anchor=np.zeros(3),
+                        limits=(0.0, lim_hi),
+                        damping_belief=GaussianParam(damp, 0.1 * damp),
+                        static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
+                    )
+                )
+            for child_idx, anchor_xyz, ystrain, stiff in pending_anchored_bonds:
+                p_idx = _resolve_parent_anchor(child_idx, anchor_xyz)
+                if p_idx is None:
+                    continue
+                interactions.append(
+                    BondEdge(
+                        eid=f"e{len(interactions)}",
+                        pair=(f"b{p_idx}.p0", f"b{child_idx}.p0"),
+                        rest_rel_pos=np.zeros(3),
+                        stiffness_npm=stiff,
+                        yield_strain=ystrain,
+                    )
+                )
         return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
 
     def encode_material_decimal_str(self, world: NuxelWorld, canonicalize: bool = True) -> str:
@@ -1864,6 +2041,12 @@ def encode_world_codec(
         return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(w, canonicalize=False)
     if codec == "full_decimal":
         return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False) if not canonicalize else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode)
+    if codec == "full_decimal_anchored":
+        return (
+            NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False, anchored_joints=True)
+            if not canonicalize
+            else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode, anchored_joints=True)
+        )
     if codec == "compact_json":
         return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(w, canonicalize=False) if not canonicalize else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=True, canon_mode=canon_mode)
     raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")
@@ -1877,7 +2060,7 @@ def decode_world_codec(text: str, codec: str = "full_decimal", strict: bool = Tr
         return NuxelTokenizer(n_bins=1024).decode_from_str(text, strict=strict)
     if codec == "material_decimal":
         return NuxelTokenizer(n_bins=1024).decode_material_decimal_str(text, strict=strict)
-    if codec == "full_decimal":
+    if codec in ("full_decimal", "full_decimal_anchored"):
         return NuxelTokenizer(n_bins=1024).decode_decimal_str(text, strict=strict)
     if codec == "compact_json":
         return NuxelTokenizer(n_bins=1024).decode_compact_json(text, strict=strict)

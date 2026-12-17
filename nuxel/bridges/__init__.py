@@ -10,13 +10,20 @@ from .llm_loop import (
     build_nuxir_user_prompt,
     parse_llm_json,
 )
+from .mesh_bridge import export_to_mesh, from_mesh, world_to_trimesh_scene
 from .mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml, sync_back_to_world
 from .skin_bridge import BoundVisualSkin, bind_skin_to_body, transform_skin_world
+from .urdf_bridge import compile_to_urdf, load_from_urdf
 
 __all__ = [
     "compile_to_mujoco_xml",
     "MuJoCoVerifier",
     "sync_back_to_world",
+    "compile_to_urdf",
+    "load_from_urdf",
+    "world_to_trimesh_scene",
+    "export_to_mesh",
+    "from_mesh",
     "superquadric_mesh_arrays",
     "compile_to_blender_script",
     "render_with_bpy",

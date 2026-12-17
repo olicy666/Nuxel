@@ -351,7 +351,7 @@ def strict_decode_v07(pred_text: str, codec: str) -> dict[str, Any]:
         out["error"] = f"decode_error: {exc}"
         return out
 
-    if bc == "full_decimal":
+    if bc in ("full_decimal", "full_decimal_anchored"):
         try:
             raw_dec_list = _extract_full_decimal_raw_materials(pred_text)
         except (InvalidOperation, ValueError, AssertionError) as exc:

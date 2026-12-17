@@ -58,14 +58,33 @@ from .bridges import (
     build_nuxir_user_prompt,
     compile_to_blender_script,
     compile_to_mujoco_xml,
+    compile_to_urdf,
+    export_to_mesh,
+    from_mesh,
+    load_from_urdf,
     parse_llm_json,
     render_with_bpy,
     superquadric_mesh_arrays,
     sync_back_to_world,
     transform_skin_world,
+    world_to_trimesh_scene,
+)
+from .sdk import (
+    DEMO_SCENES,
+    demo_world,
+    edit_world,
+    format_world,
+    from_images,
+    parse,
+    simulate_world,
 )
 
+__version__ = "1.0.0"
+
 __all__ = [
+    "__version__",
+    "DEMO_SCENES", "parse", "format_world", "demo_world", "edit_world", "simulate_world", "from_images",
+    "compile_to_urdf", "load_from_urdf", "export_to_mesh", "from_mesh", "world_to_trimesh_scene",
     "PhysicsField", "GaussianParam", "MaterialBelief", "ComplianceMode",
     "ComplianceTensor", "Nuxel", "NuxelBody", "NuxelWorld",
     "ContactEdge", "JointEdge", "BondEdge", "interaction_from_dict",

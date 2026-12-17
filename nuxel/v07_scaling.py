@@ -89,6 +89,12 @@ V07_CODEC_RULES = {
         "Codec (FullDecimal): <W>...</W> lines F, B, P, /B, EJ in SI units (ties-to-even; exact zero='0'; "
         "%.4f pos/quat/size/lim; %.2f field/eps/m/mu/rel; %.0f k; %.1f Fy/joint; cavity m=0,rel_m=0)."
     ),
+    "full_decimal_anchored": (
+        "Codec (FullDecimal-Anchored): <W>...</W> lines F, B, P, J, /B in SI units (ties-to-even; exact zero='0'; "
+        "%.4f pos/quat/size/anchor/lim; %.2f field/eps/m/mu/rel; %.0f k; %.1f Fy/joint; cavity m=0,rel_m=0). "
+        "Emit joints inline inside the child B.../B block using parent root xyz (no ordinal indices): "
+        "J(8)=[jtype(0=prism,1=rev),parent_px,parent_py,parent_pz,axis_id(0..5),limit,sfric,damp]."
+    ),
     "compact_json": (
         "Codec (CompactJSON): bare JSON {\"f\":[6],\"b\":[{\"r\":reg,\"c\":null|int,\"fl\":fill,\"p\":[[20],...]}],"
         "\"e\":[[\"J\",7],...]} with identical SI ties-to-even precisions (4d geom/quat/lim, 2d field/eps/m/mu/rel, "

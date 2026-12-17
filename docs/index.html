@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nuxel — Language-Native 3D World Representation for Physical AI</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --bg2: #0d1424;
+      --card: rgba(17, 25, 44, 0.78);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --teal: #2dd4bf;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --pink: #f472b6;
+      --red: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background:
+        radial-gradient(900px 500px at 15% -5%, rgba(56, 189, 248, 0.16), transparent 65%),
+        radial-gradient(800px 480px at 85% 5%, rgba(45, 212, 191, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    nav {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(7, 11, 20, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-in {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px;
+    }
+    .brand { font-weight: 800; font-size: 1.15rem; letter-spacing: 0.02em; color: #fff; display: flex; align-items: center; gap: 10px; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--cyan), var(--emerald)); box-shadow: 0 0 12px var(--cyan); }
+    .nav-links { display: flex; gap: 22px; font-size: 0.9rem; color: var(--muted); }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: #fff; text-decoration: none; }
+
+    /* Hero */
+    header.hero { padding: 72px 0 42px; text-align: center; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--cyan); font-size: 0.82rem; font-weight: 600; margin-bottom: 20px;
+    }
+    h1 {
+      font-size: clamp(2.3rem, 5vw, 3.8rem); font-weight: 850; line-height: 1.1;
+      letter-spacing: -0.03em; margin-bottom: 18px;
+      background: linear-gradient(120deg, #ffffff 10%, #bae6fd 55%, #5eead4 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .tagline {
+      max-width: 780px; margin: 0 auto 28px;
+      font-size: 1.12rem; color: var(--muted);
+    }
+    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 42px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 11px 20px; border-radius: 10px; font-weight: 650; font-size: 0.92rem;
+      border: 1px solid var(--border); background: var(--card); color: #fff;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: var(--cyan); text-decoration: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #0d9488);
+      border-color: rgba(56, 189, 248, 0.5);
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin: 0 auto 48px;
+    }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px 20px; text-align: left;
+    }
+    .kpi-val { font-size: 1.85rem; font-weight: 800; color: #fff; line-height: 1.15; }
+    .kpi-val span { color: var(--emerald); }
+    .kpi-lbl { font-size: 0.82rem; color: var(--muted); margin-top: 6px; }
+
+    /* Sections */
+    section { padding: 54px 0; border-top: 1px solid var(--border); }
+    h2 { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 10px; color: #fff; }
+    .sec-sub { color: var(--muted); margin-bottom: 26px; max-width: 760px; }
+
+    /* Video Switcher */
+    .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+    .tab-btn {
+      padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg2); color: var(--muted); font-weight: 600; font-size: 0.88rem; cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(56, 189, 248, 0.15); border-color: var(--cyan); color: #fff; }
+    .video-stage {
+      background: #020617; border: 1px solid var(--border); border-radius: 16px;
+      overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    }
+    .video-stage video { width: 100%; display: block; max-height: 540px; background: #000; }
+    .video-cap {
+      padding: 14px 20px; display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: center; gap: 12px; background: var(--bg2); border-top: 1px solid var(--border);
+      font-size: 0.88rem; color: var(--muted);
+    }
+
+    /* Interactive Token Explorer */
+    .explorer {
+      display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px;
+    }
+    @media (max-width: 860px) { .explorer { grid-template-columns: 1fr; } }
+    .code-card {
+      background: #0b1220; border: 1px solid var(--border); border-radius: 14px;
+      padding: 18px; font-family: var(--mono); font-size: 0.82rem; overflow-x: auto;
+    }
+    .tok-line {
+      padding: 4px 8px; border-radius: 6px; cursor: pointer; white-space: pre;
+      transition: background 0.12s;
+    }
+    .tok-line:hover, .tok-line.active { background: rgba(56, 189, 248, 0.14); }
+    .c-tag { color: var(--cyan); font-weight: 700; }
+    .c-field { color: var(--amber); }
+    .c-body { color: var(--emerald); font-weight: 700; }
+    .c-joint { color: var(--pink); font-weight: 700; }
+    .explain-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+    }
+    .explain-card h3 { color: #fff; font-size: 1.05rem; margin-bottom: 10px; }
+    .explain-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 12px; }
+    .slot-badge {
+      display: inline-block; padding: 3px 9px; border-radius: 6px; font-family: var(--mono);
+      font-size: 0.78rem; margin: 3px 4px 3px 0; background: rgba(56, 189, 248, 0.12); color: var(--cyan);
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: rgba(15, 23, 42, 0.9); color: #fff; font-weight: 700; }
+    tr:last-child td { border-bottom: none; }
+    .yes { color: var(--emerald); font-weight: 700; }
+    .no { color: var(--red); }
+    .part { color: var(--amber); }
+    .hl-row { background: rgba(14, 165, 233, 0.08); }
+
+    /* Figures */
+    .fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 18px; }
+    @media (max-width: 520px) { .fig-grid { grid-template-columns: 1fr; } }
+    .fig-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+    }
+    .fig-card img { width: 100%; display: block; background: #fff; }
+    .fig-card .fig-cap { padding: 14px 16px; font-size: 0.85rem; color: var(--muted); }
+
+    /* Quickstart & Limitations */
+    pre.snippet {
+      background: #0b1220; border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; font-family: var(--mono); font-size: 0.84rem; overflow-x: auto; color: #e2e8f0;
+      position: relative;
+    }
+    .copy-btn {
+      position: absolute; top: 10px; right: 10px; padding: 5px 11px; border-radius: 7px;
+      border: 1px solid var(--border); background: #1e293b; color: #e2e8f0; font-size: 0.76rem; cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--cyan); }
+    .lim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .lim-card {
+      background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--amber);
+      border-radius: 12px; padding: 16px 18px;
+    }
+    .lim-card h4 { color: #fff; font-size: 0.95rem; margin-bottom: 6px; }
+    .lim-card p { color: var(--muted); font-size: 0.86rem; }
+    footer { padding: 40px 0 60px; text-align: center; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="wrap nav-in">
+      <div class="brand"><span class="brand-dot"></span>Nuxel <span style="color:var(--muted);font-weight:500;font-size:0.85rem;">v1.0</span></div>
+      <div class="nav-links">
+        <a href="#demos">Live Demos</a>
+        <a href="#explorer">Token Grammar</a>
+        <a href="#compare">Why Nuxel</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#limitations">Honest Limits</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero wrap">
+    <div class="pill">Open-Source MIT · MuJoCo 4.1.0 · URDF / GLB / Blender · 30-Checkpoint Scaling Law</div>
+    <h1>A Canonical, Language-Native 3D World Representation for Physical AI</h1>
+    <p class="tagline">
+      <strong>Nuxel</strong> (<em>nux</em> "solid core" + <em>element</em>) unifies analytical solid geometry, CSG hollow cavities,
+      uncertainty-aware material beliefs, and articulated joints into a compact canonical token stream that foundation models can generate
+      directly from RGB—and compile straight into <strong>MuJoCo, URDF, GLB, and Blender</strong>.
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="#quickstart">pip install nuxel</a>
+      <a class="btn" href="#demos">Watch 7-DoF Franka Demos</a>
+      <a class="btn" href="#benchmarks">480-Trial Embodied &amp; Scaling Results</a>
+      <a class="btn" href="#limitations">Honest Boundaries</a>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-val">2.58 <span>mm</span></div>
+        <div class="kpi-lbl">Dual-View RGB &rarr; 3D PosMAE (down from 36.36 mm, R&sup2;=0.980, identical 4B architecture)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">88.3% <span>/ 92.5%</span></div>
+        <div class="kpi-lbl">7-DoF closed-loop success (Exact / +3.9mm Synth Noise) vs 14.2% Geometry-Only across 480 MuJoCo trials</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">97.0% <span>vs 2.0%</span></div>
+        <div class="kpi-lbl">Cluttered K=6 multi-object success with vs without geodesic canonicalization (+95 pp)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">93.0% <span>vs 0.0%</span></div>
+        <div class="kpi-lbl">OOD noisy physics inversion: FullDecimal (93/100 observed-quotient oracle) vs 10-bit opaque codebook</div>
+      </div>
+    </div>
+  </header>
+
+  <section id="demos" class="wrap">
+    <h2>See Nuxel in Action (100% Real MuJoCo 4.1.0 Physics)</h2>
+    <p class="sec-sub">Switch between our core showcases: dual-view perception into live simulation, one-token counterfactual physics editing, and 7-DoF Franka Panda closed-loop manipulation.</p>
+    <div class="tabs" id="demo-tabs">
+      <button class="tab-btn active" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B (N=9.6k) dual-view RGB prediction &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">1. Vision &rarr; Nuxel &rarr; Physics</button>
+      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth g=-9.81 &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">2. One-Token Physics Edit</button>
+      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked fragile cup (30% overall), while Nuxel's mental MuJoCo rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">3. 7-DoF Anti-Collapse Rollout</button>
+      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin-walled hollow vessels (16.7%), while Nuxel's yield-capped Coulomb grip adapts to mass &amp; yield force (93.3% / 96.7%).">4. 7-DoF Hollow vs Heavy Grasp</button>
+      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), while Nuxel JointEdge guides compliant axis-aligned drawer pulling (93.3% / 96.7%).">5. 7-DoF Articulated Drawer</button>
+      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only slips or crushes (10%), Nuxel yield-capped grip adapts zero-shot (73.3% / 80.0%).">6. 7-DoF Cross-Gravity &amp; Ice</button>
+    </div>
+    <div class="video-stage">
+      <video id="hero-video" controls autoplay loop muted playsinline src="assets/hero1_vision_to_physics.mp4"></video>
+      <div class="video-cap">
+        <span id="hero-caption">Authentic Qwen3-VL-4B (N=9.6k) dual-view RGB prediction &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.</span>
+        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.8rem;">Zero Blender · Zero Fake Teleportation</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="explorer" class="wrap">
+    <h2>Interactive Nuxel v1.0 Token Explorer (<code>full_decimal_anchored</code>)</h2>
+    <p class="sec-sub">Click any line below to inspect how Nuxel encodes gravity fields, CSG hollow cavities, uncertainty-aware material beliefs, and v1.0 spatial-anchor joints with zero global ordinal indices.</p>
+    <div class="explorer">
+      <div class="code-card" id="tok-list">
+        <div class="tok-line active" data-key="W"><span class="c-tag">&lt;W&gt;</span></div>
+        <div class="tok-line" data-key="F"><span class="c-field">F 0 0 -9.81 0.10 0.50 0</span></div>
+        <div class="tok-line" data-key="B_fix"><span class="c-body">B fixed - 0</span></div>
+        <div class="tok-line" data-key="P_tab">P 0 0 0 0 -0.0500 0 0 0 0.6500 0.5500 0.0500 0.12 0.12 50.00 0.50 12000 800.0 0 0.08 0.08</div>
+        <div class="tok-line" data-key="B_end"><span class="c-body">/B</span></div>
+        <div class="tok-line" data-key="B_cup"><span class="c-body">B elastoplastic - 0</span></div>
+        <div class="tok-line" data-key="P_out">P 0 0 0.0600 0 0.1240 0 0 0 0.0350 0.0350 0.0420 0.14 1.00 0.20 0.48 18000 9.5 0.10 0.08 0.08</div>
+        <div class="tok-line" data-key="P_cav">P 12 1 0.0600 0 0.1320 0 0 0 0.0270 0.0270 0.0380 0.14 1.00 0 0.48 18000 9.5 0 0.08 0.08</div>
+        <div class="tok-line" data-key="B_end"><span class="c-body">/B</span></div>
+        <div class="tok-line" data-key="B_drw"><span class="c-body">B articulated - 0</span></div>
+        <div class="tok-line" data-key="P_drw">P 0 0 0 0 0.0550 0 0 0 0.0800 0.0700 0.0400 0.14 0.14 1.15 0.48 50000 85.0 0.10 0.08 0.08</div>
+        <div class="tok-line" data-key="J_anc"><span class="c-joint">J 0 0 0 -0.0500 0 0.2200 1.6 1.4</span></div>
+        <div class="tok-line" data-key="B_end"><span class="c-body">/B</span></div>
+        <div class="tok-line" data-key="W"><span class="c-tag">&lt;/W&gt;</span></div>
+      </div>
+      <div class="explain-card" id="tok-explain">
+        <h3>&lt;W&gt; ... &lt;/W&gt; — Canonical World Envelope</h3>
+        <p>Every Nuxel world is geodesically canonicalized under Closest-to-Identity symmetry reduction so identical physical worlds map to a single unique token string (100% string-idempotent: <code>E(D(E(W))) == E(W)</code>).</p>
+        <div>
+          <span class="slot-badge">~314 BPE tokens/world</span>
+          <span class="slot-badge">3.42&times; shorter than YAML</span>
+          <span class="slot-badge">1.5&times; faster than JSON</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare" class="wrap">
+    <h2>Why Nuxel? Physical AI Representation Matrix</h2>
+    <p class="sec-sub">Traditional 3D representations optimize for rendering pixels—not physical interaction, LLM generation, or cross-condition robotics planning.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Capability for Physical AI</th>
+            <th>Point Cloud</th>
+            <th>Triangle Mesh</th>
+            <th>NeRF</th>
+            <th>3DGS</th>
+            <th>Nuxel v1.0</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Analytical Inside / Outside Solid SDF</td><td class="no">No</td><td class="part">Watertight only</td><td class="part">Density proxy</td><td class="no">No</td><td class="yes">Exact Analytical</td></tr>
+          <tr><td>Hollow Interior &amp; CSG Cavities</td><td class="no">Surface only</td><td class="part">Manual CAD</td><td class="no">No</td><td class="no">Surface blobs</td><td class="yes">Native (sign = &minus;1)</td></tr>
+          <tr><td>Per-Object Mass / Friction / Yield Beliefs</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="yes">Gaussian (mean, std)</td></tr>
+          <tr><td>Articulated Joints (Prismatic / Revolute)</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="no">No</td><td class="yes">Inline Spatial-Anchor</td></tr>
+          <tr><td>Direct Compilation to MuJoCo / URDF / GLB</td><td class="no">No</td><td class="part">Convex decomp</td><td class="no">No</td><td class="no">No</td><td class="yes">1-Line Native Compiler</td></tr>
+          <tr class="hl-row"><td>Direct VLM / LLM Generation &amp; Scaling</td><td class="no">Too many pts</td><td class="no">10k+ faces</td><td class="no">MLP weights</td><td class="no">100k+ splats</td><td class="yes">~314 BPE Tokens (R&sup2;=0.98)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="benchmarks" class="wrap">
+    <h2>Verified Benchmarks (Embodied 7-DoF + 30-Checkpoint Scaling Law)</h2>
+    <p class="sec-sub">All numbers below are from zero-leakage Linux MuJoCo 4.1.0 evaluations and two-round independent adversarial audits.</p>
+
+    <div class="fig-grid">
+      <div class="fig-card">
+        <img src="assets/fig21_nuxel_v10_embodied_7dof.png" alt="Nuxel v1.0 7-DoF Panda-Style Embodied Benchmark" />
+        <div class="fig-cap"><strong>Embodied Closed-Loop (480 real MuJoCo 4.1.0 trials):</strong> Nuxel v1.0 reaches <strong>88.3%</strong> exact and <strong>92.5%</strong> under 3.9 mm synthetic noise (McNemar p=0.0625 vs Exact), vs <strong>14.2%</strong> Geometry-Only heuristic and <strong>72.5%</strong> No-Rollout.</div>
+      </div>
+      <div class="fig-card">
+        <img src="assets/fig19_nuxel_v07_axis3_mm_scaling.png" alt="Dual-View Multimodal Scaling Law" />
+        <div class="fig-cap"><strong>Dual-View RGB &rarr; Nuxel Scaling:</strong> 3D position MAE decays along a clean power law from <strong>36.36 mm &rarr; 2.58 mm</strong> (&alpha;=1.31, R&sup2;=0.980); strict millimeter physics rises <strong>0% &rarr; 63%</strong>.</div>
+      </div>
+      <div class="fig-card">
+        <img src="assets/fig17_nuxel_v07_axis1_data_codec.png" alt="Codec & Canonicalization Scaling" />
+        <div class="fig-cap"><strong>Canonicalization &amp; Decimal vs Discrete:</strong> FullDecimal matches the 93/100 observed-quotient oracle ceiling while 10-bit Opaque codebook stays at <strong>0.0%</strong> with OOD inverse scaling; Canonicalization yields &gt;5.20&times; (90%) and &gt;9.0&times; (80%) right-censored sample efficiency lower bounds.</div>
+      </div>
+      <div class="fig-card">
+        <img src="assets/fig20_nuxel_v07_axis4_multiobj_scaling.png" alt="Multi-Object Scaling" />
+        <div class="fig-cap"><strong>Multi-Object Clutter:</strong> Canonical Nuxel achieves <strong>97.0%</strong> at K=6 vs <strong>2.0%</strong> Non-Canonical (+95 pp), and pinpointed v0.7's K=8 joint cliff (<code>body_pair_mismatch</code>); v1.0 introduces codec-verified inline spatial-anchor joints (GPU retraining staged).</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="quickstart" class="wrap">
+    <h2>3-Line Python Quickstart &amp; CLI</h2>
+    <p class="sec-sub">Install Nuxel, edit physical properties like code, compile directly to MuJoCo / URDF / GLB, or launch the interactive Gradio Playground.</p>
+    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>pip install -e ".[sim,playground]"
+
+# Instant CLI demo, format conversion & interactive Web Playground
+nuxel demo --scene drawer --sim --export-glb drawer.glb --export-urdf drawer.urdf
+nuxel convert drawer.urdf --to mjcf -o drawer.xml
+nuxel playground --port 7860</pre>
+    <br/>
+    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>from pathlib import Path
+import nuxel
+
+world = nuxel.demo_world("stack")                              # or world, raw = nuxel.from_images("v1.png", "v2.png", adapter_path="...")
+lunar = world.edit("fragile_cup", friction=0.08).edit(gravity=1.62)
+print(lunar.to_tokens(codec="full_decimal_anchored"))          # canonical v1.0 anchored Nuxel tokens
+lunar.export_mesh("lunar_stack.glb")                           # export to .glb / .obj / .stl
+Path("lunar_stack.urdf").write_text(lunar.to_urdf())           # export to URDF
+res = lunar.simulate(duration_s=0.8, video_path="rollout.mp4") # real MuJoCo 4.1.0 physics rollout</pre>
+  </section>
+
+  <section id="limitations" class="wrap">
+    <h2>Honest Limitations &amp; v2 Roadmap</h2>
+    <p class="sec-sub">We publish our real failure boundaries alongside curated visual demos (e.g., Hero 1 displays representative <code>mm6_test_0026</code> with 3.00 mm error) and full 480-trial / 30-checkpoint distributions.</p>
+    <div class="lim-grid">
+      <div class="lim-card">
+        <h4>Synthetic Vision &amp; Sim-Only Scope</h4>
+        <p>Current visual models are trained on calibrated Blender 5.0.1 Cycles renders and verified in MuJoCo 4.1.0. Real-camera domain randomization and physical Franka hardware deployment are scheduled for v2.</p>
+      </div>
+      <div class="lim-card">
+        <h4>448&times;448 Sub-3mm Wall Nyquist Limit</h4>
+        <p>At ~2.23 mm/px, even 8&times; more dual-view data yields 0% strict (&lt;3 mm) thin-wall separation (8 vs 13 mm). High-res local crops or active tactile probing are needed for fine wall gauges.</p>
+      </div>
+      <div class="lim-card">
+        <h4>4B Sweet Spot vs Fixed-LR 8B</h4>
+        <p>Under a shared fixed 1-epoch LoRA LR (2e-4), 8B trailed 4B on noisy text exactness (49% vs 57%) and multimodal PosMAE (9.43 vs 4.34 mm), while winning strongly on hard division (80% vs 69%). Per-scale LR tuning remains open.</p>
+      </div>
+      <div class="lim-card">
+        <h4>Rigid + Articulated Core in v1.0</h4>
+        <p>v1.0 focuses on rigid solids, CSG cavities, and articulated joints. Deformable cloth, foliage/hair, and high-frequency surface relief belong to the v2 layered-detail roadmap.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="wrap">
+    <p><strong>Nuxel v1.0</strong> · Open-sourced under the MIT License · Built for Physical AI &amp; Embodied Intelligence.</p>
+  </footer>
+
+  <script>
+    const EXPLAINS = {
+      W: {
+        title: "<W> ... </W> — Canonical World Envelope",
+        body: "Marks a self-contained physical world. Closest-to-Identity geodesic canonicalization guarantees every physically identical scene maps to one unique token stream (100% round-trip string idempotence).",
+        badges: ["~314 BPE tokens", "Exact Idempotence", "Zero Blender"]
+      },
+      F: {
+        title: "F — Global PhysicsField (Buckingham-Pi Scales)",
+        body: "Encodes 3D gravity vector (gx, gy, gz), reference length scale L_ref, reference mass M_ref, and ambient damping. Editing -9.81 to -1.62 immediately transfers the entire world to Lunar gravity.",
+        badges: ["gx=0", "gy=0", "gz=-9.81 m/s²", "L_ref=0.10m", "M_ref=0.50kg"]
+      },
+      B_fix: {
+        title: "B fixed — Static Support Body",
+        body: "Declares a fixed rigid body (e.g., tabletop). Compiled into MuJoCo worldbody static collision geometry and URDF fixed links.",
+        badges: ["regime=fixed", "container=-", "fill=0"]
+      },
+      P_tab: {
+        title: "P — Analytical Superquadric Primitive (20 Decimal Slots)",
+        body: "Fixed-arity 20-field solid primitive: packed meta (LOD, CSG sign, smallest-3 quat index), parent tree id, 3D pose (0.1mm), smallest-3 quaternion, half-extents, superquadric shape exponents (e1, e2), and Gaussian material beliefs (mass, friction, stiffness, yield force + relative uncertainties).",
+        badges: ["box: eps=(0.12, 0.12)", "mu=0.50", "k=12000 N/m"]
+      },
+      B_cup: {
+        title: "B elastoplastic — Fragile Hollow Vessel",
+        body: "Body with finite yield/crush threshold. The 7-DoF controller reads this yield force (9.5 N) directly to cap parallel-jaw clamping force below the crush threshold (reducing overall crush rate from 45.0% to 7.5%–11.7%).",
+        badges: ["regime=elastoplastic", "CSG Hollow"]
+      },
+      P_out: {
+        title: "P (sign=+1) — Outer Cylinder Wall",
+        body: "Positive superquadric cylinder (eps=[0.14, 1.00], radius 35mm, half-height 42mm) carrying total mass 0.20 kg, friction 0.48, and fragile yield threshold 9.5 N.",
+        badges: ["sign=+1", "r=35mm", "m=0.20kg", "Fy=9.5N"]
+      },
+      P_cav: {
+        title: "P (sign=-1, meta=12) — Subtractive CSG Cavity",
+        body: "Negative interior superquadric carving an 8 mm wall thickness out of parent primitive p0. Automatically updates numerical grid-carved inertia/CoM in MuJoCo and EXACT Boolean difference in Blender!",
+        badges: ["sign=-1", "parent=1 (p0)", "wall=8mm", "mass=0"]
+      },
+      B_drw: {
+        title: "B articulated — Constrained Kinematic Mechanism",
+        body: "Marks a body driven by an articulated joint (prismatic drawer or revolute door) rather than a 6-DoF freejoint.",
+        badges: ["regime=articulated", "1-DoF Rail"]
+      },
+      P_drw: {
+        title: "P — Articulated Drawer Core",
+        body: "Solid drawer body centered at (0, 0, 0.055) m with half-extents (80, 70, 40) mm and mass 1.15 kg.",
+        badges: ["m=1.15kg", "mu=0.48", "Fy=85N"]
+      },
+      J_anc: {
+        title: "J — v1.0 Inline Spatial-Anchor Joint (Zero Ordinal Indices!)",
+        body: "Declared locally inside its child B.../B block! Identifies its parent via canonical 3D root coordinates (0, 0, -0.0500) instead of global integer index b0..bK—eliminating unseen ordinal tokens during zero-shot K>=8 extrapolation.",
+        badges: ["0=prismatic", "parent=(0,0,-0.05)", "axis=+X", "limit=0.22m", "fric=1.6N", "damp=1.4"]
+      },
+      B_end: {
+        title: "/B — End of Body Block",
+        body: "Explicit structural boundary ensuring unambiguous streaming parse and zero cross-body leakage.",
+        badges: ["delimiter"]
+      }
+    };
+
+    document.querySelectorAll("#demo-tabs .tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#demo-tabs .tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const vid = document.getElementById("hero-video");
+        vid.src = btn.dataset.src;
+        vid.play().catch(() => {});
+        document.getElementById("hero-caption").innerHTML = btn.dataset.cap;
+      });
+    });
+
+    document.querySelectorAll("#tok-list .tok-line").forEach(el => {
+      el.addEventListener("click", () => {
+        document.querySelectorAll("#tok-list .tok-line").forEach(x => x.classList.remove("active"));
+        el.classList.add("active");
+        const info = EXPLAINS[el.dataset.key];
+        if (!info) return;
+        document.getElementById("tok-explain").innerHTML =
+          `<h3>${info.title}</h3><p>${info.body}</p><div>` +
+          info.badges.map(b => `<span class="slot-badge">${b}</span>`).join("") + `</div>`;
+      });
+    });
+
+    function copyCode(btn) {
+      const text = btn.parentElement.innerText.replace(/^Copy\s*/, "");
+      navigator.clipboard.writeText(text);
+      btn.textContent = "Copied!";
+      setTimeout(() => btn.textContent = "Copy", 1400);
+    }
+  </script>
+</body>
+</html>

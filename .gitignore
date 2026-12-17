@@ -12,6 +12,9 @@ results_v03/
 results_v04/
 results_v05_arith/
 results_v05_mm/
+results_v06*/
+results_v07_scaling/
+results_v10_release/
 outputs/
 *.blend
 *.blend1

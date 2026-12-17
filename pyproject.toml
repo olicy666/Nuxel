@@ -4,8 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nuxel"
-version = "0.1.0"
-description = "Nuxel: Compact, Differentiable, Solid Mechanical 3D Representation and Dual-Form NuxIR for Physical AI"
+version = "1.0.0"
+description = "Nuxel: A Canonical, Language-Native 3D World Representation that Compiles Directly into Physics Engines"
+readme = "README.md"
+license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
@@ -17,9 +19,13 @@ dependencies = [
     "pillow>=10.0",
 ]
 
+[project.scripts]
+nuxel = "nuxel.cli:main"
+
 [project.optional-dependencies]
-torch = ["torch>=2.1"]
-sim = ["mujoco>=3.1"]
+torch = ["torch>=2.1", "transformers>=4.49", "peft>=0.14"]
+sim = ["mujoco>=3.1", "opencv-python-headless>=4.8"]
+playground = ["gradio>=4.40", "mujoco>=3.1", "opencv-python-headless>=4.8"]
 blender = ["bpy>=4.2"]
 dev = ["pytest>=7.4"]
 
