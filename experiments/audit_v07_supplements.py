@@ -30,7 +30,7 @@ from nuxel.canonical import canonicalize_world
 from nuxel.primitives import GaussianParam
 from nuxel.tokenizer import encode_world_codec
 from nuxel.v06_stats import runtime_metadata, sha256_file, sha256_text
-from nuxel.v07_eval import compute_direct_codec_optimal_v07, evaluate_world_v07
+from nuxel.v07_eval import compute_direct_codec_optimal_v07, evaluate_world_v07, gt_dynamic_objects_v07
 from nuxel.world import NuxelWorld
 
 
@@ -165,11 +165,13 @@ def write_unseen_irreg_dx_oracle_diagnostics(out_root: Path) -> dict[str, Any]:
         dec_pass = bool(ev_dec["s_joint_full"])
 
         # (C) Observed-Quotient Decimal GT (exact training target Q_dec(q*))
+        _, gt_objs = gt_dynamic_objects_v07(r)
         w_oq = copy.deepcopy(gt_w)
         g_mag = abs(float(w_oq.field.gravity_mps2[2]))
-        dyn_bs = [b for b in w_oq.bodies if b.regime != "fixed"]
+        bmap_oq = {b.id: b for b in w_oq.bodies}
         obs_meas = r.get("obs_measurements", [])
         oqs = r.get("obs_quotients", [])
+        meta_to_bid = {int(g["meta_idx"]): g["canon_body_id"] for g in gt_objs}
         for oq in oqs:
             oi = int(oq["obj_idx"])
             om = obs_meas[oi] if oi < len(obs_meas) else oq
@@ -177,10 +179,7 @@ def write_unseen_irreg_dx_oracle_diagnostics(out_root: Path) -> dict[str, Any]:
             qmu = Decimal(om["fb_str"]) / Decimal(f"{float(om['probe_normal_n']):.2f}")
             qk = Decimal(om["fc_str"]) / Decimal(f"{float(om['probe_dx_mm']) / 1000.0:.4f}")
             (fm, fmu, fk), _, _ = compute_direct_codec_optimal_v07(qm, qmu, qk, "full_decimal")
-            # Match to corresponding body via meta coords
-            mobj = r["meta"]["objects"][oi]
-            tgt_pos = np.array([mobj["x"], mobj["y"], mobj["z"]], dtype=float)
-            b_match = min(dyn_bs, key=lambda b: float(np.linalg.norm(b.com_world() - tgt_pos)))
+            b_match = bmap_oq[meta_to_bid[oi]]
             p_sol = next(p for p in b_match.nuxels if p.sign >= 0)
             p_sol.belief.mass_kg = GaussianParam(fm, float(p_sol.belief.mass_kg.std))
             p_sol.belief.friction = GaussianParam(fmu, float(p_sol.belief.friction.std))

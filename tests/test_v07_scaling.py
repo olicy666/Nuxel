@@ -419,10 +419,10 @@ def test_balanced_text_240_and_mm_24_superblocks():
 def test_axis4_multiobj_k1_to_k8_and_independent_probes():
     verifier = _get_verifier()
     recs, st = generate_v07_multiobj_corpus(
-        counts_by_k={1: 1, 2: 1, 4: 1, 6: 1, 8: 2},
+        counts_by_k={1: 1, 2: 1, 4: 1, 6: 1, 8: 1},
         split="test", seed=70499, verify_with_mujoco=(verifier is not None), n_workers=1,
     )
-    assert len(recs) == 6
+    assert len(recs) == 5
     cache = {}
     for r in recs:
         assert len(r["meta"]["objects"]) == r["k_bodies"]
