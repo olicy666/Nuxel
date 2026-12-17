@@ -101,21 +101,21 @@ def plot_fig17_axis1(ckpts: dict, out_path: Path) -> None:
         (0, "CompactJSON_Canon", 3600): (0, -12),
         (0, "CompactJSON_Canon", 10800): (0, -12),
         (0, "FullDecimal_NonCanon", 1200): (0, 7),
-        (0, "FullDecimal_NonCanon", 3600): (0, 7),
+        (0, "FullDecimal_NonCanon", 3600): (0, 11),
         (0, "FullDecimal_NonCanon", 10800): (0, -12),
         (0, "Opaque10_Canon", 1200): (0, 7),
         (0, "Opaque10_Canon", 3600): (0, 7),
         (0, "Opaque10_Canon", 10800): (0, 7),
         # Panel B: Codec-Optimal Exact (values tightly grouped at 36-57%)
         (1, "FullDecimal_Canon", 1200): (0, -13),
-        (1, "FullDecimal_Canon", 3600): (13, -1),
+        (1, "FullDecimal_Canon", 3600): (12, -13),
         (1, "FullDecimal_Canon", 10800): (0, 8),
         (1, "FullDecimal_Canon", 30000): (0, 8),
         (1, "CompactJSON_Canon", 1200): (10, 7),
         (1, "CompactJSON_Canon", 3600): (0, 8),
         (1, "CompactJSON_Canon", 10800): (12, -12),
-        (1, "FullDecimal_NonCanon", 1200): (-12, 7),
-        (1, "FullDecimal_NonCanon", 3600): (10, -13),
+        (1, "FullDecimal_NonCanon", 1200): (-8, 8),
+        (1, "FullDecimal_NonCanon", 3600): (-11, -13),
         (1, "FullDecimal_NonCanon", 10800): (0, -13),
         (1, "Opaque10_Canon", 1200): (0, 7),
         (1, "Opaque10_Canon", 3600): (0, 7),
@@ -129,7 +129,7 @@ def plot_fig17_axis1(ckpts: dict, out_path: Path) -> None:
         (2, "CompactJSON_Canon", 3600): (0, -12),
         (2, "CompactJSON_Canon", 10800): (0, -12),
         (2, "FullDecimal_NonCanon", 1200): (0, 7),
-        (2, "FullDecimal_NonCanon", 3600): (0, 7),
+        (2, "FullDecimal_NonCanon", 3600): (0, 11),
         (2, "FullDecimal_NonCanon", 10800): (0, -12),
         (2, "Opaque10_Canon", 1200): (0, 7),
         (2, "Opaque10_Canon", 3600): (0, 7),
@@ -236,9 +236,9 @@ def plot_fig18_axis2(ckpts: dict, out_path: Path) -> None:
 
     # Panel C: Observed Compute–Performance Trade-Off (exact n/1000.0 labels, non-overlapping!)
     off_c = {
-        ("2B", 1200): (16, -2), ("2B", 3600): (14, -12), ("2B", 10800): (0, -13), ("2B", 30000): (8, -12),
+        ("2B", 1200): (16, -2), ("2B", 3600): (-12, -12), ("2B", 10800): (0, -13), ("2B", 30000): (8, -12),
         ("4B", 1200): (-4, 8), ("4B", 3600): (-6, 8), ("4B", 10800): (0, 8), ("4B", 30000): (-6, 8),
-        ("8B", 1200): (8, 6), ("8B", 3600): (8, 5), ("8B", 10800): (-8, 8),
+        ("8B", 1200): (15, -11), ("8B", 3600): (8, 5), ("8B", 10800): (-8, 8),
     }
     for lbl, pairs, fmt in m_curves:
         pts = [
@@ -287,7 +287,7 @@ def plot_fig19_axis3(ckpts: dict, out_path: Path) -> None:
     if len(xs_s):
         axes[0].plot(xs_s, ys_s, "o--", color="#08306b", lw=1.7, ms=5.5, label="4B Frozen-ViT Strict Physics", clip_on=False)
         for x, y in zip(xs_s, ys_s):
-            off = (14, 3) if int(x) == 1200 else ((0, -13) if int(x) != 9600 else (-12, 7))
+            off = (14, 3) if int(x) == 1200 else ((0, 8) if int(x) == 2400 else ((0, -13) if int(x) != 9600 else (-12, 7)))
             axes[0].annotate(f"{y:.0f}%", (x, y), textcoords="offset points", xytext=off,
                              ha="center", fontsize=7.4, color="#08306b")
     for rid, lbl, col, mk in (
@@ -387,9 +387,9 @@ def plot_fig20_axis4(ckpts: dict, out_path: Path) -> None:
     ]
     off_a = {
         ("FullDecimal_Canon", 1): (0, 7), ("FullDecimal_Canon", 2): (0, 7), ("FullDecimal_Canon", 4): (0, 7),
-        ("FullDecimal_Canon", 6): (0, 7), ("FullDecimal_Canon", 8): (-14, -12),
+        ("FullDecimal_Canon", 6): (0, 9), ("FullDecimal_Canon", 8): (-14, -12),
         ("CompactJSON_Canon", 1): (0, -13), ("CompactJSON_Canon", 2): (0, -13), ("CompactJSON_Canon", 4): (0, -13),
-        ("CompactJSON_Canon", 6): (0, -13), ("CompactJSON_Canon", 8): (10, 7),
+        ("CompactJSON_Canon", 6): (-12, -10), ("CompactJSON_Canon", 8): (10, 7),
         ("FullDecimal_NonCanon", 1): (0, -13), ("FullDecimal_NonCanon", 2): (0, 7), ("FullDecimal_NonCanon", 4): (0, 7),
         ("FullDecimal_NonCanon", 6): (0, 7), ("FullDecimal_NonCanon", 8): (10, -4),
     }
