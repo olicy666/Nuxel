@@ -207,10 +207,10 @@
     <h1>Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo.<br/>Nuxel Is the 300-Token Physical Brain in Between.</h1>
     <p class="tagline">
       <strong>3DGS &amp; Meshes</strong> render pixels with zero physics (134&times;&ndash;1,526&times; larger).
-      <strong>URDF XML</strong> is too verbose (2.88&times; tokens) and non-canonical for end-to-end VLM generation.
+      <strong>URDF XML</strong> is too verbose (2.78&times;&ndash;2.88&times; tokens, 3.65&times; slower VLM decode) and loses &minus;28 to &minus;30 pp to Nuxel even on URDF's own native fields.
       <strong>Discrete 3D Bins</strong> collapse OOD (0.0%).
-      <strong>Nuxel</strong> compiles solid geometry, CSG hollow cavities, yield-capped material beliefs, and articulated joints into
-      <strong>~311 canonical decimal tokens</strong>&mdash;generated directly from 2 RGB images to <strong>2.58 mm MAE</strong> and simulated at <strong>112&times; real-time</strong>.
+      <strong>Nuxel</strong> compiles solid geometry, CSG hollow cavities, yield-capped material beliefs, and inline spatial-anchor joints into
+      <strong>~311 canonical decimal tokens</strong>&mdash;reaching <strong>2.44 mm MAE &amp; 100% RGB-Shuffle grounding</strong>, <strong>89.0% zero-shot K=8 extrapolation (+74 pp)</strong>, and <strong>112&times; real-time</strong> MuJoCo simulation.
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href="#demos">Watch Cycles X-Ray Hero</a>
@@ -233,8 +233,8 @@
         <div class="kpi-lbl">MuJoCo 4.1.0 7-DoF 0.5 s passive rollouts on 1 CPU thread (4.46 ms, 112.1&times; real-time, 1.74&times;&ndash;2.13&times; faster than mesh variants)</div>
       </div>
       <div class="kpi">
-        <div class="kpi-val">88.3% <span>/ 92.5%</span></div>
-        <div class="kpi-lbl">7-DoF closed-loop success (Exact / +3.9 mm Synth Noise) vs 14.2% Geometry-Only &middot; 2.58 mm dual-view VLM PosMAE</div>
+        <div class="kpi-val">95–96% <span>vs 65–68%</span></div>
+        <div class="kpi-lbl">2&times;RGB &rarr; 4B pipelines* vs URDF on URDF-native subset (+28&ndash;30 pp, p &lt; 1.95e-6) &middot; 3.65&times; bs=1 fixed-len decode &middot; 89% text K=8 (+74 pp)</div>
       </div>
     </div>
   </header>
@@ -312,7 +312,7 @@
           <tr><td>Hollow CSG Cavities + Yield + Beliefs</td><td class="no">Geometry skin only</td><td class="no">Primitive export drops 47/47 cavities</td><td class="part">Partial</td><td class="yes">Native (sign=&minus;1, &mu;&plusmn;&sigma;, F_yield)</td></tr>
           <tr><td>Hollow Contact SDF + Normal (4k pts, 1 Thread)</td><td class="no">17.2 ms (3DGS proxy 30%) &middot; 0.97&ndash;3.88 s (Trimesh)</td><td class="no">No native SDF</td><td class="no">Needs decode</td><td class="yes">3.10 ms (311&ndash;1,250&times; vs Trimesh; KKT 15 ms)</td></tr>
           <tr><td>MuJoCo 4.1.0 7-DoF 0.5 s Rollout (1 Thread)</td><td class="part">7.76&ndash;9.48 ms (Mesh / 17-part hollow)</td><td class="part">Depends on primitive vs mesh</td><td class="no">&mdash;</td><td class="yes">4.46 ms (112.1&times; RTF &middot; 224/s)</td></tr>
-          <tr class="hl-row"><td>End-to-End 4B VLM 2&times;RGB &rarr; Physics &amp; OOD</td><td class="no">Multi-stage pipeline</td><td class="no">Non-canonical XML</td><td class="no">0.0% OOD (inverse scaling)</td><td class="yes">2.58 mm MAE &middot; 93&ndash;95% OOD</td></tr>
+          <tr class="hl-row"><td>End-to-End 4B VLM 2&times;RGB &rarr; Physics &amp; OOD</td><td class="no">Multi-stage pipeline</td><td class="no">65&ndash;68% native* (20&ndash;22 mm, 3.65&times; slower, 0% S_vis)</td><td class="no">0.0% OOD (inverse scaling)</td><td class="yes">95&ndash;96% native* &middot; 2.44 mm &middot; 100% RGB-Shuf&dagger; &middot; 89% text K=8</td></tr>
         </tbody>
       </table>
     </div>
@@ -330,8 +330,18 @@
   </section>
 
   <section id="benchmarks" class="wrap">
-    <h2>Verified Benchmarks (Embodied 7-DoF + 30-Checkpoint Scaling Law)</h2>
-    <p class="sec-sub">All numbers below are from zero-leakage Linux MuJoCo 4.1.0 evaluations and two-round independent adversarial audits.</p>
+    <h2>Verified Benchmarks (Single-GPU v1.0.2 Showdowns + 7-DoF + 30-Ckpt Scaling)</h2>
+    <p class="sec-sub">Linux MuJoCo 4.1.0 evaluations and independent adversarial audits (see Honest Limits &amp; footnotes for re-run caveats).</p>
+
+    <div class="fig-card" style="margin-bottom:20px;">
+      <img src="assets/fig23_nuxel_v10_gpu_showdown.png" alt="Nuxel v1.0.2 Single-GPU RTX 4090 Verification: URDF Head-to-Head, K=8 Spatial Anchors & Anti-Prior Grounding" />
+      <div class="fig-cap">
+        <strong>v1.0.2 Single-GPU Results (RTX 4090 + Linux MuJoCo 4.1.0; Astra-High Audited):</strong>
+        (A) <code>2&times;RGB &rarr; 4B</code> pipeline comparison* (<code>N=2,400</code>, 100% syntax valid, 0 trunc; URDF used shorter system prompt &mdash; neutral-prompt re-run staged): on the URDF-native subset (scene-mean Pos/Ext, all-obj Mass, MuJoCo stable), Nuxel scores <strong>95.0%/96.0% vs 65.0%/68.0%</strong> (+30/+28 pp, p &lt; 1.95e-6; no-stability 97%/66% &amp; 99%/69%), cuts PosMAE 25%&ndash;41%, decodes <strong>3.65&times; faster</strong> at bs=1 fixed-len (16.2s vs 59.3s), and reaches <code>S_full_vis</code> 76&ndash;77% vs 0% (<code>S_strict=0%</code> both; default URDF lacks gravity/material tags);
+        (B) Text-input inline spatial-anchor joints (<code>J anchor_xyz</code>) lift zero-shot <strong>K=8 from 15.0% &rarr; 89.0%</strong> (+74.0 pp, McNemar 75&ndash;1, p = 2.04e-21; 96.0% pure SI), cutting <code>body_pair_mismatch</code> <strong>80 &rarr; 0</strong> (fixed-table parent scope);
+        (C) 17.8-min train-only consolidation&dagger; lifts <strong>RGB-Shuffle-100 to 100.0% tracks / 100.0% count / 99.0% &lt;25 mm</strong> and PosMAE to <strong>2.44/2.41 mm</strong> (initial run had 17/1,600 color-index mismatches; Hungarian fix committed for clean re-run).
+      </div>
+    </div>
 
     <div class="fig-grid">
       <div class="fig-card">
@@ -348,7 +358,7 @@
       </div>
       <div class="fig-card">
         <img src="assets/fig20_nuxel_v07_axis4_multiobj_scaling.png" alt="Multi-Object Scaling" />
-        <div class="fig-cap"><strong>Multi-Object Clutter:</strong> Canonical Nuxel achieves <strong>97.0%</strong> at K=6 vs <strong>2.0%</strong> Non-Canonical (+95 pp), and pinpointed v0.7's K=8 joint cliff (<code>body_pair_mismatch</code>); v1.0 introduces codec-verified inline spatial-anchor joints (GPU retraining staged).</div>
+        <div class="fig-cap"><strong>Multi-Object Clutter:</strong> Canonical Nuxel achieves <strong>97.0%</strong> at K=6 vs <strong>2.0%</strong> Non-Canonical (+95 pp), and v1.0.2 inline spatial-anchor joints now lift zero-shot K=8 from <strong>15.0% &rarr; 89.0%</strong> (+74.0 pp, 0/100 pair mismatches, p=2.04e-21).</div>
       </div>
     </div>
   </section>

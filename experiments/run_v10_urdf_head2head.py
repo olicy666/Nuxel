@@ -278,12 +278,15 @@ def run_gpu_train_urdf_vs_nuxel(
     test_jsonl: Path | None = None,
 ) -> dict[str, Any]:
     """Matched Dual-View RGB -> Qwen3-VL-4B LoRA showdown: Nuxel vs URDF XML (1 free RTX 4090)."""
+    import gc
+
     uuid = assert_gpu_strictly_free(gpu_id)
     os.environ["NUXEL_GPU_UUID"] = uuid
     os.environ["CUDA_VISIBLE_DEVICES"] = uuid
     import bitsandbytes as bnb
     import torch
     from experiments.run_v07_scaling import (
+        FROZEN_MM_SUITES,
         _lr_multiplier,
         _seed_all,
         _sup_only_loss_sum,
@@ -292,15 +295,21 @@ def run_gpu_train_urdf_vs_nuxel(
         generate_mm_batched_fa2,
         load_base_and_processor,
     )
-    from nuxel.v07_eval import evaluate_mm_world_v07
+    from nuxel.v06_stats import stable_seed
+    from nuxel.v07_scaling import get_v07_system_prompt
 
     tr_path = v07_root / "data" / "mm_train_9600.jsonl"
-    te_path = test_jsonl or (v07_root / "data" / "val_mm_ood_200.jsonl")
+    te_path = test_jsonl or FROZEN_MM_SUITES["mm_test_100"]
     if not tr_path.exists() or not te_path.exists():
         raise FileNotFoundError(f"Missing frozen v0.7 multimodal corpus at {tr_path} / {te_path}")
 
-    raw_tr = [json.loads(ln) for ln in tr_path.read_text(encoding="utf-8").splitlines()][:n_train]
-    raw_te = [json.loads(ln) for ln in te_path.read_text(encoding="utf-8").splitlines()][:100]
+    all_tr = [json.loads(ln) for ln in tr_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    # Deterministic identical subset & shuffle order matching v0.7 protocol
+    perm = np.random.default_rng(stable_seed("v10_urdf_h2h", n_train, 42)).permutation(len(all_tr))[:n_train]
+    raw_tr = [all_tr[int(i)] for i in perm]
+    raw_te = [json.loads(ln) for ln in te_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    # Precompute canonical URDF target into every training record's `targets["urdf_xml"]` slot
     for rec in raw_tr:
         w_raw = rec.get("nuxir_json") or rec.get("world")
         w_obj = NuxelWorld.from_nuxir(w_raw if isinstance(w_raw, str) else json.dumps(w_raw), fmt="json")
@@ -312,18 +321,72 @@ def run_gpu_train_urdf_vs_nuxel(
         "gpu_uuid": uuid,
         "n_train": len(raw_tr),
         "n_test": len(raw_te),
+        "train_jsonl": str(tr_path),
         "test_jsonl": str(te_path),
         "arms": {},
     }
+    def _format_neutral_prompt(txt: str) -> str:
+        """Remove target-format branding from user prompts so Nuxel & URDF arms receive identical neutral instructions."""
+        out = txt.replace(
+            "Compile the observed physical scene from the calibrated RGB views directly into Physel-3D format.",
+            "Reconstruct the observed physical scene from the calibrated RGB views into the requested target schema.",
+        ).replace(
+            "Compile the observed physical scene from the calibrated RGB views directly into Nuxel format.",
+            "Reconstruct the observed physical scene from the calibrated RGB views into the requested target schema.",
+        )
+        return out
+
+    # Pre-sanitize copies so raw frozen JSONLs on disk remain untouched
+    raw_tr_neutral = []
+    for rec in raw_tr:
+        rc = dict(rec)
+        rc["prompt"] = _format_neutral_prompt(rec["prompt"])
+        raw_tr_neutral.append(rc)
+    raw_te_neutral = []
+    for rec in raw_te:
+        rc = dict(rec)
+        rc["prompt_mm_hard"] = _format_neutral_prompt(rec["prompt_mm_hard"])
+        rc["prompt_mm_si"] = _format_neutral_prompt(rec["prompt_mm_si"])
+        raw_te_neutral.append(rc)
+    raw_tr, raw_te = raw_tr_neutral, raw_te_neutral
+
+    shared_h2h_prefix = (
+        "Reconstruct the calibrated physical scene directly in the requested format (no Blender/code).\n"
+        "Physics rules: fixed table top z=0 (center z=-sz, mass=50.00kg, mu=0.50, k=5000, Fy=500.0, rel=0); "
+        "resting z=sz+0.001; stacked z=z_base_top+sz+0.001; prismatic drawer z=sz+0.06; "
+        "hollow cavity: r_cav=r-wall, h_cav=h-0.5*wall, z_cav=z_outer+wall, mass=0, rel_m=0. "
+        "Derived laws: half=full/2, m=W/|g|, mu=F_break/N_load, k=F_spring/(dx_mm/1000), Fy=crush_mN/1000.\n"
+        "Multimodal views (448x448): View1 oblique_full loc=(1.30,-1.30,1.50)->(0,0,0.04) f=32mm/36mm; "
+        "View2 topdown_zoom loc=(0,0,0.972)->(0,0,0) f=35mm/36mm ([-0.50,+0.50]m, 2.23mm/px). "
+        "Table z=0 has 10cm checkerboard + 10cm +X crimson / +Y emerald origin cross. "
+        "Infer ALL 3D geometry/hollowness/wall/stacking from RGB and bind non-visual physics by color tag.\n"
+    )
     arm_specs = [
-        ("full_decimal", "Output canonical Nuxel full_decimal tokens for the observed physical world.", 640),
-        ("urdf_xml", "Output a valid URDF XML scene description for the observed physical world.", 1536),
+        (
+            "full_decimal",
+            shared_h2h_prefix
+            + "Target Schema (Nuxel FullDecimal): <W>...</W> lines F, B, P, /B, EJ in SI units (ties-to-even; exact zero='0'; "
+            "%.4f pos/quat/size/lim; %.2f field/eps/m/mu/rel; %.0f k; %.1f Fy/joint; cavity m=0,rel_m=0). "
+            "F(6)=[gx,gy,gz,L_ref,M_ref,damp]; B(3)=[regime,container(-|idx),fill]; "
+            "P(20)=[meta=(level<<3)|(neg<<2)|q_max_idx,parent,x,y,z,qa,qb,qc,sx,sy,sz,e1,e2,m,mu,k,Fy,rel_m,rel_mu,rel_k]; "
+            "EJ(7)=[jtype(0=prism,1=rev),ba,bb,axis_id(0..5),limit,sfric,damp].",
+            640,
+        ),
+        (
+            "urdf_xml",
+            shared_h2h_prefix
+            + 'Target Schema (URDF XML): output a single valid <robot name="nuxel_world">...</robot> XML in world SI coordinates '
+            "with canonical <link>, <inertial><origin/><mass/></inertial>, <collision>, and <visual> primitive geometries "
+            "(box full sizes=2*half-extents, cylinder radius/length) matching world xyz poses and inertia tensors.",
+            1536,
+        ),
     ]
 
     for arm_codec, sys_p, max_new in arm_specs:
+        print(f"\n[URDF-H2H] === Starting Arm: {arm_codec} (N={len(raw_tr)}, max_new={max_new}) ===", flush=True)
         _seed_all(42)
         base, processor = load_base_and_processor("4B")
-        model, _ = attach_and_audit_lora(base, vit_last4=False, lora_dropout=0.05)
+        model, lora_audit = attach_and_audit_lora(base, vit_last4=False, lora_dropout=0.05)
         trainable = [p for p in model.parameters() if p.requires_grad]
         opt = bnb.optim.AdamW8bit(trainable, lr=2.0e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.01)
 
@@ -332,6 +395,9 @@ def run_gpu_train_urdf_vs_nuxel(
         model.train()
         torch.cuda.reset_peak_memory_stats()
         t_tr0 = time.perf_counter()
+        tot_sup_tokens = 0
+        loss_hist: list[float] = []
+
         for step in range(total_steps):
             lr_cur = 2.0e-4 * _lr_multiplier(step, total_steps, warmup)
             for pg in opt.param_groups:
@@ -343,65 +409,208 @@ def run_gpu_train_urdf_vs_nuxel(
                 for k in range(0, 16, 2)
             ]
             s_step = sum(n_sup for _, n_sup, _ in mbs)
+            tot_sup_tokens += s_step
+            s_loss = 0.0
             for batch, _, _ in mbs:
                 ls, _ = _sup_only_loss_sum(model, batch)
                 (ls / float(max(s_step, 1))).backward()
+                s_loss += float((ls / float(max(s_step, 1))).item())
             torch.nn.utils.clip_grad_norm_(trainable, 1.0)
             opt.step()
+            loss_hist.append(s_loss)
+            if (step + 1) % 25 == 0 or step == total_steps - 1:
+                print(
+                    f"  [{arm_codec}] step {step + 1}/{total_steps} | loss={s_loss:.4f} | elapsed={(time.perf_counter()-t_tr0)/60:.1f}m",
+                    flush=True,
+                )
+
         torch.cuda.synchronize()
         train_min = (time.perf_counter() - t_tr0) / 60.0
         peak_gib = torch.cuda.max_memory_allocated() / (1024 ** 3)
 
+        ad_dir = out_dir / "adapters" / f"h2h_4B_mm_{arm_codec}_N{len(raw_tr)}"
+        ad_dir.mkdir(parents=True, exist_ok=True)
+        model.save_pretrained(str(ad_dir))
+
+        del opt, trainable
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        # Batched FA2 greedy inference on frozen MM-Hard-100 & MM-SI-100 (MuJoCo eval runs cleanly in --mode eval-h2h!)
         model.eval()
-        torch.cuda.synchronize()
-        ti0 = time.perf_counter()
-        preds = generate_mm_batched_fa2(
-            model, processor, raw_te, sys_p, prompt_key="prompt", max_new_tokens=max_new, batch_size=4
-        )
-        torch.cuda.synchronize()
-        infer_ms_per_world = ((time.perf_counter() - ti0) * 1000.0) / max(len(raw_te), 1)
+        infer_meta: dict[str, Any] = {}
+        saved_preds: dict[str, Any] = {}
+        for sname, pkey in (("mm_hard_100", "prompt_mm_hard"), ("mm_si_100", "prompt_mm_si")):
+            inf_bs = 4 if arm_codec == "urdf_xml" else 8
+            torch.cuda.synchronize()
+            ti0 = time.perf_counter()
+            gen_out = generate_mm_batched_fa2(
+                model, processor, raw_te, sys_p, prompt_key=pkey, max_new_tokens=max_new, batch_size=inf_bs
+            )
+            torch.cuda.synchronize()
+            infer_total_s = time.perf_counter() - ti0
+            preds = gen_out["predictions"]
+            gen_toks = [int(p["gen_tokens"]) for p in preds]
+            infer_meta[sname] = {
+                "infer_total_s": round(infer_total_s, 2),
+                "mean_infer_ms_per_world": round((infer_total_s * 1000.0) / max(len(raw_te), 1), 1),
+                "mean_gen_tokens": round(float(np.mean(gen_toks)), 1),
+                "max_gen_tokens": int(np.max(gen_toks)),
+                "truncation_count": int(gen_out["truncation_count"]),
+                "batch_size": inf_bs,
+            }
+            saved_preds[sname] = preds
+            print(
+                f"  [{arm_codec} | {sname}] gen_tok={infer_meta[sname]['mean_gen_tokens']} | "
+                f"infer={infer_meta[sname]['mean_infer_ms_per_world']}ms/w | trunc={infer_meta[sname]['truncation_count']}",
+                flush=True,
+            )
 
-        parse_ok = 0
-        pos_errs = []
-        s_vis_ok = 0
-        for rec, pred_item in zip(raw_te, preds):
-            pred_txt = (pred_item["pred"] if isinstance(pred_item, dict) else str(pred_item)).strip()
-            if arm_codec == "urdf_xml":
-                try:
-                    w_pred = load_from_urdf(pred_txt)
-                    pred_as_nux = format_world(w_pred, codec="full_decimal", canonicalize=True)
-                    ev = evaluate_mm_world_v07(pred_as_nux, rec, codec="full_decimal")
-                except Exception:
-                    ev = {"grammar_valid": False, "s_joint_full_vis": False}
-            else:
-                ev = evaluate_mm_world_v07(pred_txt, rec, codec="full_decimal")
-            if ev.get("grammar_valid"):
-                parse_ok += 1
-                if ev.get("vis_pos_err_mm") is not None:
-                    pos_errs.append(float(ev["vis_pos_err_mm"]))
-            if ev.get("s_joint_full_vis"):
-                s_vis_ok += 1
-
+        (out_dir / f"preds_{arm_codec}_N{len(raw_tr)}.json").write_text(json.dumps(saved_preds, indent=2), encoding="utf-8")
         summary["arms"][arm_codec] = {
             "train_min": round(train_min, 2),
             "peak_vram_gib": round(peak_gib, 2),
-            "mean_infer_ms_per_world": round(infer_ms_per_world, 1),
-            "parse_compile_rate_pct": round(100.0 * parse_ok / len(raw_te), 1),
-            "vis_pos_mae_mm": round(float(np.mean(pos_errs)), 2) if pos_errs else None,
-            "s_joint_full_vis_pct": round(100.0 * s_vis_ok / len(raw_te), 1),
+            "supervised_tokens": int(tot_sup_tokens),
+            "final_loss": round(float(loss_hist[-1]), 5) if loss_hist else None,
+            "lora_trainable_tensors": lora_audit.get("n_trainable_tensors"),
+            "adapter_dir": str(ad_dir),
+            "infer": infer_meta,
         }
-        del model, base, opt
+        del model, base, processor
+        gc.collect()
         torch.cuda.empty_cache()
 
-    out_path = out_dir / "urdf_vs_nuxel_train_h2h.json"
-    out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print(json.dumps(summary, indent=2))
+    meta_path = out_dir / "urdf_vs_nuxel_train_meta.json"
+    meta_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"\n[URDF-H2H] GPU phase complete -> {meta_path} (run --mode eval-h2h in MuJoCo venv next)", flush=True)
     return summary
+
+
+def run_cpu_eval_h2h(out_dir: Path, n_train: int = 2400) -> dict[str, Any]:
+    """Run real Linux MuJoCo 4.1.0 evaluation on saved URDF vs Nuxel predictions (CPU-only, .venv)."""
+    import xml.etree.ElementTree as ET
+    from nuxel.bridges.mujoco_bridge import MuJoCoVerifier
+    from nuxel.v07_eval import evaluate_mm_world_v07
+
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    meta_path = out_dir / "urdf_vs_nuxel_train_meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    raw_te = [json.loads(ln) for ln in Path(meta["test_jsonl"]).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    verifier = MuJoCoVerifier()
+
+    full_report = dict(meta)
+    full_report["eval"] = {}
+    for arm_codec in ("full_decimal", "urdf_xml"):
+        pred_file = out_dir / f"preds_{arm_codec}_N{n_train}.json"
+        saved_preds = json.loads(pred_file.read_text(encoding="utf-8"))
+        arm_suites: dict[str, Any] = {}
+        arm_rows: dict[str, Any] = {}
+        for sname in ("mm_hard_100", "mm_si_100"):
+            preds = saved_preds[sname]
+            rows = []
+            xml_valid = parse_ok = mat5_ok = mj_ok = s_dyn_ok = s_full_ok = s_strict_ok = 0
+            solid_dyn_ok = solid_total = 0
+            pos_errs: list[float] = []
+            ext_errs: list[float] = []
+            hollow_tp = hollow_fp = hollow_fn = 0
+
+            for rec, pred_item in zip(raw_te, preds):
+                pred_txt = str(pred_item["prediction"]).strip()
+                is_hollow_gt = any(bool(o.get("hollow")) for o in rec.get("meta", {}).get("objects", []))
+                if arm_codec == "urdf_xml":
+                    try:
+                        ET.fromstring(pred_txt)
+                        xml_valid += 1
+                    except Exception:
+                        pass
+                    try:
+                        w_pred = load_from_urdf(pred_txt)
+                        pred_as_nux = format_world(w_pred, codec="full_decimal", canonicalize=True)
+                        ev = evaluate_mm_world_v07(pred_as_nux, rec, codec="full_decimal", suite_name=sname, verifier=verifier)
+                    except Exception as exc:
+                        ev = {"grammar_valid": False, "s_joint_dyn_vis": False, "s_joint_full_vis": False, "s_joint_full": False, "error": str(exc)}
+                else:
+                    ev = evaluate_mm_world_v07(pred_txt, rec, codec="full_decimal", suite_name=sname, verifier=verifier)
+
+                if ev.get("grammar_valid"):
+                    parse_ok += 1
+                    if ev.get("vis_pos_err_mm") is not None:
+                        pos_errs.append(float(ev["vis_pos_err_mm"]))
+                    if ev.get("vis_ext_err_mm") is not None:
+                        ext_errs.append(float(ev["vis_ext_err_mm"]))
+                    if ev.get("acc_material_5pct"):
+                        mat5_ok += 1
+                    if ev.get("mujoco_stable"):
+                        mj_ok += 1
+                    hollow_tp += int(ev.get("hollow_tp", 0))
+                    hollow_fp += int(ev.get("hollow_fp", 0))
+                    hollow_fn += int(ev.get("hollow_fn", 0))
+                if ev.get("s_joint_dyn_vis"):
+                    s_dyn_ok += 1
+                if ev.get("s_joint_full_vis"):
+                    s_full_ok += 1
+                if ev.get("s_joint_full"):
+                    s_strict_ok += 1
+                if not is_hollow_gt:
+                    solid_total += 1
+                    if ev.get("s_joint_full_vis"):
+                        solid_dyn_ok += 1
+
+                rows.append({
+                    "id": rec["id"],
+                    "archetype": rec.get("archetype"),
+                    "is_hollow_gt": is_hollow_gt,
+                    "gen_tokens": int(pred_item["gen_tokens"]),
+                    "truncated": bool(pred_item["truncated"]),
+                    "grammar_valid": bool(ev.get("grammar_valid", False)),
+                    "vis_pos_err_mm": round(float(ev["vis_pos_err_mm"]), 3) if ev.get("vis_pos_err_mm") is not None else None,
+                    "vis_ext_err_mm": round(float(ev["vis_ext_err_mm"]), 3) if ev.get("vis_ext_err_mm") is not None else None,
+                    "acc_material_5pct": bool(ev.get("acc_material_5pct", False)),
+                    "mujoco_stable": bool(ev.get("mujoco_stable", False)),
+                    "hollow_exact_world": bool(ev.get("hollow_exact_world", False)),
+                    "s_joint_dyn_vis": bool(ev.get("s_joint_dyn_vis", False)),
+                    "s_joint_full_vis": bool(ev.get("s_joint_full_vis", False)),
+                    "s_joint_full_strict": bool(ev.get("s_joint_full", False)),
+                })
+
+            denom_f1 = 2 * hollow_tp + hollow_fp + hollow_fn
+            hollow_f1 = round(100.0 * (2 * hollow_tp) / denom_f1, 2) if denom_f1 > 0 else 0.0
+            arm_suites[sname] = {
+                **meta["arms"][arm_codec]["infer"][sname],
+                "xml_syntax_valid_pct": round(100.0 * xml_valid / len(raw_te), 1) if arm_codec == "urdf_xml" else None,
+                "parse_compile_rate_pct": round(100.0 * parse_ok / len(raw_te), 1),
+                "mujoco_stable_pct": round(100.0 * mj_ok / len(raw_te), 1),
+                "vis_pos_mae_mm": round(float(np.mean(pos_errs)), 2) if pos_errs else None,
+                "vis_pos_med_mm": round(float(np.median(pos_errs)), 2) if pos_errs else None,
+                "vis_ext_mae_mm": round(float(np.mean(ext_errs)), 2) if ext_errs else None,
+                "acc_material_5pct": round(100.0 * mat5_ok / len(raw_te), 1),
+                "hollow_f1_pct": hollow_f1,
+                "s_joint_dyn_vis_pct": round(100.0 * s_dyn_ok / len(raw_te), 1),
+                "s_joint_full_vis_pct": round(100.0 * s_full_ok / len(raw_te), 1),
+                "s_joint_full_strict_pct": round(100.0 * s_strict_ok / len(raw_te), 1),
+                "solid_only_full_vis_pct": round(100.0 * solid_dyn_ok / max(solid_total, 1), 1),
+                "solid_only_count": solid_total,
+            }
+            arm_rows[sname] = rows
+            print(
+                f"[EVAL {arm_codec} | {sname}] parse={arm_suites[sname]['parse_compile_rate_pct']}% | "
+                f"PosMAE={arm_suites[sname]['vis_pos_mae_mm']}mm (med {arm_suites[sname]['vis_pos_med_mm']}mm) | "
+                f"HollowF1={hollow_f1}% | S_full_vis={arm_suites[sname]['s_joint_full_vis_pct']}% "
+                f"(solid-only={arm_suites[sname]['solid_only_full_vis_pct']}%) | strict={arm_suites[sname]['s_joint_full_strict_pct']}%",
+                flush=True,
+            )
+        full_report["eval"][arm_codec] = arm_suites
+        (out_dir / f"eval_rows_{arm_codec}_N{n_train}.json").write_text(json.dumps(arm_rows, indent=2), encoding="utf-8")
+
+    out_path = out_dir / "urdf_vs_nuxel_train_h2h.json"
+    out_path.write_text(json.dumps(full_report, indent=2), encoding="utf-8")
+    print(f"[EVAL DONE] Saved {out_path}", flush=True)
+    return full_report
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Nuxel vs URDF Head-to-Head & VLM Wall-Clock Latency Benchmark")
-    ap.add_argument("--mode", choices=("cpu-audit", "latency", "train"), default="cpu-audit")
+    ap.add_argument("--mode", choices=("cpu-audit", "latency", "train", "eval-h2h"), default="cpu-audit")
     ap.add_argument("--gpu", type=int, default=0)
     ap.add_argument("--limit", type=int, default=100)
     ap.add_argument("--n-train", type=int, default=2400)
@@ -415,6 +624,8 @@ def main() -> None:
         run_gpu_latency(args.gpu, args.out_dir, n_samples=min(20, args.limit))
     elif args.mode == "train":
         run_gpu_train_urdf_vs_nuxel(args.gpu, args.out_dir, n_train=args.n_train)
+    elif args.mode == "eval-h2h":
+        run_cpu_eval_h2h(args.out_dir, n_train=args.n_train)
 
 
 if __name__ == "__main__":
