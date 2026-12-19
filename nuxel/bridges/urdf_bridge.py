@@ -80,7 +80,17 @@ def compile_to_urdf(world: NuxelWorld, robot_name: str = "nuxel_world") -> str:
             continue
         if not body.nuxels:
             continue
-        origin = _net_com_world(body)
+        com_w = _net_com_world(body)
+        edge_for_body = child_joints.get(body.id)
+        # Standard URDF semantics: link origin sits at the revolute joint pivot `anchor` when non-zero!
+        if (
+            edge_for_body is not None
+            and edge_for_body.joint_type == "revolute"
+            and float(np.linalg.norm(edge_for_body.anchor)) > 1e-6
+        ):
+            origin = np.asarray(edge_for_body.anchor, dtype=float)
+        else:
+            origin = com_w
         q_frame = _body_frame_quat(body) if body.regime != "fixed" else np.array([1.0, 0.0, 0.0, 0.0])
         R_body = quat_to_rotmat(q_frame)
         body_origins[body.id] = origin
@@ -94,7 +104,8 @@ def compile_to_urdf(world: NuxelWorld, robot_name: str = "nuxel_world") -> str:
         if body.regime == "fixed":
             inert_quat = quat_normalize(_quat_multiply(_body_frame_quat(body), inert_quat))
         inert = ET.SubElement(link, "inertial")
-        ET.SubElement(inert, "origin", xyz="0 0 0", rpy=_fmt(_quat_to_rpy(inert_quat)))
+        inert_rel = R_body.T @ (com_w - origin)
+        ET.SubElement(inert, "origin", xyz=_fmt(inert_rel), rpy=_fmt(_quat_to_rpy(inert_quat)))
         ET.SubElement(inert, "mass", value=f"{mass:.6g}")
         ET.SubElement(
             inert,
@@ -106,6 +117,11 @@ def compile_to_urdf(world: NuxelWorld, robot_name: str = "nuxel_world") -> str:
             iyz="0",
             izz=f"{diag_i[2]:.6g}",
         )
+        prim_solid = next((p for p in body.nuxels if p.sign >= 0), body.nuxels[0])
+        mu_link = float(prim_solid.belief.friction.mean)
+        if abs(mu_link - 0.5) > 1e-4:
+            c_el = ET.SubElement(link, "contact")
+            ET.SubElement(c_el, "lateral_friction", value=f"{mu_link:.4g}")
 
         rgba = _regime_rgba(body.regime)
         for p in body.nuxels:
@@ -147,29 +163,30 @@ def compile_to_urdf(world: NuxelWorld, robot_name: str = "nuxel_world") -> str:
             R_p = quat_to_rotmat(p_quat)
             rel_xyz = R_p.T @ (origin - p_orig)
             rel_rpy = _quat_to_rpy(rotmat_to_quat(R_p.T @ quat_to_rotmat(q_frame)))
-            jtype = "prismatic" if edge.joint_type == "prismatic" else "revolute"
+            jtype = "prismatic" if edge.joint_type == "prismatic" else ("fixed" if edge.joint_type == "locked" else "revolute")
             j_el = ET.SubElement(robot, "joint", name=edge.eid, type=jtype)
             ET.SubElement(j_el, "parent", link=parent_id)
             ET.SubElement(j_el, "child", link=body.id)
             ET.SubElement(j_el, "origin", xyz=_fmt(rel_xyz), rpy=_fmt(rel_rpy))
-            ax_local = quat_to_rotmat(q_frame).T @ np.asarray(edge.axis, dtype=float)
-            ax_norm = float(np.linalg.norm(ax_local))
-            ax_local = ax_local / ax_norm if ax_norm > 1e-12 else np.array([1.0, 0.0, 0.0])
-            ET.SubElement(j_el, "axis", xyz=_fmt(ax_local))
-            ET.SubElement(
-                j_el,
-                "limit",
-                lower=f"{float(edge.limits[0]):.6g}",
-                upper=f"{float(edge.limits[1]):.6g}",
-                effort="100",
-                velocity="2.0",
-            )
-            ET.SubElement(
-                j_el,
-                "dynamics",
-                damping=f"{float(edge.damping_belief.mean):.6g}",
-                friction=f"{float(edge.static_friction_belief.mean):.6g}",
-            )
+            if jtype != "fixed":
+                ax_local = quat_to_rotmat(q_frame).T @ np.asarray(edge.axis, dtype=float)
+                ax_norm = float(np.linalg.norm(ax_local))
+                ax_local = ax_local / ax_norm if ax_norm > 1e-12 else np.array([1.0, 0.0, 0.0])
+                ET.SubElement(j_el, "axis", xyz=_fmt(ax_local))
+                ET.SubElement(
+                    j_el,
+                    "limit",
+                    lower=f"{float(edge.limits[0]):.6g}",
+                    upper=f"{float(edge.limits[1]):.6g}",
+                    effort="100",
+                    velocity="2.0",
+                )
+                ET.SubElement(
+                    j_el,
+                    "dynamics",
+                    damping=f"{float(edge.damping_belief.mean):.6g}",
+                    friction=f"{float(edge.static_friction_belief.mean):.6g}",
+                )
         else:
             jtype = "fixed" if body.regime == "fixed" else "floating"
             j_el = ET.SubElement(robot, "joint", name=f"j_{body.id}_world", type=jtype)
@@ -249,10 +266,17 @@ def load_from_urdf(urdf_xml: str, gravity_mps2: tuple[float, float, float] = (0.
         inert_el = link.find("inertial")
         mass_el = inert_el.find("mass") if inert_el is not None else None
         total_mass = max(float(mass_el.get("value", "1.0")) if mass_el is not None else 1.0, 0.01)
+        contact_el = link.find("contact")
+        lat_fric_el = contact_el.find("lateral_friction") if contact_el is not None else None
+        link_mu = float(lat_fric_el.get("value", "0.5")) if lat_fric_el is not None else 0.5
+        link_mu = float(np.clip(link_mu, 0.01, 5.0))
+        inert_orig_el = inert_el.find("origin") if inert_el is not None else None
+        inert_com_local = _parse_vec(inert_orig_el.get("xyz") if inert_orig_el is not None else None)
+        inert_com_world = w_pos + R_w @ inert_com_local
         jinfo = joints_by_child.get(lname)
-        if jinfo is None or jinfo["type"] == "fixed":
+        if jinfo is None or (jinfo["type"] == "fixed" and jinfo["parent"] == "world"):
             regime = "fixed"
-        elif jinfo["type"] in ("prismatic", "revolute"):
+        elif jinfo["type"] in ("prismatic", "revolute") or (jinfo["type"] == "fixed" and jinfo["parent"] != "world"):
             regime = "articulated"
         else:
             regime = "rigid"
@@ -298,12 +322,51 @@ def load_from_urdf(urdf_xml: str, gravity_mps2: tuple[float, float, float] = (0.
             per_mass = total_mass * (vol / tot_vol)
             belief = MaterialBelief(
                 mass_kg=GaussianParam(per_mass, 0.1 * per_mass),
-                friction=GaussianParam(0.5, 0.05),
+                friction=GaussianParam(link_mu, 0.1 * link_mu),
                 stiffness_npm=GaussianParam(30000.0, 3000.0),
                 damping_ratio=GaussianParam(0.6, 0.05),
                 yield_force_n=GaussianParam(100.0, 10.0),
             )
             nuxels.append(Nuxel(f"p{g_idx}", p_world, q_world, size, eps, belief=belief))
+
+        # Preserve <inertial><origin xyz="..."/> CoM offset faithfully on URDF round-trip!
+        if nuxels and inert_el is not None:
+            geom_com = sum(nx.belief.mass_kg.mean * nx.pos for nx in nuxels) / max(total_mass, 1e-9)
+            if float(np.linalg.norm(inert_com_world - geom_com)) > 1e-3:
+                solved_existing = False
+                if len(nuxels) == 2:
+                    d01 = nuxels[1].pos - nuxels[0].pos
+                    d01_n2 = float(np.dot(d01, d01))
+                    if d01_n2 > 1e-8:
+                        t_seg = float(np.dot(inert_com_world - nuxels[0].pos, d01)) / d01_n2
+                        proj_err = float(np.linalg.norm((nuxels[0].pos + t_seg * d01) - inert_com_world))
+                        if 0.01 <= t_seg <= 0.99 and proj_err <= 2e-3:
+                            m0 = total_mass * (1.0 - t_seg)
+                            m1 = total_mass * t_seg
+                            nuxels[0].belief.mass_kg = GaussianParam(m0, 0.1 * m0)
+                            nuxels[1].belief.mass_kg = GaussianParam(m1, 0.1 * m1)
+                            solved_existing = True
+                if not solved_existing:
+                    # Spawn balanced internal ballast so total mass and exact CoM match <inertial>
+                    d_vec = inert_com_world - geom_com
+                    d_norm = float(np.linalg.norm(d_vec))
+                    p0 = nuxels[0]
+                    max_reach = max(float(np.max(p0.size)) * 0.85, d_norm * 1.05, 0.01)
+                    f_bal = float(np.clip(d_norm / max_reach, 0.40, 0.92))
+                    bal_pos = geom_com + d_vec / f_bal
+                    for nx in nuxels:
+                        m_new = nx.belief.mass_kg.mean * (1.0 - f_bal)
+                        nx.belief.mass_kg = GaussianParam(m_new, 0.1 * m_new)
+                    m_bal = total_mass * f_bal
+                    bal_size = np.maximum(0.25 * p0.size, 0.005)
+                    bal_bel = MaterialBelief(
+                        mass_kg=GaussianParam(m_bal, 0.1 * m_bal),
+                        friction=GaussianParam(0.5, 0.05),
+                        stiffness_npm=GaussianParam(60000.0, 6000.0),
+                        damping_ratio=GaussianParam(0.6, 0.05),
+                        yield_force_n=GaussianParam(120.0, 12.0),
+                    )
+                    nuxels.append(Nuxel("p_ballast", bal_pos, p0.quat.copy(), bal_size, [0.15, 0.15], belief=bal_bel, level=1, parent_pid=p0.pid))
 
         if nuxels:
             bodies.append(NuxelBody(id=lname, regime=regime, nuxels=nuxels))
@@ -311,7 +374,8 @@ def load_from_urdf(urdf_xml: str, gravity_mps2: tuple[float, float, float] = (0.
 
     interactions: list = []
     for child_id, jinfo in joints_by_child.items():
-        if jinfo["type"] not in ("prismatic", "revolute"):
+        is_locked_pair = (jinfo["type"] == "fixed" and jinfo["parent"] != "world")
+        if jinfo["type"] not in ("prismatic", "revolute") and not is_locked_pair:
             continue
         if child_id not in valid_link_ids:
             continue
@@ -322,19 +386,22 @@ def load_from_urdf(urdf_xml: str, gravity_mps2: tuple[float, float, float] = (0.
             if fixed_b is None or fixed_b == child_id:
                 continue
             parent_id = fixed_b
-        _, c_q = _world_pose(child_id)
+        c_pos, c_q = _world_pose(child_id)
         ax_w = quat_to_rotmat(c_q) @ jinfo["axis"]
         ax_w = ax_w / max(float(np.linalg.norm(ax_w)), 1e-12)
+        child_body = next(b for b in bodies if b.id == child_id)
+        com_child = child_body.com_world()
+        anchor_w = c_pos.copy() if (jinfo["type"] == "revolute" and float(np.linalg.norm(c_pos - com_child)) > 1e-4) else np.zeros(3)
         interactions.append(
             JointEdge(
                 eid=jinfo["name"],
                 pair=(f"{parent_id}.p0", f"{child_id}.p0"),
-                joint_type=jinfo["type"],
+                joint_type="locked" if is_locked_pair else jinfo["type"],
                 axis=ax_w,
-                anchor=np.zeros(3),
-                limits=(jinfo["lower"], jinfo["upper"]),
-                damping_belief=GaussianParam(max(jinfo["damping"], 0.1), 0.1 * max(jinfo["damping"], 0.1)),
-                static_friction_belief=GaussianParam(max(jinfo["friction"], 0.1), 0.1 * max(jinfo["friction"], 0.1)),
+                anchor=anchor_w,
+                limits=(0.0, 0.0) if is_locked_pair else (jinfo["lower"], jinfo["upper"]),
+                damping_belief=GaussianParam(max(jinfo["damping"], 0.0), 0.1 * max(jinfo["damping"], 0.0)),
+                static_friction_belief=GaussianParam(max(jinfo["friction"], 0.0), 0.1 * max(jinfo["friction"], 0.0)),
             )
         )
 

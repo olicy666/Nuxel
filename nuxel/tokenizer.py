@@ -18,13 +18,14 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal, ROUND_HALF_EVEN
+from decimal import Context, Decimal, InvalidOperation, ROUND_CEILING, ROUND_HALF_EVEN
+from fractions import Fraction
 
 import numpy as np
 
 from .canonical import canonicalize_nuxel, canonicalize_quat, canonicalize_world
 from .field import PhysicsField
-from .interactions import BondEdge, JointEdge
+from .interactions import BondEdge, JointEdge, SurfacePatchEdge
 from .primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody, quat_normalize
 from .world import NuxelWorld
 
@@ -68,14 +69,31 @@ SUPPORTED_CODECS = (
 _CANON_DEC_RE = re.compile(r"^(?:0(?:\.\d+)?|-?(?:[1-9]\d*(?:\.\d+)?|0\.\d+))$", re.ASCII)
 _NONNEG_INT_RE = re.compile(r"^(?:0|[1-9]\d*)$", re.ASCII)
 
+# Isolated Decimal contexts so canonical formatting, decoding, and conservative bound proofs
+# are 100% invariant to any caller-modified thread-local decimal.getcontext()!
+_CANON_DEC_CTX = Context(prec=28, rounding=ROUND_HALF_EVEN)
+_CANON_MUL_CTX = Context(prec=40, rounding=ROUND_HALF_EVEN)  # exact for any two <=17-sig-digit float64s
+
+
+def _canon_dmul(a: float | str | Decimal, b: float | str | Decimal) -> Decimal:
+    """Exact context-isolated Decimal product of two canonical operands."""
+    da = a if isinstance(a, Decimal) else Decimal(str(a))
+    db = b if isinstance(b, Decimal) else Decimal(str(b))
+    return _CANON_MUL_CTX.multiply(da, db)
+
+
+def _canon_dmul_float(a: float | str | Decimal, b: float | str | Decimal) -> float:
+    """Context-isolated non-negative float64 decode of `a * b`."""
+    return max(0.0, float(_canon_dmul(a, b)))
+
 
 def _quant_decimal(val: float, decimals: int) -> Decimal:
     v = float(val)
     if not math.isfinite(v):
         raise ValueError(f"non-finite value cannot be formatted canonically: {val!r}")
     q = Decimal("1") if decimals <= 0 else Decimal(f"1e-{decimals}")
-    # Use exact shortest IEEE-754 decimal representation to avoid pre-rounding double-rounding
-    d = Decimal(str(v)).quantize(q, rounding=ROUND_HALF_EVEN)
+    # Use exact shortest IEEE-754 decimal representation under isolated prec=28 context
+    d = Decimal(str(v)).quantize(q, rounding=ROUND_HALF_EVEN, context=_CANON_DEC_CTX)
     if d == 0:
         return Decimal("0")
     return d
@@ -89,6 +107,386 @@ def _fmt_canon_dec(val: float, decimals: int) -> str:
     if decimals <= 0:
         return str(int(d))
     return f"{d:.{decimals}f}"
+
+
+def _fmt_canon_dec_1or2(val: float) -> str:
+    """Preserve exact v1.0 1-decimal joint tokens when exact at 0.1; use 2 decimals ONLY for finer values (e.g. 0.05)."""
+    d2 = _quant_decimal(val, 2)
+    if d2 == 0:
+        return "0"
+    d1 = _quant_decimal(float(d2), 1)
+    if d2 == d1:
+        return f"{d1:.1f}"
+    return f"{d2:.2f}"
+
+
+def _parse_canon_dec_1or2(raw: str, strict: bool = True) -> float:
+    """Parse canonical joint parameter: '0', v1.0 1-decimal ('1.6'), or non-trailing-zero 2-decimal ('0.05')."""
+    if not strict:
+        return _parse_canon_dec(raw, strict=False)
+    if not isinstance(raw, str) or not _CANON_DEC_RE.match(raw):
+        raise ValueError(f"invalid canonical decimal token {raw!r}")
+    v = float(raw)
+    if not math.isfinite(v) or (raw.startswith("-") and v == 0.0):
+        raise ValueError(f"invalid canonical decimal token {raw!r}")
+    if v == 0.0:
+        if raw != "0":
+            raise ValueError(f"canonical zero must be '0', got {raw!r}")
+        return 0.0
+    if "." not in raw:
+        raise ValueError(f"expected 1 or 2 decimal places, got {raw!r}")
+    frac = raw.split(".", 1)[1]
+    if len(frac) == 1 or (len(frac) == 2 and not frac.endswith("0")):
+        return v
+    raise ValueError(f"expected canonical 1-decimal or non-trailing-zero 2-decimal token, got {raw!r}")
+
+
+_MAX_CANON_REL = math.nextafter(1e26, 0.0)
+
+
+def _next_canon_2dec(r_dec: float, tok: str) -> float | None:
+    """Return the immediately next strictly larger distinct canonical 2-decimal float <= _MAX_CANON_REL, or None."""
+    if r_dec >= _MAX_CANON_REL:
+        return None
+    cand_ulp = math.nextafter(r_dec, math.inf)
+    if not math.isfinite(cand_ulp) or cand_ulp > _MAX_CANON_REL:
+        return None
+    try:
+        tok_ulp = _fmt_canon_dec(cand_ulp, 2)
+    except (InvalidOperation, OverflowError, ValueError):
+        return None
+    if tok_ulp != tok:
+        r_out = _parse_canon_dec(tok_ulp, strict=True, decimals=2)
+        return r_out if r_out <= _MAX_CANON_REL else None
+    # Here ulp < 0.005 so +0.01 cent is the exact next distinct canonical 2-decimal token.
+    try:
+        cand_cent = float(Fraction(Decimal(str(r_dec))) + Fraction(1, 100))
+        if not math.isfinite(cand_cent) or cand_cent > _MAX_CANON_REL:
+            return None
+        tok_cent = _fmt_canon_dec(cand_cent, 2)
+    except (InvalidOperation, OverflowError, ValueError):
+        return None
+    if tok_cent != tok:
+        r_out = _parse_canon_dec(tok_cent, strict=True, decimals=2)
+        return r_out if r_out <= _MAX_CANON_REL else None
+    # Defensive fallback if rounding ties still collide with tok
+    cur = cand_ulp
+    while math.isfinite(cur) and cur < _MAX_CANON_REL:
+        cur = math.nextafter(cur, math.inf)
+        if cur > _MAX_CANON_REL:
+            return None
+        try:
+            t_cur = _fmt_canon_dec(cur, 2)
+        except (InvalidOperation, OverflowError, ValueError):
+            return None
+        if t_cur != tok:
+            r_out = _parse_canon_dec(t_cur, strict=True, decimals=2)
+            return r_out if r_out <= _MAX_CANON_REL else None
+    return None
+
+
+def _prev_canon_2dec(r_dec: float, tok: str) -> float | None:
+    """Return the immediately preceding strictly smaller distinct non-negative canonical 2-decimal float."""
+    if r_dec <= 0.0:
+        return None
+    cand_ulp = math.nextafter(r_dec, 0.0)
+    if cand_ulp >= 0.0:
+        try:
+            tok_ulp = _fmt_canon_dec(cand_ulp, 2)
+        except (InvalidOperation, OverflowError, ValueError):
+            tok_ulp = tok
+        if tok_ulp != tok:
+            return _parse_canon_dec(tok_ulp, strict=True, decimals=2)
+    prev_f = Fraction(Decimal(str(r_dec))) - Fraction(1, 100)
+    if prev_f < 0:
+        return 0.0
+    cand_cent = float(prev_f)
+    tok_cent = _fmt_canon_dec(cand_cent, 2)
+    if tok_cent != tok:
+        return _parse_canon_dec(tok_cent, strict=True, decimals=2)
+    return None
+
+
+def _conservative_rel_bound(
+    mean: float,
+    std: float,
+    q: float,
+    k_min: Fraction,
+    default_rel: float = 0.0,
+    _verify_idem: bool = True,
+) -> float:
+    """Exact provable conservative 2-decimal relative std ceiling for ALL IEEE-754 float64 k >= k_min.
+
+    Guarantees on the ACTUAL serialized -> strictly parsed -> decoded standard deviation
+    `s_dec = float(Decimal(str(q)) * Decimal(str(r_dec)))` (accounting for omitted default `default_rel`
+    such as `0.10` on `M`/`SP` when omitted by the encoder) that:
+      1. `s_dec >= std` (both exact Decimal/Fraction and IEEE-754 float64),
+      2. `q - k * s_dec <= mean - k * std` for EVERY IEEE-754 float64 `k >= k_min` (zero tolerance!),
+         proven via exact rational (`Fraction`) IEEE-754 roundoff bounds when `q > mean`
+         and exact monotonicity of round-to-nearest-even when `q <= mean`,
+      3. Exact minimality of Step 1 (`r_first_valid` tightened downward to the true minimum valid token),
+      4. Soundness & Completeness of 1-round idempotence: combines Knaster-Tarski monotone fixed-point
+         iteration (`T(r) = F_0(D(r))`, which provably skips zero fixed points) with multi-scale
+         decimal coarsening (`10^p`) and an exhaustive Knaster-Tarski tail sweep to the canonical
+         ceiling `< 1e26`, raising `ValueError` ONLY when no representable fixed point exists.
+    """
+    if q <= 1e-12:
+        return 0.0
+    m_f = max(0.0, float(mean))
+    s_f = max(0.0, float(std))
+    q_f = float(q)
+    if not (math.isfinite(m_f) and math.isfinite(s_f) and math.isfinite(q_f)):
+        raise ValueError(f"non-finite belief params: mean={mean!r}, std={std!r}, q={q!r}")
+
+    fm = Fraction(m_f)
+    fs = Fraction(s_f)
+    fq = Fraction(q_f)
+    if fq <= 0:
+        return 0.0
+
+    dm = Decimal(str(m_f))
+    ds = Decimal(str(s_f))
+    dq = Decimal(str(q_f))
+    fdm = Fraction(dm)
+    fds = Fraction(ds)
+    fdq = Fraction(dq)
+    lb_orig_dec = fdm - k_min * fds
+
+    u = Fraction(1, 1 << 53)
+    eta = Fraction(1, 1 << 1075)
+    one_minus_u = Fraction(1, 1) - u
+    one_plus_u = Fraction(1, 1) + u
+    upward = (q_f > m_f) or (dq > dm)
+
+    if upward:
+        s_need_dec = max(fds, fds + (fdq - fdm) / k_min)
+        s_need_f64 = (fs * one_plus_u + ((fq - fm) + eta) / k_min) / one_minus_u
+        r_need = max(s_need_dec / fdq, s_need_f64 / fdq)
+    else:
+        r_need = (fds / fdq) if fds > 0 else Fraction(0, 1)
+
+    r_min_floor = float(default_rel) if default_rel > 0.0 else 0.0
+    if default_rel > 0.0:
+        r_def = Fraction(Decimal(str(default_rel)))
+        if r_need < r_def:
+            r_need = r_def
+
+    if r_need <= 0:
+        return 0.0
+
+    n_cents = (r_need.numerator * 100 + r_need.denominator - 1) // r_need.denominator
+    try:
+        r_start = float(Fraction(n_cents, 100))
+    except OverflowError:
+        r_start = math.inf
+
+    k_f = float(k_min)
+    k_next_f = math.nextafter(k_f, math.inf)
+
+    def _eval_bounds(r_val: float) -> tuple[bool, float, str, float] | None:
+        """Returns (bounds_ok, r_dec, tok, s_dec_f) or None if r_val exceeds [0, _MAX_CANON_REL] / float64 range."""
+        if not math.isfinite(r_val) or r_val < 0.0 or r_val > _MAX_CANON_REL:
+            return None
+        try:
+            tok = _fmt_canon_dec(r_val, 2)
+        except (InvalidOperation, OverflowError, ValueError):
+            return None
+        r_dec = _parse_canon_dec(tok, strict=True, decimals=2)
+        if r_dec > _MAX_CANON_REL:
+            return None
+        try:
+            s_dec_d = _canon_dmul(dq, Decimal(str(r_dec)))
+        except (InvalidOperation, OverflowError):
+            return None
+        s_dec_f = float(s_dec_d)
+        if not math.isfinite(s_dec_f):
+            return None
+        fs_dec_d = Fraction(s_dec_d)
+        fs_dec_f = Fraction(s_dec_f)
+        dec_ok = (fs_dec_d >= fds) and ((fdq - k_min * fs_dec_d) <= lb_orig_dec)
+        if upward:
+            slope_margin = one_minus_u * fs_dec_f - one_plus_u * fs
+            f64_ok = (
+                (s_dec_f >= s_f)
+                and (slope_margin >= 0)
+                and (k_min * slope_margin >= (fq - fm) + eta)
+                and ((q_f - k_f * s_dec_f) <= (m_f - k_f * s_f))
+                and ((q_f - k_next_f * s_dec_f) <= (m_f - k_next_f * s_f))
+            )
+        else:
+            f64_ok = (
+                (s_dec_f >= s_f)
+                and ((q_f - k_f * s_dec_f) <= (m_f - k_f * s_f))
+                and ((q_f - k_next_f * s_dec_f) <= (m_f - k_next_f * s_f))
+            )
+        return (dec_ok and f64_ok, r_dec, tok, s_dec_f)
+
+    def _eval_tarski(r_val: float) -> tuple[bool, bool, float, str, float | None] | None:
+        """Returns (bounds_ok, idem_ok, r_dec, tok, r_p2) or None on canonical/float64 overflow."""
+        eb = _eval_bounds(r_val)
+        if eb is None:
+            return None
+        bounds_ok, r_dec, tok, s_dec_f = eb
+        if not bounds_ok:
+            return (False, False, r_dec, tok, None)
+        if not _verify_idem:
+            return (True, True, r_dec, tok, r_dec)
+        try:
+            r_p2 = _conservative_rel_bound(
+                q_f, s_dec_f, q_f, k_min, default_rel=default_rel, _verify_idem=False,
+            )
+        except ValueError:
+            return None
+        return (True, _fmt_canon_dec(r_p2, 2) == tok, r_dec, tok, r_p2)
+
+    # Step 1: Locate the TRUE exact minimum valid token >= r_min_floor satisfying dec_ok and f64_ok.
+    r_cand = r_start if (math.isfinite(r_start) and r_start <= _MAX_CANON_REL) else _MAX_CANON_REL
+    ev0 = _eval_bounds(r_cand)
+    if ev0 is None and math.isfinite(r_start) and r_start <= _MAX_CANON_REL:
+        try:
+            r_prev0 = _prev_canon_2dec(r_start, _fmt_canon_dec(r_start, 2))
+        except (InvalidOperation, OverflowError, ValueError):
+            r_prev0 = None
+        if r_prev0 is not None and r_prev0 >= r_min_floor:
+            ev0 = _eval_bounds(r_prev0)
+    if ev0 is None:
+        # Try largest canonical 2-decimal token < 1e26 (in case r_start just crossed 1e26 while float(dq*r) rounded up).
+        ev0 = _eval_bounds(_MAX_CANON_REL)
+        if ev0 is None or not ev0[0]:
+            raise ValueError(
+                f"conservative relative uncertainty {r_start!r} exceeds canonical decimal range "
+                f"for mean={mean}, std={std}, q={q}"
+            )
+    while not ev0[0]:
+        r_nxt = _next_canon_2dec(ev0[1], ev0[2])
+        if r_nxt is None:
+            raise ValueError(
+                f"conservative relative uncertainty exceeds canonical decimal range for mean={mean}, std={std}, q={q}"
+            )
+        ev0 = _eval_bounds(r_nxt)
+        if ev0 is None:
+            raise ValueError(
+                f"conservative relative uncertainty exceeds canonical decimal range for mean={mean}, std={std}, q={q}"
+            )
+
+    # Tighten downward to the literal minimum token >= r_min_floor satisfying bounds_ok!
+    r_first, tok_first = ev0[1], ev0[2]
+    while r_first > r_min_floor:
+        r_prev = _prev_canon_2dec(r_first, tok_first)
+        if r_prev is None or r_prev < r_min_floor:
+            break
+        ev_prev = _eval_bounds(r_prev)
+        if ev_prev is not None and ev_prev[0]:
+            r_first, tok_first = ev_prev[1], ev_prev[2]
+        else:
+            break
+
+    if not _verify_idem:
+        return r_first
+
+    # Step 2a: Exact minimal Knaster-Tarski fixed-point iteration (64 iterations).
+    # Since T(r) = F_0(D(r)) is monotone non-decreasing on the finite totally ordered set of
+    # canonical 2-decimal tokens, jumping r -> T(r) (when T(r) > r) skips ZERO fixed points!
+    r_cur = r_first
+    for _ in range(64):
+        ev = _eval_tarski(r_cur)
+        if ev is None:
+            raise ValueError(
+                f"no representable canonical 2-decimal fixed point exists within <1e26 for mean={mean}, std={std}, q={q}"
+            )
+        bounds_ok, idem_ok, r_dec, tok_cur, r_p2 = ev
+        if bounds_ok and idem_ok:
+            return r_dec
+        if r_p2 is not None and r_p2 > r_dec:
+            r_cur = r_p2
+        else:
+            r_nxt = _next_canon_2dec(r_dec, tok_cur)
+            if r_nxt is None:
+                raise ValueError(
+                    f"no representable canonical 2-decimal fixed point exists within <1e26 "
+                    f"for mean={mean}, std={std}, q={q}"
+                )
+            r_cur = r_nxt
+
+    # Step 2b: Fast multi-scale decimal coarsening (grid = 10^p, p = -1..25, next 10 multiples per decade).
+    # Resolves long linear float64-rounding drifts (e.g. 900-step drift on 1000.1 * 1e13) in O(log10 r) checks.
+    r_base_f = Fraction(Decimal(str(r_cur)))
+    for p_exp in range(-1, 26):
+        grid = Fraction(1, 10) if p_exp == -1 else Fraction(10 ** p_exp, 1)
+        q_idx = (r_base_f.numerator * grid.denominator + r_base_f.denominator * grid.numerator - 1) // (
+            r_base_f.denominator * grid.numerator
+        )
+        for j in range(10):
+            cand_f = (q_idx + j) * grid
+            try:
+                cand_float = float(cand_f)
+            except OverflowError:
+                break
+            if cand_float > _MAX_CANON_REL:
+                break
+            ev = _eval_tarski(cand_float)
+            if ev is None:
+                break
+            bounds_ok, idem_ok, r_dec, _tok, _rp2 = ev
+            if bounds_ok and idem_ok:
+                return r_dec
+
+    # Step 2c: Exhaustive Knaster-Tarski continuation to the exact canonical / float64 ceiling.
+    # Guarantees 100% completeness: if ANY valid fixed point exists in [r_first, _MAX_CANON_REL],
+    # monotone Tarski iteration from r_cur is mathematically guaranteed to reach it; only true
+    # non-existence across the entire representable domain raises ValueError!
+    while True:
+        ev = _eval_tarski(r_cur)
+        if ev is None:
+            break
+        bounds_ok, idem_ok, r_dec, tok_cur, r_p2 = ev
+        if bounds_ok and idem_ok:
+            return r_dec
+        if r_p2 is not None and r_p2 > r_dec:
+            r_cur = r_p2
+        else:
+            r_nxt = _next_canon_2dec(r_dec, tok_cur)
+            if r_nxt is None:
+                break
+            r_cur = r_nxt
+
+    raise ValueError(
+        f"no representable canonical 2-decimal fixed point exists within <1e26 for mean={mean}, std={std}, q={q}"
+    )
+
+
+def _conservative_rel_fy(yf_mean: float, yf_std: float, yf_q: float, default_rel: float = 0.0) -> float:
+    """Exact provable conservative 2-decimal rel_fy ceiling for ALL IEEE-754 float64 k >= 2.0."""
+    return _conservative_rel_bound(yf_mean, yf_std, yf_q, Fraction(2, 1), default_rel=default_rel)
+
+
+def _conservative_rel_mu(mu_mean: float, mu_std: float, mu_q: float, default_rel: float = 0.0) -> float:
+    """Exact provable conservative 2-decimal rel_mu ceiling for ALL IEEE-754 float64 k >= 1.5."""
+    return _conservative_rel_bound(mu_mean, mu_std, mu_q, Fraction(3, 2), default_rel=default_rel)
+
+
+def _quantize_barr_safe(size_q: tuple[float, float, float], taper, bend) -> tuple[float, float, float, float]:
+    """Quantize Barr taper/bend to 2 decimals while guaranteeing strict non-folding domain on quantized size!"""
+    kx_q = float(np.clip(float(_quant_decimal(taper[0], 2)), -0.95, 0.95))
+    ky_q = float(np.clip(float(_quant_decimal(taper[1], 2)), -0.95, 0.95))
+    bk_q = float(_quant_decimal(bend[0], 2))
+    ba_q = float(_quant_decimal(bend[1], 2)) if abs(bk_q) > 1e-6 else 0.0
+    if abs(bk_q) > 1e-6:
+        sx_q, sy_q, sz_q = float(size_q[0]), float(size_q[1]), float(size_q[2])
+        u_max = abs(math.cos(ba_q)) * sx_q * (1.0 + abs(kx_q)) + abs(math.sin(ba_q)) * sy_q * (1.0 + abs(ky_q))
+        lim_u = (0.95 / max(u_max, 1e-9)) if u_max > 1e-9 else 1e9
+        lim_z = ((math.pi - 0.05) / max(sz_q, 1e-9)) if sz_q > 1e-9 else 1e9
+        max_k = min(lim_u, lim_z)
+        if abs(bk_q) >= max_k - 1e-12:
+            # Step down to largest strictly valid 2-decimal curvature so strict decode ALWAYS succeeds!
+            cand = math.floor(max_k * 100.0) / 100.0
+            while cand > 0.0 and (cand * u_max >= 0.95 or cand * sz_q >= math.pi - 0.05):
+                cand = round(cand - 0.01, 2)
+            bk_q = math.copysign(max(0.0, cand), bk_q)
+            if abs(bk_q) <= 1e-6:
+                bk_q = 0.0
+                ba_q = 0.0
+    return kx_q, ky_q, bk_q, ba_q
 
 
 def _json_canon_num(val: float, decimals: int) -> int | float:
@@ -365,6 +763,11 @@ class NuxelTokenizer:
         # Interaction edge blocks: 8 tokens each (Joint & Bond)
         for edge in w.interactions:
             if isinstance(edge, JointEdge):
+                if edge.joint_type == "locked":
+                    raise ValueError(
+                        "legacy codec does not support joint_type='locked'; "
+                        "use 'full_decimal' or 'full_decimal_anchored'"
+                    )
                 ba = edge.pair[0].split(".", 1)[0]
                 bb = edge.pair[1].split(".", 1)[0]
                 if ba not in body_idx or bb not in body_idx:
@@ -592,7 +995,7 @@ class NuxelTokenizer:
         for e in interactions:
             ba = e.pair[0].split(".", 1)[0]
             bb = e.pair[1].split(".", 1)[0]
-            if ba not in valid_ids or bb not in valid_ids or ba == bb:
+            if ba not in valid_ids or bb not in valid_ids or (ba == bb and not isinstance(e, SurfacePatchEdge)):
                 if strict:
                     raise ValueError(f"edge {e.eid} has invalid endpoint pair {e.pair}")
                 continue
@@ -780,7 +1183,7 @@ class NuxelTokenizer:
             re_i = tuple(int(_quant_decimal(x, decimals) * scale) for x in rem2)
             if re_i != (ia, ib, ic):
                 return None
-            # Quantization-aware canonical cell check (eliminates 45-deg Voronoi boundary 2-cycles!)
+            # Quantization-aware canonical cell check (eliminates 45-deg Voronoi boundary 2-cycles & preserves Barr D!)
             if require_canon_cell and nuxel_for_canon_check is not None:
                 p_probe = Nuxel(
                     "probe",
@@ -788,6 +1191,8 @@ class NuxelTokenizer:
                     q_cand,
                     q_size_dec,
                     q_eps_dec,
+                    taper=nuxel_for_canon_check.taper,
+                    bend=nuxel_for_canon_check.bend,
                 )
                 p_rec = canonicalize_nuxel(p_probe, mode=canon_mode)
                 l3, rem3 = NuxelTokenizer._encode_quat_s3(p_rec.quat)
@@ -803,12 +1208,20 @@ class NuxelTokenizer:
 
         best_larg = largest
         req_cell = nuxel_for_canon_check is not None
+        # Exact optimal fast-path ONLY when base_i already matches qn within 1e-10 dot (e.g. axis-aligned/already quantized)
+        res0 = _check_candidate(base_i[0], base_i[1], base_i[2], require_canon_cell=req_cell)
+        if res0 is not None and res0[0] >= 1.0 - 1e-10:
+            return res0[1], res0[2]
+        if res0 is not None:
+            best_dot, best_larg, best_rem = res0
         # Search immediate 3x3x3 then 5x5x5 grid strictly enforcing canonical-cell fixed point (never silently relax!)
         for rad in (1, 2):
             offs = range(-rad, rad + 1)
             for da in offs:
                 for db in offs:
                     for dc in offs:
+                        if da == 0 and db == 0 and dc == 0:
+                            continue
                         res = _check_candidate(base_i[0] + da, base_i[1] + db, base_i[2] + dc, require_canon_cell=req_cell)
                         if res is not None and res[0] > best_dot:
                             best_dot, best_larg, best_rem = res
@@ -816,10 +1229,18 @@ class NuxelTokenizer:
                 break
 
         # If boundary rounding jumped cells under post-quantization re-canonicalization, seed directly from the
-        # canonicalized quantized representative so strict 1-round idempotence ALWAYS holds.
+        # canonicalized quantized representative (preserving Barr taper/bend!) so strict 1-round idempotence ALWAYS holds.
         if best_rem is None and nuxel_for_canon_check is not None:
             p_rec0 = canonicalize_nuxel(
-                Nuxel("probe", nuxel_for_canon_check.pos, qn, q_size_dec, q_eps_dec),
+                Nuxel(
+                    "probe",
+                    nuxel_for_canon_check.pos,
+                    qn,
+                    q_size_dec,
+                    q_eps_dec,
+                    taper=nuxel_for_canon_check.taper,
+                    bend=nuxel_for_canon_check.bend,
+                ),
                 mode=canon_mode,
             )
             l_alt, rem_alt = NuxelTokenizer._encode_quat_s3(p_rec0.quat)
@@ -891,7 +1312,7 @@ class NuxelTokenizer:
         for e in interactions:
             ba = e.pair[0].split(".", 1)[0]
             bb = e.pair[1].split(".", 1)[0]
-            if ba not in valid_ids or bb not in valid_ids or ba == bb:
+            if ba not in valid_ids or bb not in valid_ids or (ba == bb and not isinstance(e, SurfacePatchEdge)):
                 if strict:
                     raise ValueError(f"edge {e.eid} has invalid endpoint pair {e.pair}")
                 continue
@@ -919,23 +1340,58 @@ class NuxelTokenizer:
                 p.pos = np.array([float(_quant_decimal(v, 4)) for v in p.pos], dtype=float)
                 p.size = np.array([float(_quant_decimal(v, 4)) for v in p.size], dtype=float)
                 p.eps = np.array([float(_quant_decimal(v, 2)) for v in p.eps], dtype=float)
+                if p.is_deformed():
+                    kx_q, ky_q, bk_q, ba_q = _quantize_barr_safe(
+                        (float(p.size[0]), float(p.size[1]), float(p.size[2])), p.taper, p.bend
+                    )
+                    p.taper = np.array([kx_q, ky_q], dtype=float)
+                    p.bend = np.array([bk_q, ba_q], dtype=float)
                 mb = p.belief
                 if p.sign < 0:
                     m_q, rm_q = 0.0, 0.0
                 else:
-                    m_q = float(_quant_decimal(mb.mass_kg.mean, 2))
+                    m_q = max(0.01, float(_quant_decimal(mb.mass_kg.mean, 2)))
                     rm_q = float(_quant_decimal(mb.mass_kg.relative_uncertainty(), 2))
-                mu_q = float(_quant_decimal(mb.friction.mean, 2))
-                rmu_q = float(_quant_decimal(mb.friction.relative_uncertainty(), 2))
-                k_q = float(_quant_decimal(mb.stiffness_npm.mean, 0))
+                    p.tentative = False
+                mu_q = max(0.01, float(_quant_decimal(mb.friction.mean, 2)))
+                rmu_q = _conservative_rel_mu(mb.friction.mean, mb.friction.std, mu_q)
+                k_q = max(1.0, float(_quant_decimal(mb.stiffness_npm.mean, 0)))
                 rk_q = float(_quant_decimal(mb.stiffness_npm.relative_uncertainty(), 2))
-                yf_q = float(_quant_decimal(mb.yield_force_n.mean, 1))
-                p.belief = MaterialBelief(
-                    mass_kg=GaussianParam(m_q, max(0.0, m_q * rm_q)),
-                    friction=GaussianParam(mu_q, max(0.0, mu_q * rmu_q)),
-                    stiffness_npm=GaussianParam(k_q, max(0.0, k_q * rk_q)),
-                    yield_force_n=GaussianParam(yf_q, max(0.0, 0.15 * yf_q)),
+                yf_q = max(0.1, float(_quant_decimal(mb.yield_force_n.mean, 1)))
+                e_q = float(_quant_decimal(mb.restitution.mean, 2))
+                re_q = 0.0 if e_q <= 1e-12 else float(_quant_decimal(mb.restitution.relative_uncertainty(), 2))
+                # Conservative ceiling on rel_fy against quantized yf_q (including omitted default 0.10 fixed-point check!)
+                m_ext_by_rest = (abs(e_q - 0.1) > 1e-6 or re_q > 1e-6)
+                ryf_q = _conservative_rel_fy(
+                    mb.yield_force_n.mean, mb.yield_force_n.std, yf_q,
+                    default_rel=(0.0 if m_ext_by_rest else 0.10),
                 )
+                needs_m_ext = (p.sign >= 0) and (m_ext_by_rest or ryf_q > 0.10)
+                yf_std = _canon_dmul_float(yf_q, ryf_q) if needs_m_ext else _canon_dmul_float(yf_q, "0.10")
+                rest_param = GaussianParam(e_q, _canon_dmul_float(e_q, re_q)) if needs_m_ext else GaussianParam(0.1, 0.0)
+                p.belief = MaterialBelief(
+                    mass_kg=GaussianParam(m_q, _canon_dmul_float(m_q, rm_q)),
+                    friction=GaussianParam(mu_q, _canon_dmul_float(mu_q, rmu_q)),
+                    stiffness_npm=GaussianParam(k_q, _canon_dmul_float(k_q, rk_q)),
+                    yield_force_n=GaussianParam(yf_q, yf_std),
+                    restitution=rest_param,
+                )
+        for edge in w.interactions:
+            if isinstance(edge, JointEdge):
+                edge.anchor = np.array([float(_quant_decimal(v, 4)) for v in edge.anchor], dtype=float)
+                sf_q = max(0.0, float(_quant_decimal(edge.static_friction_belief.mean, 2)))
+                dp_q = max(0.0, float(_quant_decimal(edge.damping_belief.mean, 2)))
+                edge.static_friction_belief = GaussianParam(sf_q, _canon_dmul_float(sf_q, "0.1"))
+                edge.damping_belief = GaussianParam(dp_q, _canon_dmul_float(dp_q, "0.1"))
+            elif isinstance(edge, SurfacePatchEdge):
+                edge.pos = np.array([float(_quant_decimal(v, 4)) for v in edge.pos], dtype=float)
+                edge.radius_m = max(0.001, float(_quant_decimal(edge.radius_m, 3)))
+                mu_sp = max(0.0, float(_quant_decimal(edge.friction_belief.mean, 4)))
+                if mu_sp <= 0.0 and float(edge.friction_belief.std) > 0.0:
+                    mu_sp = 0.0001
+                rmu_sp = _conservative_rel_mu(edge.friction_belief.mean, edge.friction_belief.std, mu_sp, default_rel=0.10)
+                sp_rel = rmu_sp if rmu_sp > 0.10 else 0.10
+                edge.friction_belief = GaussianParam(mu_sp, _canon_dmul_float(mu_sp, sp_rel))
         w = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode)
         # Also quantize quaternions and re-canonicalize to fixed point so AABB/support-graph edges
         # computed after quaternion quantization match pass-2 decoding exactly (multi-body 1-round idempotence).
@@ -997,8 +1453,28 @@ class NuxelTokenizer:
             for b in w.bodies
             if b.nuxels
         }
-        inline_joints: dict[str, list[str]] = {}
+        inline_joints: dict[str, list[tuple[str, str | None]]] = {}
         inline_bonds: dict[str, list[str]] = {}
+        inline_patches: dict[str, list[str]] = {}
+        for edge in w.interactions:
+            if isinstance(edge, SurfacePatchEdge):
+                ba = edge.pair[0].split(".", 1)[0]
+                if ba in body_idx:
+                    mu_sp_q = max(0.0, float(_quant_decimal(edge.friction_belief.mean, 4)))
+                    if mu_sp_q <= 0.0 and float(edge.friction_belief.std) > 0.0:
+                        mu_sp_q = 0.0001
+                    rmu_sp_q = _conservative_rel_mu(edge.friction_belief.mean, edge.friction_belief.std, mu_sp_q, default_rel=0.10)
+                    r_sp_q = max(0.001, float(_quant_decimal(edge.radius_m, 3)))
+                    sp_fields = [
+                        _fmt_canon_dec(edge.pos[0], 4),
+                        _fmt_canon_dec(edge.pos[1], 4),
+                        _fmt_canon_dec(edge.pos[2], 4),
+                        _fmt_canon_dec(mu_sp_q, 4),
+                        _fmt_canon_dec(r_sp_q, 3),
+                    ]
+                    if rmu_sp_q > 0.10:
+                        sp_fields.append(_fmt_canon_dec(rmu_sp_q, 2))
+                    inline_patches.setdefault(ba, []).append("SP " + " ".join(sp_fields))
         if anchored_joints:
             # Guard P0-2: reject colliding parent root positions at encode time so spatial anchors are unambiguous!
             for edge in w.interactions:
@@ -1020,7 +1496,7 @@ class NuxelTokenizer:
                     bb = edge.pair[1].split(".", 1)[0]
                     if ba not in body_idx or bb not in body_idx or ba not in body_root_pos:
                         continue
-                    j_code = 0 if edge.joint_type == "prismatic" else 1
+                    j_code = 0 if edge.joint_type == "prismatic" else (2 if edge.joint_type == "locked" else 1)
                     ax_id = self._nearest_axis_id(edge.axis)
                     p_pos = body_root_pos[ba]
                     line = "J " + " ".join([
@@ -1030,10 +1506,18 @@ class NuxelTokenizer:
                         _fmt_canon_dec(p_pos[2], 4),
                         str(ax_id),
                         _fmt_canon_dec(float(edge.limits[1]), 4),
-                        _fmt_canon_dec(edge.static_friction_belief.mean, 1),
-                        _fmt_canon_dec(edge.damping_belief.mean, 1),
+                        _fmt_canon_dec_1or2(edge.static_friction_belief.mean),
+                        _fmt_canon_dec_1or2(edge.damping_belief.mean),
                     ])
-                    inline_joints.setdefault(bb, []).append(line)
+                    jp_line = None
+                    anc_q = [float(_quant_decimal(v, 4)) for v in edge.anchor]
+                    if max(abs(v) for v in anc_q) > 1e-6:
+                        jp_line = "JP " + " ".join([
+                            _fmt_canon_dec(anc_q[0], 4),
+                            _fmt_canon_dec(anc_q[1], 4),
+                            _fmt_canon_dec(anc_q[2], 4),
+                        ])
+                    inline_joints.setdefault(bb, []).append((line, jp_line))
                 elif isinstance(edge, BondEdge):
                     ba = edge.pair[0].split(".", 1)[0]
                     bb = edge.pair[1].split(".", 1)[0]
@@ -1059,15 +1543,20 @@ class NuxelTokenizer:
                     nuxel_for_canon_check=(p if canonicalize else None),
                     canon_mode=canon_mode,
                 )
-                meta = self._pack_meta(p.level, p.sign, lq)
+                meta = self._pack_meta(p.level, p.sign, lq) | (32 if (p.tentative and p.sign < 0) else 0)
                 parent_code = 0 if (p.parent_pid is None or p.parent_pid not in pid_to_idx) else (pid_to_idx[p.parent_pid] + 1)
                 mb = p.belief
                 if p.sign < 0:
                     mass_s = "0"
                     rel_m_s = "0"
                 else:
-                    mass_s = _fmt_canon_dec(mb.mass_kg.mean, 2)
+                    m_enc = max(0.01, float(_quant_decimal(mb.mass_kg.mean, 2)))
+                    mass_s = _fmt_canon_dec(m_enc, 2)
                     rel_m_s = _fmt_canon_dec(mb.mass_kg.relative_uncertainty(), 2)
+                mu_enc = max(0.01, float(_quant_decimal(mb.friction.mean, 2)))
+                rmu_enc = _conservative_rel_mu(mb.friction.mean, mb.friction.std, mu_enc)
+                k_enc = max(1.0, float(_quant_decimal(mb.stiffness_npm.mean, 0)))
+                yf_enc = max(0.1, float(_quant_decimal(mb.yield_force_n.mean, 1)))
                 parts.append("P " + " ".join([
                     str(meta),
                     str(parent_code),
@@ -1083,43 +1572,83 @@ class NuxelTokenizer:
                     _fmt_canon_dec(p.eps[0], 2),
                     _fmt_canon_dec(p.eps[1], 2),
                     mass_s,
-                    _fmt_canon_dec(mb.friction.mean, 2),
-                    _fmt_canon_dec(mb.stiffness_npm.mean, 0),
-                    _fmt_canon_dec(mb.yield_force_n.mean, 1),
+                    _fmt_canon_dec(mu_enc, 2),
+                    _fmt_canon_dec(k_enc, 0),
+                    _fmt_canon_dec(yf_enc, 1),
                     rel_m_s,
-                    _fmt_canon_dec(mb.friction.relative_uncertainty(), 2),
+                    _fmt_canon_dec(rmu_enc, 2),
                     _fmt_canon_dec(mb.stiffness_npm.relative_uncertainty(), 2),
                 ]))
+                sx_q = float(_quant_decimal(p.size[0], 4))
+                sy_q = float(_quant_decimal(p.size[1], 4))
+                sz_q = float(_quant_decimal(p.size[2], 4))
+                kx_q, ky_q, bk_q, ba_q = _quantize_barr_safe((sx_q, sy_q, sz_q), p.taper, p.bend)
+                if abs(kx_q) > 1e-6 or abs(ky_q) > 1e-6 or abs(bk_q) > 1e-6:
+                    parts.append("D " + " ".join([
+                        _fmt_canon_dec(kx_q, 2),
+                        _fmt_canon_dec(ky_q, 2),
+                        _fmt_canon_dec(bk_q, 2),
+                        _fmt_canon_dec(ba_q, 2),
+                    ]))
+                if p.sign >= 0:
+                    e_m_val = float(_quant_decimal(mb.restitution.mean, 2))
+                    e_r_val = 0.0 if e_m_val <= 1e-12 else float(_quant_decimal(mb.restitution.relative_uncertainty(), 2))
+                    m_ext_by_rest = (abs(e_m_val - 0.1) > 1e-6 or e_r_val > 1e-6)
+                    fy_r_val = _conservative_rel_fy(
+                        mb.yield_force_n.mean, mb.yield_force_n.std, yf_enc,
+                        default_rel=(0.0 if m_ext_by_rest else 0.10),
+                    )
+                    if m_ext_by_rest or fy_r_val > 0.10:
+                        parts.append("M " + " ".join([
+                            _fmt_canon_dec(e_m_val, 2),
+                            _fmt_canon_dec(e_r_val, 2),
+                            _fmt_canon_dec(fy_r_val, 2),
+                        ]))
+            for spline in sorted(inline_patches.get(b.id, [])):
+                parts.append(spline)
             if anchored_joints:
-                for jline in sorted(inline_joints.get(b.id, [])):
+                for jline, jp_line in sorted(inline_joints.get(b.id, []), key=lambda item: (item[0], item[1] or "")):
                     parts.append(jline)
+                    if jp_line is not None:
+                        parts.append(jp_line)
                 for bline in sorted(inline_bonds.get(b.id, [])):
                     parts.append(bline)
             parts.append("/B")
         if not anchored_joints:
+            ej_items: list[tuple[str, str | None]] = []
+            eb_items: list[str] = []
             for edge in w.interactions:
                 if isinstance(edge, JointEdge):
                     ba = edge.pair[0].split(".", 1)[0]
                     bb = edge.pair[1].split(".", 1)[0]
                     if ba not in body_idx or bb not in body_idx:
                         continue
-                    j_code = 0 if edge.joint_type == "prismatic" else 1
+                    j_code = 0 if edge.joint_type == "prismatic" else (2 if edge.joint_type == "locked" else 1)
                     ax_id = self._nearest_axis_id(edge.axis)
-                    parts.append("EJ " + " ".join([
+                    ej_line = "EJ " + " ".join([
                         str(j_code),
                         str(body_idx[ba]),
                         str(body_idx[bb]),
                         str(ax_id),
                         _fmt_canon_dec(float(edge.limits[1]), 4),
-                        _fmt_canon_dec(edge.static_friction_belief.mean, 1),
-                        _fmt_canon_dec(edge.damping_belief.mean, 1),
-                    ]))
+                        _fmt_canon_dec_1or2(edge.static_friction_belief.mean),
+                        _fmt_canon_dec_1or2(edge.damping_belief.mean),
+                    ])
+                    anc_q = [float(_quant_decimal(v, 4)) for v in edge.anchor]
+                    jp_line = None
+                    if max(abs(v) for v in anc_q) > 1e-6:
+                        jp_line = "JP " + " ".join([
+                            _fmt_canon_dec(anc_q[0], 4),
+                            _fmt_canon_dec(anc_q[1], 4),
+                            _fmt_canon_dec(anc_q[2], 4),
+                        ])
+                    ej_items.append((ej_line, jp_line))
                 elif isinstance(edge, BondEdge):
                     ba = edge.pair[0].split(".", 1)[0]
                     bb = edge.pair[1].split(".", 1)[0]
                     if ba not in body_idx or bb not in body_idx:
                         continue
-                    parts.append("EB " + " ".join([
+                    eb_items.append("EB " + " ".join([
                         "0",
                         str(body_idx[ba]),
                         str(body_idx[bb]),
@@ -1128,6 +1657,12 @@ class NuxelTokenizer:
                         _fmt_canon_dec(edge.stiffness_npm, 0),
                         "0",
                     ]))
+            for ej_line, jp_line in sorted(ej_items, key=lambda item: (item[0], item[1] or "")):
+                parts.append(ej_line)
+                if jp_line is not None:
+                    parts.append(jp_line)
+            for eb_line in sorted(eb_items):
+                parts.append(eb_line)
         parts.append("</W>")
         return "\n".join(parts)
 
@@ -1146,13 +1681,18 @@ class NuxelTokenizer:
         field_obj: PhysicsField | None = None
         bodies: list[NuxelBody] = []
         interactions: list = []
-        pending_anchored_joints: list[tuple[int, np.ndarray, int, int, float, float, float]] = []
+        pending_anchored_joints: list[list] = []
         pending_anchored_bonds: list[tuple[int, np.ndarray, float, float]] = []
+        pending_surface_patches: list[tuple[int, np.ndarray, float, float, float]] = []
         in_body = False
         cur_regime = "rigid"
         cur_container: str | None = None
         cur_fill = 0.0
         cur_nuxels: list[Nuxel] = []
+        last_head = ""
+        cur_p_has_d = False
+        cur_p_has_m = False
+        cur_j_has_jp = False
 
         for idx_ln, line in enumerate(lines[1:-1], start=1):
             cols = line.split()
@@ -1191,9 +1731,12 @@ class NuxelTokenizer:
                 if len(cols) != 21:
                     raise ValueError(f"P expects 20 fields, got {len(cols) - 1}")
                 meta_raw = _parse_nonneg_int(cols[1], strict=strict)
-                if meta_raw < 0 or meta_raw > 31:
+                if meta_raw < 0 or meta_raw > 63:
                     raise ValueError(f"invalid nuxel meta code {meta_raw}")
-                lv, sg, lq = self._unpack_meta(meta_raw)
+                is_tentative = bool(meta_raw & 32)
+                lv, sg, lq = self._unpack_meta(meta_raw & 31)
+                if strict and is_tentative and sg >= 0:
+                    raise ValueError(f"tentative provenance bit (32) is only valid on negative cavities, got meta={meta_raw}")
                 parent_code = _parse_nonneg_int(cols[2], strict=strict)
                 px = _parse_canon_dec(cols[3], strict=strict, decimals=4)
                 py = _parse_canon_dec(cols[4], strict=strict, decimals=4)
@@ -1227,7 +1770,7 @@ class NuxelTokenizer:
                 else:
                     if mass <= 0.0:
                         raise ValueError(f"positive nuxel must have mass > 0, got {mass}")
-                    mass_param = GaussianParam(mass, rel_m * mass)
+                    mass_param = GaussianParam(mass, _canon_dmul_float(mass, rel_m))
                 if parent_code == 0:
                     parent_pid = None
                 elif 1 <= parent_code <= len(cur_nuxels):
@@ -1236,10 +1779,10 @@ class NuxelTokenizer:
                     raise ValueError(f"invalid parent_code {parent_code} for nuxel p{len(cur_nuxels)}")
                 belief = MaterialBelief(
                     mass_kg=mass_param,
-                    friction=GaussianParam(mu, rel_mu * mu),
-                    stiffness_npm=GaussianParam(stiff, rel_k * stiff),
+                    friction=GaussianParam(mu, _canon_dmul_float(mu, rel_mu)),
+                    stiffness_npm=GaussianParam(stiff, _canon_dmul_float(stiff, rel_k)),
                     damping_ratio=GaussianParam(0.6, 0.05),
-                    yield_force_n=GaussianParam(yf, 0.1 * yf),
+                    yield_force_n=GaussianParam(yf, _canon_dmul_float(yf, "0.1")),
                 )
                 cur_nuxels.append(
                     Nuxel(
@@ -1252,15 +1795,70 @@ class NuxelTokenizer:
                         sign=sg,
                         level=lv,
                         parent_pid=parent_pid,
+                        tentative=(is_tentative and sg < 0),
                     )
                 )
+                cur_p_has_d = False
+                cur_p_has_m = False
+                cur_j_has_jp = False
+            elif head == "D":
+                if not in_body or not cur_nuxels:
+                    raise ValueError("D line must immediately follow P inside B ... /B block")
+                if strict and (cur_p_has_d or last_head != "P"):
+                    raise ValueError("D line must appear at most once immediately after P")
+                if len(cols) != 5:
+                    raise ValueError(f"D expects 4 fields (kx ky bk ba), got {len(cols) - 1}")
+                kx = _parse_canon_dec(cols[1], strict=strict, decimals=2)
+                ky = _parse_canon_dec(cols[2], strict=strict, decimals=2)
+                bk = _parse_canon_dec(cols[3], strict=strict, decimals=2)
+                ba_ang = _parse_canon_dec(cols[4], strict=strict, decimals=2)
+                cur_nuxels[-1].taper = np.array([kx, ky], dtype=float)
+                cur_nuxels[-1].bend = np.array([bk, ba_ang if abs(bk) > 1e-6 else 0.0], dtype=float)
+                cur_nuxels[-1]._validate_barr_params()
+                cur_p_has_d = True
+            elif head == "M":
+                if not in_body or not cur_nuxels:
+                    raise ValueError("M line must follow P inside B ... /B block")
+                if strict and (cur_p_has_m or last_head not in ("P", "D")):
+                    raise ValueError("M line must appear at most once immediately after P or D")
+                if strict and cur_nuxels[-1].sign < 0:
+                    raise ValueError("M line is not allowed on negative CSG cavity P")
+                if len(cols) != 4:
+                    raise ValueError(f"M expects 3 fields (e rel_e rel_fy), got {len(cols) - 1}")
+                e_val = _parse_canon_dec(cols[1], strict=strict, decimals=2)
+                rel_e = _parse_canon_dec(cols[2], strict=strict, decimals=2)
+                rel_fy = _parse_canon_dec(cols[3], strict=strict, decimals=2)
+                if not (0.0 <= e_val <= 1.0) or rel_e < 0.0 or rel_fy < 0.0:
+                    raise ValueError(f"invalid M material ext params: {(e_val, rel_e, rel_fy)}")
+                if strict and e_val <= 1e-12 and rel_e > 0.0:
+                    raise ValueError(f"zero restitution cannot carry non-zero rel_e={rel_e}")
+                cur_nuxels[-1].belief.restitution = GaussianParam(e_val, _canon_dmul_float(e_val, rel_e))
+                yf_mean = cur_nuxels[-1].belief.yield_force_n.mean
+                cur_nuxels[-1].belief.yield_force_n = GaussianParam(yf_mean, _canon_dmul_float(yf_mean, rel_fy))
+                cur_p_has_m = True
+            elif head == "SP":
+                if not in_body:
+                    raise ValueError("SP line outside of B ... /B block")
+                if len(cols) not in (6, 7):
+                    raise ValueError(f"SP expects 5 or 6 fields (px py pz mu r [rel_mu]), got {len(cols) - 1}")
+                spx = _parse_canon_dec(cols[1], strict=strict, decimals=4)
+                spy = _parse_canon_dec(cols[2], strict=strict, decimals=4)
+                spz = _parse_canon_dec(cols[3], strict=strict, decimals=4)
+                spmu = _parse_canon_dec(cols[4], strict=strict, decimals=4)
+                spr = _parse_canon_dec(cols[5], strict=strict, decimals=3)
+                sp_rel = _parse_canon_dec(cols[6], strict=strict, decimals=2) if len(cols) == 7 else 0.10
+                if spmu < 0.0 or spr <= 0.0 or sp_rel < 0.0:
+                    raise ValueError(f"invalid SP surface patch params: mu={spmu}, r={spr}, rel_mu={sp_rel}")
+                if strict and len(cols) == 7 and sp_rel <= 0.10:
+                    raise ValueError(f"redundant SP rel_mu={sp_rel} <= 0.10 rejected in strict mode")
+                pending_surface_patches.append((len(bodies), np.array([spx, spy, spz], dtype=float), spmu, spr, sp_rel))
             elif head == "J":
                 if not in_body:
                     raise ValueError("inline J line outside of B ... /B block")
                 if len(cols) != 9:
                     raise ValueError(f"J expects 8 fields, got {len(cols) - 1}")
                 j_code = _parse_nonneg_int(cols[1], strict=strict)
-                if j_code not in (0, 1):
+                if j_code not in (0, 1, 2):
                     raise ValueError(f"invalid joint type code {j_code}")
                 apx = _parse_canon_dec(cols[2], strict=strict, decimals=4)
                 apy = _parse_canon_dec(cols[3], strict=strict, decimals=4)
@@ -1269,13 +1867,31 @@ class NuxelTokenizer:
                 if ax_id >= len(AXES):
                     raise ValueError(f"invalid joint axis code {ax_id}")
                 lim_hi = _parse_canon_dec(cols[6], strict=strict, decimals=4)
-                sfric = _parse_canon_dec(cols[7], strict=strict, decimals=1)
-                damp = _parse_canon_dec(cols[8], strict=strict, decimals=1)
+                sfric = _parse_canon_dec_1or2(cols[7], strict=strict)
+                damp = _parse_canon_dec_1or2(cols[8], strict=strict)
                 if lim_hi < 0.0 or sfric < 0.0 or damp < 0.0:
                     raise ValueError("negative joint parameter rejected")
                 pending_anchored_joints.append(
-                    (len(bodies), np.array([apx, apy, apz], dtype=float), j_code, ax_id, lim_hi, sfric, damp)
+                    [len(bodies), np.array([apx, apy, apz], dtype=float), j_code, ax_id, lim_hi, sfric, damp, np.zeros(3)]
                 )
+                cur_j_has_jp = False
+            elif head == "JP":
+                if len(cols) != 4:
+                    raise ValueError(f"JP expects 3 fields (px py pz), got {len(cols) - 1}")
+                if strict and (cur_j_has_jp or last_head not in ("J", "EJ")):
+                    raise ValueError("JP line must appear at most once immediately after J or EJ")
+                jpx = _parse_canon_dec(cols[1], strict=strict, decimals=4)
+                jpy = _parse_canon_dec(cols[2], strict=strict, decimals=4)
+                jpz = _parse_canon_dec(cols[3], strict=strict, decimals=4)
+                pivot = np.array([jpx, jpy, jpz], dtype=float)
+                if in_body and pending_anchored_joints and pending_anchored_joints[-1][0] == len(bodies):
+                    pending_anchored_joints[-1][7] = pivot
+                    cur_j_has_jp = True
+                elif (not in_body) and interactions and isinstance(interactions[-1], JointEdge):
+                    interactions[-1].anchor = pivot
+                    cur_j_has_jp = True
+                else:
+                    raise ValueError("JP line must immediately follow J or EJ")
             elif head == "JB":
                 if not in_body:
                     raise ValueError("inline JB line outside of B ... /B block")
@@ -1313,7 +1929,7 @@ class NuxelTokenizer:
                 if len(cols) != 8:
                     raise ValueError(f"EJ expects 7 fields, got {len(cols) - 1}")
                 j_code = _parse_nonneg_int(cols[1], strict=strict)
-                if j_code not in (0, 1):
+                if j_code not in (0, 1, 2):
                     raise ValueError(f"invalid joint type code {j_code}")
                 ba_idx = _parse_nonneg_int(cols[2], strict=strict)
                 bb_idx = _parse_nonneg_int(cols[3], strict=strict)
@@ -1321,15 +1937,15 @@ class NuxelTokenizer:
                 if ax_id >= len(AXES):
                     raise ValueError(f"invalid joint axis code {ax_id}")
                 lim_hi = _parse_canon_dec(cols[5], strict=strict, decimals=4)
-                sfric = _parse_canon_dec(cols[6], strict=strict, decimals=1)
-                damp = _parse_canon_dec(cols[7], strict=strict, decimals=1)
+                sfric = _parse_canon_dec_1or2(cols[6], strict=strict)
+                damp = _parse_canon_dec_1or2(cols[7], strict=strict)
                 if lim_hi < 0.0 or sfric < 0.0 or damp < 0.0:
                     raise ValueError("negative joint parameter rejected")
                 interactions.append(
                     JointEdge(
                         eid=f"e{len(interactions)}",
                         pair=(f"b{ba_idx}.p0", f"b{bb_idx}.p0"),
-                        joint_type="prismatic" if j_code == 0 else "revolute",
+                        joint_type="prismatic" if j_code == 0 else ("locked" if j_code == 2 else "revolute"),
                         axis=AXES[ax_id].copy(),
                         anchor=np.zeros(3),
                         limits=(0.0, lim_hi),
@@ -1337,6 +1953,7 @@ class NuxelTokenizer:
                         static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
                     )
                 )
+                cur_j_has_jp = False
             elif head == "EB":
                 if field_obj is None or in_body:
                     raise ValueError("EB line inside unclosed body or before F")
@@ -1359,6 +1976,7 @@ class NuxelTokenizer:
                 )
             else:
                 raise ValueError(f"unknown grammar token {head!r}")
+            last_head = head
 
         if field_obj is None:
             raise ValueError("missing F block")
@@ -1392,7 +2010,7 @@ class NuxelTokenizer:
                     )
                 return cands[0][1]
 
-            for child_idx, anchor_xyz, j_code, ax_id, lim_hi, sfric, damp in pending_anchored_joints:
+            for child_idx, anchor_xyz, j_code, ax_id, lim_hi, sfric, damp, pivot_xyz in pending_anchored_joints:
                 p_idx = _resolve_parent_anchor(child_idx, anchor_xyz)
                 if p_idx is None:
                     continue
@@ -1400,9 +2018,9 @@ class NuxelTokenizer:
                     JointEdge(
                         eid=f"e{len(interactions)}",
                         pair=(f"b{p_idx}.p0", f"b{child_idx}.p0"),
-                        joint_type="prismatic" if j_code == 0 else "revolute",
+                        joint_type="prismatic" if j_code == 0 else ("locked" if j_code == 2 else "revolute"),
                         axis=AXES[ax_id].copy(),
-                        anchor=np.zeros(3),
+                        anchor=pivot_xyz,
                         limits=(0.0, lim_hi),
                         damping_belief=GaussianParam(damp, 0.1 * damp),
                         static_friction_belief=GaussianParam(sfric, 0.1 * sfric),
@@ -1421,6 +2039,16 @@ class NuxelTokenizer:
                         yield_strain=ystrain,
                     )
                 )
+        for host_idx, sp_pos, sp_mu, sp_r, sp_rel in pending_surface_patches:
+            interactions.append(
+                SurfacePatchEdge(
+                    eid=f"e{len(interactions)}",
+                    pair=(f"b{host_idx}.p0", f"b{host_idx}.p0"),
+                    pos=sp_pos,
+                    radius_m=sp_r,
+                    friction_belief=GaussianParam(sp_mu, _canon_dmul_float(sp_mu, sp_rel)),
+                )
+            )
         return self._validate_decoded_world(field_obj, bodies, interactions, strict=strict)
 
     def encode_material_decimal_str(self, world: NuxelWorld, canonicalize: bool = True) -> str:
@@ -1484,6 +2112,11 @@ class NuxelTokenizer:
             parts.append("/B")
         for edge in w.interactions:
             if isinstance(edge, JointEdge):
+                if edge.joint_type == "locked":
+                    raise ValueError(
+                        "legacy codec does not support joint_type='locked'; "
+                        "use 'full_decimal' or 'full_decimal_anchored'"
+                    )
                 ba = edge.pair[0].split(".", 1)[0]
                 bb = edge.pair[1].split(".", 1)[0]
                 if ba not in body_idx or bb not in body_idx:
@@ -1762,6 +2395,11 @@ class NuxelTokenizer:
         edges_payload = []
         for edge in w.interactions:
             if isinstance(edge, JointEdge):
+                if edge.joint_type == "locked":
+                    raise ValueError(
+                        "legacy codec does not support joint_type='locked'; "
+                        "use 'full_decimal' or 'full_decimal_anchored'"
+                    )
                 ba = edge.pair[0].split(".", 1)[0]
                 bb = edge.pair[1].split(".", 1)[0]
                 if ba not in body_idx or bb not in body_idx:
@@ -2033,6 +2671,13 @@ def encode_world_codec(
 ) -> str:
     """Unified multi-codec encoder operating directly on continuous NuxelWorld instances."""
     w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
+    if codec in ("opaque_8bit", "opaque_10bit", "material_decimal", "compact_json"):
+        for edge in w.interactions:
+            if isinstance(edge, JointEdge) and edge.joint_type == "locked":
+                raise ValueError(
+                    f"codec {codec!r} does not support joint_type='locked'; "
+                    f"use 'full_decimal' or 'full_decimal_anchored'"
+                )
     if codec == "opaque_8bit":
         return NuxelTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "opaque_10bit":

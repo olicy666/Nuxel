@@ -37,6 +37,8 @@ def superquadric_mesh_arrays(
         nuxel.size[2] * _signed_power(np.sin(vv).ravel(), e1),
     ))
     vertices_local = np.vstack((south_pole, ring_verts, north_pole))
+    if nuxel.is_deformed():
+        vertices_local = nuxel.deform_forward_local(vertices_local)
     vertices = local_to_world(vertices_local, nuxel.pos, nuxel.quat)
 
     south_idx = 0

@@ -16,7 +16,7 @@ from itertools import permutations, product
 
 import numpy as np
 
-from .interactions import BondEdge, ContactEdge, JointEdge
+from .interactions import BondEdge, ContactEdge, JointEdge, SurfacePatchEdge
 from .primitives import ComplianceMode, Nuxel, NuxelBody, quat_normalize, quat_to_rotmat, rotmat_to_quat
 from .world import NuxelWorld
 
@@ -105,6 +105,11 @@ def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
       - 'size_sorted' (v0.3 legacy): sorts semi-axes sx >= sy >= sz (retained for controlled ablation).
     """
     p = copy.deepcopy(nuxel)
+    if p.is_deformed():
+        # Barr taper/bend distinguishes local +Z and bend azimuth alpha; preserve exact frame & canonicalize q hemisphere.
+        p.quat = canonicalize_quat(p.quat)
+        p.pos = np.where(np.abs(p.pos) < 1e-12, 0.0, p.pos)
+        return p
     R = quat_to_rotmat(p.quat)
     size = p.size.copy()
     e1, e2 = float(p.eps[0]), float(p.eps[1])
@@ -242,6 +247,8 @@ def canonicalize_body(
             tuple(round(float(v), 12) for v in p.size),
             tuple(round(float(v), 12) for v in p.eps),
             tuple(round(float(v), 12) for v in p.quat),
+            tuple(round(float(v), 6) for v in p.taper),
+            tuple(round(float(v), 6) for v in p.bend),
         )
         mb = p.belief
         qmat = (
@@ -256,6 +263,9 @@ def canonicalize_body(
             round(float(mb.stiffness_npm.std), 12),
             round(float(mb.yield_force_n.mean), 12),
             round(float(mb.yield_force_n.std), 12),
+            round(float(mb.restitution.mean), 6),
+            round(float(mb.restitution.std), 6),
+            1 if (p.tentative and p.sign < 0) else 0,
         )
         return (p.level, -p.sign, -vol, morton3d(p.pos, scale_ref), qpos, qsize, qeps, qquat, exact_geom, qmat)
 
@@ -289,12 +299,20 @@ def canonicalize_body(
 
 
 def _body_bounds_z(body: NuxelBody) -> tuple[float, float, np.ndarray, np.ndarray]:
-    """Conservative AABB min/max XY and Z bounds over solid nuxels."""
+    """Conservative AABB min/max XY and Z bounds over solid nuxels (accounts for Barr taper/bend)."""
     solids = [p for p in body.nuxels if p.sign >= 0] or body.nuxels
     mins, maxs = [], []
     for p in solids:
         R = np.abs(quat_to_rotmat(p.quat))
-        ext = R @ p.size
+        if p.is_deformed():
+            s_eff = np.array([
+                p.size[0] * (1.0 + abs(float(p.taper[0]))),
+                p.size[1] * (1.0 + abs(float(p.taper[1]))),
+                p.size[2],
+            ], dtype=float) * (1.0 + 0.25 * min(abs(float(p.bend[0])) * float(p.size[2]), 2.0))
+            ext = R @ s_eff
+        else:
+            ext = R @ p.size
         mins.append(p.pos - ext)
         maxs.append(p.pos + ext)
     lo = np.min(mins, axis=0)
@@ -393,6 +411,8 @@ def canonicalize_world(
                 tuple(round(float(v), 12) for v in p.size),
                 tuple(round(float(v), 12) for v in p.eps),
                 tuple(round(float(v), 12) for v in p.quat),
+                tuple(round(float(v), 6) for v in p.taper),
+                tuple(round(float(v), 6) for v in p.bend),
                 round(float(p.belief.mass_kg.mean), 12),
                 round(float(p.belief.mass_kg.relative_uncertainty()), 2),
                 round(float(p.belief.mass_kg.std), 12),
@@ -404,12 +424,25 @@ def canonicalize_world(
                 round(float(p.belief.stiffness_npm.std), 12),
                 round(float(p.belief.yield_force_n.mean), 12),
                 round(float(p.belief.yield_force_n.std), 12),
+                round(float(p.belief.restitution.mean), 6),
+                round(float(p.belief.restitution.std), 6),
+                1 if (p.tentative and p.sign < 0) else 0,
             )
             for p in b.nuxels
         )
         fill_val = round(float(b.fill_ratio_belief.mean), 12) if b.fill_ratio_belief is not None else 0.0
         has_cont = 0 if b.container_id is None else 1
-        return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, has_cont, fill_val, p_sig)
+        sp_sig = tuple(sorted(
+            (
+                tuple(round(float(v), 6) for v in edge.pos),
+                round(float(edge.radius_m), 6),
+                round(float(edge.friction_belief.mean), 6),
+                round(float(edge.friction_belief.std), 6),
+            )
+            for edge in w.interactions
+            if isinstance(edge, SurfacePatchEdge) and edge.pair[0].split(".", 1)[0] == b.id
+        ))
+        return (REGIME_ORDER.get(b.regime, 9), morton3d(com, scale_ref), -vol, -mass, qcom, has_cont, fill_val, p_sig, sp_sig)
 
     # Directed dependency edges u -> v meaning u must precede v
     adj: dict[int, set[int]] = {i: set() for i in range(n_bodies)}
@@ -522,10 +555,21 @@ def canonicalize_world(
         new_interactions.append(e)
 
     def _edge_sort_key(edge):
-        etype = 0 if isinstance(edge, JointEdge) else (1 if isinstance(edge, BondEdge) else 2)
+        if isinstance(edge, JointEdge):
+            etype = 0
+            extra = (edge.joint_type, tuple(round(float(v), 6) for v in np.asarray(edge.anchor)))
+        elif isinstance(edge, BondEdge):
+            etype = 1
+            extra = ()
+        elif isinstance(edge, SurfacePatchEdge):
+            etype = 3
+            extra = (tuple(round(float(v), 6) for v in np.asarray(edge.pos)), round(float(edge.radius_m), 4))
+        else:
+            etype = 2
+            extra = ()
         ba, pa = edge.pair[0].split(".", 1)
         bb, pb = edge.pair[1].split(".", 1)
-        return (etype, body_rank.get(ba, 999), pa, body_rank.get(bb, 999), pb)
+        return (etype, body_rank.get(ba, 999), pa, body_rank.get(bb, 999), pb, extra)
 
     new_interactions.sort(key=_edge_sort_key)
     for idx, edge in enumerate(new_interactions):

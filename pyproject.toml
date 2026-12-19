@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nuxel"
-version = "1.0.0"
+version = "2.0.0"
 description = "Nuxel: A Canonical, Language-Native 3D World Representation that Compiles Directly into Physics Engines"
 readme = "README.md"
 license = {text = "MIT"}

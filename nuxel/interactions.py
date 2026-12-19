@@ -95,8 +95,51 @@ class BondEdge:
                    data["stiffness_npm"], data["yield_strain"], data.get("fractured", False))
 
 
+@dataclass
+class SurfacePatchEdge:
+    """Localized surface contact anomaly (Class IV SWAP patch: e.g. oil spill, ice spot, grip pad)."""
+
+    eid: str
+    pair: tuple[str, str]
+    pos: np.ndarray
+    radius_m: float
+    friction_belief: GaussianParam
+    patch_kind: str = "oil"
+
+    def __post_init__(self):
+        self.pos = np.asarray(self.pos, dtype=float).reshape(3)
+        self.radius_m = max(1e-3, float(self.radius_m))
+
+    def to_dict(self):
+        return {
+            "eid": self.eid,
+            "kind": "surface_patch",
+            "pair": list(self.pair),
+            "pos": np.asarray(self.pos).tolist(),
+            "radius_m": float(self.radius_m),
+            "friction": self.friction_belief.to_list(),
+            "patch_kind": str(self.patch_kind),
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(
+            data["eid"],
+            tuple(data["pair"]),
+            np.array(data["pos"], float),
+            float(data.get("radius_m", 0.05)),
+            GaussianParam.from_value(data.get("friction", [0.08, 0.02])),
+            str(data.get("patch_kind", "oil")),
+        )
+
+
 def interaction_from_dict(data):
-    classes = {"contact": ContactEdge, "joint": JointEdge, "bond": BondEdge}
+    classes = {
+        "contact": ContactEdge,
+        "joint": JointEdge,
+        "bond": BondEdge,
+        "surface_patch": SurfacePatchEdge,
+    }
     try:
         return classes[data.get("kind", "contact")].from_dict(data)
     except KeyError as exc:

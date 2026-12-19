@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -91,18 +92,25 @@ class MaterialBelief:
     stiffness_npm: GaussianParam = field(default_factory=lambda: GaussianParam(1000.0, 0.0))
     damping_ratio: GaussianParam = field(default_factory=lambda: GaussianParam(0.1, 0.0))
     yield_force_n: GaussianParam = field(default_factory=lambda: GaussianParam(100.0, 0.0))
+    restitution: GaussianParam = field(default_factory=lambda: GaussianParam(0.1, 0.0))
+
+    def has_nondefault_restitution(self) -> bool:
+        return abs(self.restitution.mean - 0.1) > 1e-9 or self.restitution.std > 1e-9
 
     def to_dict(self):
         names = ("mass_kg", "friction", "stiffness_npm", "damping_ratio", "yield_force_n")
-        return {name: getattr(self, name).to_list() for name in names}
+        out = {name: getattr(self, name).to_list() for name in names}
+        if self.has_nondefault_restitution():
+            out["restitution"] = self.restitution.to_list()
+        return out
 
     @classmethod
     def from_dict(cls, data):
-        names = ("mass_kg", "friction", "stiffness_npm", "damping_ratio", "yield_force_n")
+        names = ("mass_kg", "friction", "stiffness_npm", "damping_ratio", "yield_force_n", "restitution")
         return cls(**{name: GaussianParam.from_value(data[name]) for name in names if name in data})
 
     def max_relative_uncertainty(self):
-        names = ("mass_kg", "friction", "stiffness_npm", "damping_ratio", "yield_force_n")
+        names = ("mass_kg", "friction", "stiffness_npm", "damping_ratio", "yield_force_n", "restitution")
         return max(getattr(self, name).relative_uncertainty() for name in names)
 
 
@@ -175,6 +183,9 @@ class Nuxel:
     sign: int = 1
     level: int = 0
     parent_pid: str | None = None
+    taper: np.ndarray = field(default_factory=lambda: np.zeros(2))
+    bend: np.ndarray = field(default_factory=lambda: np.zeros(2))
+    tentative: bool = False
 
     def __post_init__(self):
         self.pos = _reshape_vector(self.pos, 3)
@@ -186,6 +197,11 @@ class Nuxel:
         self.ang_vel = _reshape_vector(self.ang_vel, 3)
         self.sign = int(self.sign)
         self.level = int(self.level)
+        self.taper = np.clip(_reshape_vector(self.taper, 2), -0.95, 0.95)
+        bend_vec = _reshape_vector(self.bend, 2)
+        bend_k = float(bend_vec[0])
+        bend_a = float(((bend_vec[1] + math.pi) % (2.0 * math.pi)) - math.pi) if abs(bend_k) > 1e-9 else 0.0
+        self.bend = np.array([bend_k, bend_a], dtype=float)
         if self.sign not in (-1, 1):
             raise ValueError(f"sign must be +1 or -1, got {self.sign}")
         if self.level < 0:
@@ -194,9 +210,95 @@ class Nuxel:
             raise ValueError(f"nuxel {self.pid} cannot be its own parent")
         if np.any(self.size <= 0):
             raise ValueError("size must be positive")
+        self._validate_barr_params()
 
-    def _sdf_local(self, points):
-        """Homogeneous log-domain radial superquadric SDF (zero sign-flip near center)."""
+    def _validate_barr_params(self) -> None:
+        """Enforce Barr (1984) strict invertibility / non-folding domain (J_bend = 1 - k*u > 0 and |k|*a_z < pi)."""
+        bend_k = float(self.bend[0])
+        bend_a = float(self.bend[1])
+        kx, ky = float(self.taper[0]), float(self.taper[1])
+        if abs(kx) > 0.95 or abs(ky) > 0.95:
+            raise ValueError(f"Barr taper must satisfy |kx|, |ky| <= 0.95, got ({kx}, {ky})")
+        if abs(bend_k) > 1e-9:
+            ax, ay, az = float(self.size[0]), float(self.size[1]), float(self.size[2])
+            u_max = abs(math.cos(bend_a)) * ax * (1.0 + abs(kx)) + abs(math.sin(bend_a)) * ay * (1.0 + abs(ky))
+            if abs(bend_k) * u_max >= 0.95:
+                raise ValueError(
+                    f"Barr bend folds cross-section: |k|*u_max={abs(bend_k)*u_max:.3f} >= 0.95 "
+                    f"(bend_k={bend_k}, u_max={u_max:.4f}m)"
+                )
+            if abs(bend_k) * az >= math.pi - 0.05:
+                raise ValueError(
+                    f"Barr bend wraps beyond pi radians: |k|*a_z={abs(bend_k)*az:.3f} >= {math.pi - 0.05:.3f}"
+                )
+
+    def is_deformed(self) -> bool:
+        return bool(
+            abs(float(self.taper[0])) > 1e-6
+            or abs(float(self.taper[1])) > 1e-6
+            or abs(float(self.bend[0])) > 1e-6
+        )
+
+    def deform_forward_local(self, points_local: np.ndarray) -> np.ndarray:
+        """Apply exact Barr (1984) taper-then-bend deformation in local coordinates."""
+        pts = np.asarray(points_local, dtype=float)
+        scalar = pts.ndim == 1
+        p = pts.reshape(-1, 3).copy()
+        if not self.is_deformed():
+            return p[0] if scalar else p
+        kx, ky = float(self.taper[0]), float(self.taper[1])
+        if abs(kx) > 1e-9 or abs(ky) > 1e-9:
+            az = max(float(self.size[2]), 1e-9)
+            z_norm = np.clip(p[:, 2] / az, -1.0, 1.0)
+            p[:, 0] *= np.maximum(0.05, 1.0 + kx * z_norm)
+            p[:, 1] *= np.maximum(0.05, 1.0 + ky * z_norm)
+        kb, alpha = float(self.bend[0]), float(self.bend[1])
+        if abs(kb) > 1e-9:
+            ca, sa = math.cos(alpha), math.sin(alpha)
+            u = ca * p[:, 0] + sa * p[:, 1]
+            v = -sa * p[:, 0] + ca * p[:, 1]
+            R = 1.0 / kb
+            theta = kb * p[:, 2]
+            r_eff = R - u
+            u_new = R - r_eff * np.cos(theta)
+            z_new = r_eff * np.sin(theta)
+            p[:, 0] = ca * u_new - sa * v
+            p[:, 1] = sa * u_new + ca * v
+            p[:, 2] = z_new
+        return p[0] if scalar else p
+
+    def deform_inverse_local(self, points_local: np.ndarray) -> np.ndarray:
+        """Exact analytical inverse Barr (1984) warp: deformed local -> undeformed superquadric space."""
+        pts = np.asarray(points_local, dtype=float)
+        scalar = pts.ndim == 1
+        p = pts.reshape(-1, 3).copy()
+        if not self.is_deformed():
+            return p[0] if scalar else p
+        kb, alpha = float(self.bend[0]), float(self.bend[1])
+        if abs(kb) > 1e-9:
+            ca, sa = math.cos(alpha), math.sin(alpha)
+            u_new = ca * p[:, 0] + sa * p[:, 1]
+            v = -sa * p[:, 0] + ca * p[:, 1]
+            R = 1.0 / kb
+            sgn = 1.0 if kb > 0.0 else -1.0
+            du = sgn * (R - u_new)
+            phi = np.arctan2(p[:, 2], du)
+            z1 = phi / abs(kb)
+            r_abs = np.hypot(du, p[:, 2])
+            u1 = R - sgn * r_abs
+            p[:, 0] = ca * u1 - sa * v
+            p[:, 1] = sa * u1 + ca * v
+            p[:, 2] = z1
+        kx, ky = float(self.taper[0]), float(self.taper[1])
+        if abs(kx) > 1e-9 or abs(ky) > 1e-9:
+            az = max(float(self.size[2]), 1e-9)
+            z_norm = np.clip(p[:, 2] / az, -1.0, 1.0)
+            p[:, 0] /= np.maximum(0.05, 1.0 + kx * z_norm)
+            p[:, 1] /= np.maximum(0.05, 1.0 + ky * z_norm)
+        return p[0] if scalar else p
+
+    def _sdf_undeformed_local(self, points):
+        """Homogeneous log-domain radial superquadric SDF in undeformed local coordinates."""
         points = np.asarray(points, dtype=float)
         scalar = points.ndim == 1
         x = points.reshape(-1, 3)
@@ -273,6 +375,91 @@ class Nuxel:
             return float(distance[0]), grad[0], normal[0]
         return distance, grad, normal
 
+    def _deform_inverse_and_jacobian(self, pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Exact analytical inverse Barr warp p0=T^{-1}(x) and its 3x3 Jacobian dp0/dx (shape N,3,3)."""
+        n = len(pts)
+        p = pts.copy()
+        J_bend = np.broadcast_to(np.eye(3, dtype=float), (n, 3, 3)).copy()
+        kb, alpha = float(self.bend[0]), float(self.bend[1])
+        if abs(kb) > 1e-9:
+            ca, sa = math.cos(alpha), math.sin(alpha)
+            u_new = ca * p[:, 0] + sa * p[:, 1]
+            v = -sa * p[:, 0] + ca * p[:, 1]
+            z_new = p[:, 2].copy()
+            R = 1.0 / kb
+            sgn = 1.0 if kb > 0.0 else -1.0
+            du = sgn * (R - u_new)
+            r_abs = np.maximum(np.hypot(du, z_new), 1e-9)
+            r2 = r_abs * r_abs
+            phi = np.arctan2(z_new, du)
+            z1 = phi / abs(kb)
+            u1 = R - sgn * r_abs
+            p[:, 0] = ca * u1 - sa * v
+            p[:, 1] = sa * u1 + ca * v
+            p[:, 2] = z1
+            # Exact Jacobian in (u_new, v, z_new) frame:
+            # du1/du_new = du / r_abs, du1/dz_new = -sgn * z_new / r_abs
+            # dz1/du_new = sgn * z_new / (|kb| * r2), dz1/dz_new = du / (|kb| * r2)
+            # Wait: check du = sgn*(R - u_new) => d(du)/du_new = -sgn.
+            # d(r_abs)/du_new = (du / r_abs) * (-sgn) => du1/du_new = -sgn * (-sgn * du / r_abs) = +du / r_abs!
+            # d(phi)/du_new = (-z_new / r2) * (-sgn) = +sgn * z_new / r2 => dz1/du_new = sgn * z_new / (|kb| * r2)!
+            # d(phi)/dz_new = du / r2 => dz1/dz_new = du / (|kb| * r2)!
+            R_a = np.array([[ca, -sa, 0.0], [sa, ca, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+            J_uv = np.zeros((n, 3, 3), dtype=float)
+            J_uv[:, 0, 0] = du / r_abs
+            J_uv[:, 0, 2] = -sgn * z_new / r_abs
+            J_uv[:, 1, 1] = 1.0
+            J_uv[:, 2, 0] = sgn * z_new / (abs(kb) * r2)
+            J_uv[:, 2, 2] = du / (abs(kb) * r2)
+            # J_bend = R_a @ J_uv @ R_a.T
+            J_bend = np.einsum("ij,njk,lk->nil", R_a, J_uv, R_a)
+
+        J_taper = np.broadcast_to(np.eye(3, dtype=float), (n, 3, 3)).copy()
+        kx, ky = float(self.taper[0]), float(self.taper[1])
+        if abs(kx) > 1e-9 or abs(ky) > 1e-9:
+            az = max(float(self.size[2]), 1e-9)
+            z1_raw = p[:, 2]
+            in_z = (z1_raw >= -az) & (z1_raw <= az)
+            z_norm = np.clip(z1_raw / az, -1.0, 1.0)
+            sx_raw = 1.0 + kx * z_norm
+            sy_raw = 1.0 + ky * z_norm
+            sx = np.maximum(0.05, sx_raw)
+            sy = np.maximum(0.05, sy_raw)
+            x1, y1 = p[:, 0].copy(), p[:, 1].copy()
+            p[:, 0] = x1 / sx
+            p[:, 1] = y1 / sy
+            J_taper[:, 0, 0] = 1.0 / sx
+            J_taper[:, 1, 1] = 1.0 / sy
+            dsx_dz = np.where(in_z & (sx_raw > 0.05), kx / az, 0.0)
+            dsy_dz = np.where(in_z & (sy_raw > 0.05), ky / az, 0.0)
+            J_taper[:, 0, 2] = -x1 * dsx_dz / (sx * sx)
+            J_taper[:, 1, 2] = -y1 * dsy_dz / (sy * sy)
+
+        J_total = np.einsum("nij,njk->nik", J_taper, J_bend)
+        return p, J_total
+
+    def _sdf_local(self, points):
+        """Analytical superquadric SDF with zero-overhead fast path and exact chain-rule Barr gradient."""
+        if not self.is_deformed():
+            return self._sdf_undeformed_local(points)
+        pts = np.asarray(points, dtype=float)
+        scalar = pts.ndim == 1
+        x = pts.reshape(-1, 3)
+        p0, J_inv = self._deform_inverse_and_jacobian(x)
+        d0, g0, _ = self._sdf_undeformed_local(p0)
+        # Exact analytical chain-rule gradient: grad_x d = J_{T^-1}^T @ grad_{p0} d0 (zero center cancellation!)
+        grad = np.einsum("nji,nj->ni", J_inv, g0)
+        gnorm = np.linalg.norm(grad, axis=1, keepdims=True)
+        # Guard any exact singular point with deterministic unit normal (never divide by 1e-12!)
+        degenerate = gnorm[:, 0] < 1e-8
+        if np.any(degenerate):
+            grad[degenerate] = np.array([1.0, 0.0, 0.0], dtype=float)
+            gnorm = np.linalg.norm(grad, axis=1, keepdims=True)
+        normal = grad / np.maximum(gnorm, 1e-12)
+        if scalar:
+            return float(d0[0]), grad[0], normal[0]
+        return d0, grad, normal
+
     def euclidean_sdf_and_normal(self, points):
         """First-order Taubin-normalized orthogonal Euclidean SDF and outward normal."""
         local = world_to_local(points, self.pos, self.quat)
@@ -298,7 +485,14 @@ class Nuxel:
         return self.sdf_and_normal(points)[0]
 
     def bounding_radius(self):
-        return float(np.linalg.norm(self.size) + self.shell / 2.0)
+        ax, ay, az = float(self.size[0]), float(self.size[1]), float(self.size[2])
+        if not self.is_deformed():
+            return float(np.linalg.norm(self.size) + self.shell / 2.0)
+        kx, ky = abs(float(self.taper[0])), abs(float(self.taper[1]))
+        kb = abs(float(self.bend[0]))
+        base_r = float(np.linalg.norm([ax * (1.0 + kx), ay * (1.0 + ky), az]))
+        bend_factor = 1.0 + 0.35 * min(kb * az, 2.0)
+        return float(base_r * bend_factor + self.shell / 2.0)
 
     def sample_surface(self, n_points=256, seed=0):
         rng = np.random.default_rng(seed)
@@ -317,6 +511,8 @@ class Nuxel:
             self.size[1] * signed_power(cp, e1) * signed_power(st, e2),
             self.size[2] * signed_power(sp, e1),
         ))
+        if self.is_deformed():
+            local = self.deform_forward_local(local)
         points = local_to_world(local, self.pos, self.quat)
         _, normals = self.sdf_and_normal(points)
         return points, normals
@@ -324,18 +520,72 @@ class Nuxel:
     def sample_surface_points(self, n_points=256, seed=0):
         return self.sample_surface(n_points, seed)[0]
 
+    def deformed_moments_local(self, grid_n: int = 12) -> tuple[float, np.ndarray, np.ndarray]:
+        """Deterministic quadrature (volume, local_centroid, unit_density_inertia_about_centroid) for deformed nuxels."""
+        if not self.is_deformed():
+            v = self.volume_estimate()
+            return v, np.zeros(3, dtype=float), np.zeros((3, 3), dtype=float)
+        ax, ay, az = float(self.size[0]), float(self.size[1]), float(self.size[2])
+        lin = np.linspace(-1.0 + 1.0 / grid_n, 1.0 - 1.0 / grid_n, grid_n)
+        gx, gy, gz = np.meshgrid(lin * ax, lin * ay, lin * az, indexing="ij")
+        p0 = np.column_stack((gx.ravel(), gy.ravel(), gz.ravel()))
+        d0, _, _ = self._sdf_undeformed_local(p0)
+        inside = d0 <= 0.0
+        if not np.any(inside):
+            return self.volume_estimate(), np.zeros(3, dtype=float), np.zeros((3, 3), dtype=float)
+        p0_in = p0[inside]
+        # Exact Jacobian determinant of forward Barr taper+bend at each undeformed cell!
+        kx, ky = float(self.taper[0]), float(self.taper[1])
+        z_norm = np.clip(p0_in[:, 2] / max(az, 1e-9), -1.0, 1.0)
+        sx = np.maximum(0.05, 1.0 + kx * z_norm)
+        sy = np.maximum(0.05, 1.0 + ky * z_norm)
+        det_j = sx * sy
+        kb, alpha = float(self.bend[0]), float(self.bend[1])
+        if abs(kb) > 1e-9:
+            u1 = math.cos(alpha) * (p0_in[:, 0] * sx) + math.sin(alpha) * (p0_in[:, 1] * sy)
+            det_j = det_j * np.maximum(0.01, 1.0 - kb * u1)
+        cell_v0 = (2.0 * ax / grid_n) * (2.0 * ay / grid_n) * (2.0 * az / grid_n)
+        w = cell_v0 * det_j
+        vol = float(np.sum(w))
+        p_def = self.deform_forward_local(p0_in)
+        centroid = np.average(p_def, axis=0, weights=w)
+        rel = p_def - centroid
+        r2 = np.sum(rel * rel, axis=1)
+        I_unit = float(np.sum(w * r2)) * np.eye(3) - (rel.T * w) @ rel
+        return vol, centroid, I_unit
+
+    def centroid_world(self) -> np.ndarray:
+        """World geometric centroid (accounts for Barr taper/bend centroid shift when deformed)."""
+        if not self.is_deformed():
+            return np.asarray(self.pos, dtype=float)
+        _, c_loc, _ = self.deformed_moments_local(grid_n=10)
+        return np.asarray(local_to_world(c_loc, self.pos, self.quat), dtype=float)
+
     def volume_estimate(self):
         e1, e2 = self.eps
         ax, ay, az = self.size
-        return float(2.0 * ax * ay * az * e1 * e2
-                     * beta(e1 / 2.0 + 1.0, e1)
-                     * beta(e2 / 2.0, e2 / 2.0))
+        v0 = float(2.0 * ax * ay * az * e1 * e2
+                   * beta(e1 / 2.0 + 1.0, e1)
+                   * beta(e2 / 2.0, e2 / 2.0))
+        kx, ky = float(self.taper[0]), float(self.taper[1])
+        if abs(kx * ky) > 1e-9:
+            a1 = max(float(e1), 1e-4)
+            k_z = 0.6 * float(beta(a1, 1.5 * a1) / beta(a1, 0.5 * a1))
+            v0 *= max(0.05, 1.0 + kx * ky * k_z)
+        return float(v0)
 
     def to_dict(self):
+        shape_d = {
+            "type": "superquadric", "size": self.size.tolist(),
+            "eps": self.eps.tolist(), "shell": self.shell,
+        }
+        if abs(float(self.taper[0])) > 1e-9 or abs(float(self.taper[1])) > 1e-9:
+            shape_d["taper"] = self.taper.tolist()
+        if abs(float(self.bend[0])) > 1e-9:
+            shape_d["bend"] = self.bend.tolist()
         data = {
             "pid": self.pid,
-            "shape": {"type": "superquadric", "size": self.size.tolist(),
-                      "eps": self.eps.tolist(), "shell": self.shell},
+            "shape": shape_d,
             "pose": {"pos": self.pos.tolist(), "quat": self.quat.tolist()},
             "vel": {"lin": self.lin_vel.tolist(), "ang": self.ang_vel.tolist()},
             "belief": self.belief.to_dict(),
@@ -347,6 +597,8 @@ class Nuxel:
             data["level"] = self.level
         if self.parent_pid is not None:
             data["parent_pid"] = self.parent_pid
+        if self.tentative:
+            data["tentative"] = True
         return data
 
     @classmethod
@@ -361,7 +613,10 @@ class Nuxel:
                    [ComplianceMode.from_dict(item) for item in data.get("compliance_modes", [])],
                    sign=int(data.get("sign", 1)),
                    level=int(data.get("level", 0)),
-                   parent_pid=data.get("parent_pid"))
+                   parent_pid=data.get("parent_pid"),
+                   taper=shape.get("taper", [0.0, 0.0]),
+                   bend=shape.get("bend", [0.0, 0.0]),
+                   tentative=bool(data.get("tentative", False)))
 
 
 @dataclass
@@ -459,8 +714,22 @@ class NuxelBody:
         solids = [p for p in self.nuxels if p.sign >= 0]
         masses = np.array([p.belief.mass_kg.mean for p in solids])
         if not len(masses) or float(np.sum(masses)) <= 1e-15:
-            return np.mean([p.pos for p in solids], axis=0) if solids else np.zeros(3)
-        return np.average(np.array([p.pos for p in solids]), axis=0, weights=masses)
+            return np.mean([p.centroid_world() for p in solids], axis=0) if solids else np.zeros(3)
+        return np.average(np.array([p.centroid_world() for p in solids]), axis=0, weights=masses)
+
+    def is_hollow(self) -> bool:
+        return any(p.sign < 0 for p in self.nuxels)
+
+    def geom_center_world(self) -> np.ndarray:
+        solids = [p for p in self.nuxels if p.sign >= 0]
+        if not solids:
+            return np.zeros(3)
+        vols = np.array([max(p.volume_estimate(), 1e-12) for p in solids], dtype=float)
+        return np.average(np.array([p.centroid_world() for p in solids]), axis=0, weights=vols)
+
+    def com_offset_from_geom_center(self) -> np.ndarray:
+        """Signed 3D CoM offset (m) relative to geometric volume centroid (Class III inertial eccentricity)."""
+        return np.asarray(self.com_world(), dtype=float) - self.geom_center_world()
 
     def to_dict(self):
         data = {"id": self.id, "regime": self.regime, "smooth_min_k": self.smooth_min_k,

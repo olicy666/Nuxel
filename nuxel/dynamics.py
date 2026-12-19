@@ -50,46 +50,128 @@ def step_world(world, actions=None, dt=0.005, n_substeps=1, in_place=False):
         for b in state.bodies
         if b.regime != "fixed" and b.nuxels
     }
+    # Snapshot exact parent-child relative transforms for locked joints (zero gravity sink / drift!)
+    locked_rel: dict[str, list[tuple[str, np.ndarray, np.ndarray]]] = {}
+    for joint in state.interactions:
+        if isinstance(joint, JointEdge) and joint.joint_type == "locked":
+            ba, pa = joint.pair[0].split(".", 1)
+            bb, _ = joint.pair[1].split(".", 1)
+            a_ref = state.get_nuxel(ba, pa)
+            R_a = quat_to_rotmat(a_ref.quat)
+            qa_conj = np.array([a_ref.quat[0], -a_ref.quat[1], -a_ref.quat[2], -a_ref.quat[3]], dtype=float)
+            body_b = state.get_body(bb)
+            locked_rel[joint.eid] = [
+                (p.pid, R_a.T @ (np.asarray(p.pos, dtype=float) - np.asarray(a_ref.pos, dtype=float)),
+                 quat_normalize(_quat_mul(qa_conj, p.quat)))
+                for p in body_b.nuxels
+            ]
+    # Build welded composite clusters for locked joints so forces/torques on a locked child transmit to its parent!
+    locked_adj: dict[str, set[str]] = {b.id: set() for b in state.bodies}
+    for joint in state.interactions:
+        if isinstance(joint, JointEdge) and joint.joint_type == "locked":
+            ba = joint.pair[0].split(".", 1)[0]
+            bb = joint.pair[1].split(".", 1)[0]
+            if ba in locked_adj and bb in locked_adj:
+                locked_adj[ba].add(bb)
+                locked_adj[bb].add(ba)
+    visited_lock: set[str] = set()
+    body_clusters: list[list] = []
+    for b in state.bodies:
+        if b.id in visited_lock:
+            continue
+        comp_ids: list[str] = []
+        stack = [b.id]
+        visited_lock.add(b.id)
+        while stack:
+            cur = stack.pop()
+            comp_ids.append(cur)
+            for nb in locked_adj.get(cur, ()):
+                if nb not in visited_lock:
+                    visited_lock.add(nb)
+                    stack.append(nb)
+        body_clusters.append([state.get_body(cid) for cid in comp_ids])
+
     for _ in range(max(1, int(n_substeps))):
-        for body in state.bodies:
-            if body.regime == "fixed" or not body.nuxels:
+        for cluster in body_clusters:
+            if any(b.regime == "fixed" for b in cluster):
                 continue
-            solids = [p for p in body.nuxels if p.sign >= 0]
-            if not solids:
+            dyn_members = [b for b in cluster if b.nuxels and any(p.sign >= 0 for p in b.nuxels)]
+            if not dyn_members:
                 continue
-            mass = max(body.total_mass_belief().mean, 1e-9)
-            mass_hat = mass / m_ref
-            raw_act = np.asarray(actions.get(body.id, np.zeros(3)), dtype=float).reshape(-1)
-            force = raw_act[:3] if raw_act.size >= 3 else np.zeros(3)
-            torque = raw_act[3:6] if raw_act.size >= 6 else np.zeros(3)
-            force_hat = force * t_ref**2 / (m_ref * l_ref)
-            damping = max(0.0, float(field.env_damping))
+            if len(dyn_members) == 1:
+                body = dyn_members[0]
+                solids = [p for p in body.nuxels if p.sign >= 0]
+                mass = max(body.total_mass_belief().mean, 1e-9)
+                mass_hat = mass / m_ref
+                raw_act = np.asarray(actions.get(body.id, np.zeros(3)), dtype=float).reshape(-1)
+                force = raw_act[:3] if raw_act.size >= 3 else np.zeros(3)
+                torque = raw_act[3:6] if raw_act.size >= 6 else np.zeros(3)
+                force_hat = force * t_ref**2 / (m_ref * l_ref)
+                damping = max(0.0, float(field.env_damping))
 
-            com = np.asarray(body.com_world(), dtype=float)
-            lin_vel = np.asarray(solids[0].lin_vel, dtype=float)
-            ang_vel = np.asarray(solids[0].ang_vel, dtype=float)
-            accel = gravity_hat + force_hat / mass_hat - damping * lin_vel * t_ref / l_ref
-            velocity_hat = lin_vel * t_ref / l_ref + dt_hat * accel
-            new_lin_vel = velocity_hat * l_ref / t_ref
-            delta_pos = (velocity_hat * dt_hat) * l_ref
+                com = np.asarray(body.com_world(), dtype=float)
+                lin_vel = np.asarray(solids[0].lin_vel, dtype=float)
+                ang_vel = np.asarray(solids[0].ang_vel, dtype=float)
+                accel = gravity_hat + force_hat / mass_hat - damping * lin_vel * t_ref / l_ref
+                velocity_hat = lin_vel * t_ref / l_ref + dt_hat * accel
+                new_lin_vel = velocity_hat * l_ref / t_ref
+                delta_pos = (velocity_hat * dt_hat) * l_ref
 
-            # Approximate body rotational inertia scalar for angular wrench integration
-            _, bound_r = body.bounding_sphere()
-            i_eff = max(0.2 * mass * max(bound_r, 0.02) ** 2, 1e-6)
-            new_ang_vel = (ang_vel + (torque / i_eff) * dt) * max(0.0, 1.0 - damping * dt)
-            dq = _quat_from_rotvec(new_ang_vel * dt)
-            dR = quat_to_rotmat(dq)
+                _, bound_r = body.bounding_sphere()
+                i_eff = max(0.2 * mass * max(bound_r, 0.02) ** 2, 1e-6)
+                new_ang_vel = (ang_vel + (torque / i_eff) * dt) * max(0.0, 1.0 - damping * dt)
+                dq = _quat_from_rotvec(new_ang_vel * dt)
+                dR = quat_to_rotmat(dq)
 
-            # Rigidly transform ALL nuxels in the body (both positive solids and negative CSG cavities!)
-            for nuxel in body.nuxels:
-                rel = nuxel.pos - com
-                nuxel.pos = com + delta_pos + dR @ rel
-                nuxel.quat = quat_normalize(_quat_mul(dq, nuxel.quat))
-                nuxel.lin_vel = new_lin_vel.copy()
-                nuxel.ang_vel = new_ang_vel.copy()
+                for nuxel in body.nuxels:
+                    rel = nuxel.pos - com
+                    nuxel.pos = com + delta_pos + dR @ rel
+                    nuxel.quat = quat_normalize(_quat_mul(dq, nuxel.quat))
+                    nuxel.lin_vel = new_lin_vel.copy()
+                    nuxel.ang_vel = new_ang_vel.copy()
+            else:
+                # Composite welded rigid body integration (transmits child external wrenches to parent!)
+                m_list = [max(b.total_mass_belief().mean, 1e-9) for b in dyn_members]
+                c_list = [np.asarray(b.com_world(), dtype=float) for b in dyn_members]
+                m_comp = sum(m_list)
+                com_comp = sum(m_k * c_k for m_k, c_k in zip(m_list, c_list)) / max(m_comp, 1e-9)
+                f_comp = np.zeros(3, dtype=float)
+                tau_comp = np.zeros(3, dtype=float)
+                lin_vel_comp = np.zeros(3, dtype=float)
+                ang_vel_comp = np.zeros(3, dtype=float)
+                i_comp = 0.0
+                for b_k, m_k, c_k in zip(dyn_members, m_list, c_list):
+                    s_k = next(p for p in b_k.nuxels if p.sign >= 0)
+                    raw_act = np.asarray(actions.get(b_k.id, np.zeros(3)), dtype=float).reshape(-1)
+                    f_k = raw_act[:3] if raw_act.size >= 3 else np.zeros(3)
+                    t_k = raw_act[3:6] if raw_act.size >= 6 else np.zeros(3)
+                    f_comp += f_k
+                    tau_comp += t_k + np.cross(c_k - com_comp, f_k)
+                    lin_vel_comp += (m_k / m_comp) * np.asarray(s_k.lin_vel, dtype=float)
+                    ang_vel_comp += (m_k / m_comp) * np.asarray(s_k.ang_vel, dtype=float)
+                    _, r_k = b_k.bounding_sphere()
+                    r_off = float(np.linalg.norm(c_k - com_comp))
+                    i_comp += 0.2 * m_k * max(r_k, 0.02) ** 2 + m_k * (r_off ** 2)
+                damping = max(0.0, float(field.env_damping))
+                mass_hat = m_comp / m_ref
+                force_hat = f_comp * t_ref**2 / (m_ref * l_ref)
+                accel = gravity_hat + force_hat / mass_hat - damping * lin_vel_comp * t_ref / l_ref
+                velocity_hat = lin_vel_comp * t_ref / l_ref + dt_hat * accel
+                new_lin_vel = velocity_hat * l_ref / t_ref
+                delta_pos = (velocity_hat * dt_hat) * l_ref
+                new_ang_vel = (ang_vel_comp + (tau_comp / max(i_comp, 1e-6)) * dt) * max(0.0, 1.0 - damping * dt)
+                dq = _quat_from_rotvec(new_ang_vel * dt)
+                dR = quat_to_rotmat(dq)
+                for b_k in dyn_members:
+                    for nuxel in b_k.nuxels:
+                        rel = nuxel.pos - com_comp
+                        nuxel.pos = com_comp + delta_pos + dR @ rel
+                        nuxel.quat = quat_normalize(_quat_mul(dq, nuxel.quat))
+                        nuxel.lin_vel = new_lin_vel + np.cross(new_ang_vel, dR @ rel)
+                        nuxel.ang_vel = new_ang_vel.copy()
 
         _apply_bonds(state, dt, crush_events)
-        _apply_joints(state, dt)
+        _apply_joints(state, dt, locked_rel=locked_rel)
         contacts = state.detect_contacts(update_interactions=True)
         for contact in contacts:
             a_id, b_id = contact.pair
@@ -168,7 +250,8 @@ def _apply_bonds(world, dt, crush_events):
             crush_events.append(bond.eid)
 
 
-def _apply_joints(world, dt):
+def _apply_joints(world, dt, locked_rel=None):
+    locked_rel = locked_rel or {}
     for joint in world.interactions:
         if not isinstance(joint, JointEdge):
             continue
@@ -197,6 +280,17 @@ def _apply_joints(world, dt):
             w_proj = float(np.dot(b.ang_vel, axis)) * axis
             for p in body_b.nuxels:
                 p.ang_vel = w_proj.copy()
+        elif joint.joint_type == "locked":
+            R_a = quat_to_rotmat(a.quat)
+            rel_map = {pid: (rp, rq) for pid, rp, rq in locked_rel.get(joint.eid, [])}
+            for p in body_b.nuxels:
+                if p.pid in rel_map:
+                    rp, rq = rel_map[p.pid]
+                    p.pos = np.asarray(a.pos, dtype=float) + R_a @ rp
+                    p.quat = quat_normalize(_quat_mul(a.quat, rq))
+                r_vec = np.asarray(p.pos, dtype=float) - np.asarray(a.pos, dtype=float)
+                p.lin_vel = np.asarray(a.lin_vel, dtype=float) + np.cross(np.asarray(a.ang_vel, dtype=float), r_vec)
+                p.ang_vel = np.asarray(a.ang_vel, dtype=float).copy()
 
 
 class HierarchicalBayesianCalibrator:

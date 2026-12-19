@@ -4,10 +4,23 @@ from .primitives import (
     Nuxel, NuxelBody, quat_normalize, quat_to_rotmat, rotmat_to_quat,
     world_to_local, local_to_world,
 )
-from .interactions import ContactEdge, JointEdge, BondEdge, interaction_from_dict
+from .interactions import ContactEdge, JointEdge, BondEdge, SurfacePatchEdge, interaction_from_dict
 from .world import NuxelWorld
 from .canonical import canonicalize_body, canonicalize_nuxel, canonicalize_quat, canonicalize_world, morton3d
 from .dynamics import HierarchicalBayesianCalibrator, SafeActiveProber, step_world
+from .interact import (
+    CHANNEL_TO_CLASS,
+    PROPERTY_TAXONOMY,
+    FrontierItem,
+    InteractionObservation,
+    SafeProbePlan,
+    TokenPatch,
+    apply_unified_token_patch,
+    epistemic_frontier,
+    execute_probe_in_mujoco,
+    ingest_interaction,
+    plan_safe_probe,
+)
 from .factory import (
     ARCHETYPES,
     MATERIAL_BANDS,
@@ -79,7 +92,7 @@ from .sdk import (
     simulate_world,
 )
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = [
     "__version__",
@@ -87,7 +100,9 @@ __all__ = [
     "compile_to_urdf", "load_from_urdf", "export_to_mesh", "from_mesh", "world_to_trimesh_scene",
     "PhysicsField", "GaussianParam", "MaterialBelief", "ComplianceMode",
     "ComplianceTensor", "Nuxel", "NuxelBody", "NuxelWorld",
-    "ContactEdge", "JointEdge", "BondEdge", "interaction_from_dict",
+    "ContactEdge", "JointEdge", "BondEdge", "SurfacePatchEdge", "interaction_from_dict",
+    "PROPERTY_TAXONOMY", "CHANNEL_TO_CLASS", "FrontierItem", "SafeProbePlan", "InteractionObservation", "TokenPatch",
+    "apply_unified_token_patch", "epistemic_frontier", "plan_safe_probe", "execute_probe_in_mujoco", "ingest_interaction",
     "quat_normalize", "quat_to_rotmat", "rotmat_to_quat",
     "world_to_local", "local_to_world",
     "FitConfig", "FitResult", "fit_nuxel_body", "fit_nuxel_body_adaptive",

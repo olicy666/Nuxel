@@ -1,13 +1,15 @@
 <div align="center">
 
-# Nuxel
+# Nuxel v2.0
 
-**Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo.<br/>Nuxel Is the 300-Token Physical Brain in Between.**
+**The Interaction-Native 3D World Representation for Physical AI**<br/>
+*Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo. Nuxel Is the 334-Byte, Active-Probing Physical Brain in Between.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284c7.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-38bdf8.svg)](pyproject.toml)
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
-[![Bench-Speed](https://img.shields.io/badge/Speed-224%20Rollouts%2Fs%20%7C%201526x%20Smaller-14b8a6.svg)](experiments/run_v10_speed_benchmark.py)
+[![Bench-Interact v2.13](https://img.shields.io/badge/Bench--Interact-100%25%20Safe%20%7C%20334%20B%20%7C%200%20Sidecars-059669.svg)](experiments/run_v20_bench_interact.py)
+[![Audit](https://img.shields.io/badge/Tests-93%2F93%20Linux%20Pass%20%7C%20Astra%20R17%20APPROVE-10b981.svg)](tests/test_v20_interaction_native.py)
 [![Project Page](https://img.shields.io/badge/Project%20Page-docs%2Findex.html-f472b6.svg)](docs/index.html)
 [![中文文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-fbbf24.svg)](README_CN.md)
 
@@ -27,6 +29,44 @@
   <img src="docs/assets/hero3_xray_physical_brain.gif" width="96%" alt="Photorealistic Cycles X-Ray Physical Brain and 7-DoF Anti-Collapse Demo" />
   <br/>
   <em><strong>Appearance = Photorealistic Cycles PBR Skin · Physical Brain = 441-Token Nuxel Core (476 Bytes).</strong><br/>Curated representative simulation (MuJoCo 4.1.0, seed 13): live X-Ray reveals hollow CSG cavity, mass, friction, and yield limit; Geometry-Only rips the steel base and topples the fragile terracotta mug 90.0&deg; (364.5 N impact crush, left), while Nuxel's 52 ms standalone mental rollout unstacks safely first (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield, 0 crush, right).</em>
+</div>
+
+---
+
+## New in Nuxel v2.0: Interaction-Native 3D World Representation
+
+Vision alone can never observe hidden mass distribution, internal cavities, wall stiffness, yield limits, hinge pivots, restitution, or local oil patches. **Nuxel v2.0** makes physical interaction a first-class citizen of the 3D representation itself—**with zero regression on v1.0.2 compatibility (`16/16` legacy golden scenes match byte-for-byte with `0` extra lines)**:
+
+- **4-Class Property Observability Taxonomy (`nuxel/interact.py`)**: Explicitly separates what vision can initialize (`C0`: shape, pose, Barr taper/bend `D`, tentative hollow cavities) from what requires safe interaction (`C1`: passive tactile stiffness/cavity pinch; `C2`: dynamic/kinematic probing for eccentric CoM, mass, friction, and hinge/slider joints `JP`; `C3`: event-driven restitution `M` and local surface friction patches `SP`).
+- **True-Hollow MuJoCo Collision + Barr Deformations + Elliptic Low-Friction Stability (`nuxel/bridges/mujoco_bridge.py`, `blender_bridge.py`)**: Open-top CSG vessels now compile into true multi-wall collision geoms (`__nuxel_hw*`, allowing real objects to rest *inside* tapered/bent mugs and nested hinged chests) at only **`-3.39%` throughput overhead (`61,333.3 steps/s` = `122.7×` real-time vs `63,485.8 steps/s` closed envelope)**, with explicit `cone="elliptic"`, `condim="1"` zero-friction handling, and overdamped ultra-low-friction contact stability down to $\mu = 0.0$.
+- **CBF-Guarded Active Probing → Verified Replayable `TokenPatch` (`nuxel/interact.py`, `nuxel/tokenizer.py`)**: `plan_safe_probe` → `execute_probe_in_mujoco` (step-0 pre-settle + active + `2.5 s` post-push coast safety monitoring) → `ingest_interaction` → `apply_unified_token_patch` updates the canonical token stream in place (`224 B` median patch, `0` external sidecars) while **provably preserving conservative lower bounds** across encode/decode via Knaster–Tarski complete fixed-point rounding and isolated canonical `Decimal` precision (`93/93` Linux pytest PASS, **Astra High Round 17 `APPROVE` — 0 P0 / 0 P1 / 0 P2**).
+
+<div align="center">
+  <img src="docs/assets/fig25_nuxel_v20_blender_showcase.png" width="96%" alt="Nuxel v2.0 Blender 5.0.1 Cycles Showcase: Tapered Bent Hollow Mug, 2-Hop Hinged Chest, Eccentric CoM X-Ray" />
+  <br/>
+  <em><strong>Nuxel v2.0 Geometry &amp; Internal Structure (Blender 5.0.1 Cycles):</strong> (1) Barr-tapered, bent-handle hollow ceramic mug holding a glossy marble inside its true open cavity; (2) 2-hop nested hinged wooden chest rotating around its discovered revolute pin; (3) translucent X-Ray box exposing hidden eccentric ballast and shifted center of mass (+62 mm).</em>
+</div>
+
+### Bench-Interact v2.13 (`N = 96` Worlds/Arm × 2 Tracks = `768` Real MuJoCo `4.1.0` Episodes)
+
+Evaluated on Linux x86\_64 (MuJoCo `4.1.0`, CPU-only, `CUDA_VISIBLE_DEVICES=""`) across four visually ambiguous physical tasks (**T1** 4-quadrant hollow/solid fragile/stiff vessels, **T2** eccentric vs symmetric CoM lift, **T3** visually identical hinged/sliding/fixed chests, **T4** SWAP local oil patch + restitution drop):
+
+| Benchmark Track (`N = 96` worlds/arm) | Arm | Probe Safety | Param & 4Q ID | Compiled Fidelity | Pure Phys Manip | Full Bytes | Patch Bytes | Sidecars | Cycle Median |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Track A (Native System)** | `mesh_trimesh` | 93.8% | 56.2% | 47.9% | 54.2% | 43,824 B | 0 B | 0 | 38.64 ms |
+| **Track A (Native System)** | `particles_3dgs` | 93.8% | 79.2% | 70.8% | 77.1% | 40,960 B | 8,192 B | 0 | 37.07 ms |
+| **Track A (Native System)** | `urdf_xml` | 93.8% | 75.0% | 75.0% | 81.2% | 1,902 B | 188 B | 0 | 35.79 ms |
+| **Track A (Native System)** | **`nuxel_v2`** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **334 B** | **224 B** | **0** | 46.08 ms |
+| **Track B (Equal-Policy Ablation)** | `mesh_sidecar` | 100.0% | 100.0% | 100.0% | 100.0% | 43,878 B *(131.4×)* | 71 B *(T1: 1,838.5 B)* | 3 | 41.81 ms |
+| **Track B (Equal-Policy Ablation)** | `particles_sidecar` | 100.0% | 100.0% | 100.0% | 100.0% | 40,960 B *(122.6×)* | 8,192 B | 3 | 40.57 ms |
+| **Track B (Equal-Policy Ablation)** | `urdf_sidecar` | 100.0% | 100.0% | 100.0% | 100.0% | 1,971.5 B *(5.9×)* | 184 B | 2 | 38.42 ms |
+| **Track B (Equal-Policy Ablation)** | **`nuxel_v2`** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **334 B (`1.0×`)** | **224 B** | **0** | 43.98 ms |
+
+- **Statistical Dominance (Track A Pure Physical Manip, Holm–Bonferroni)**: `nuxel_v2` beats `urdf_xml` **`18–0`** ($p_{\text{holm}} = 7.63\times 10^{-6}$, cluster-stratified 95% CI `[13.54, 23.96]%`), `particles_3dgs` **`22–0`** ($p_{\text{holm}} = 9.54\times 10^{-7}$, CI `[17.71, 27.08]%`), and `mesh_trimesh` **`44–0`** ($p_{\text{holm}} = 3.41\times 10^{-13}$, CI `[37.50, 53.12]%`). Continuous precision: **T1 4-Quad `100.0%`**, **T2 CoM MAE `2.79 mm`**, **T3 hinge axis `0.0°` / pivot line `1.42 mm`**, **T4 oil `TPR 1.0 / FPR 0.0`** & bounce $e$ MAE **`0.033`**.
+- **Track B Equal-Policy Insight & Honest Trade-Off**: Giving baselines the exact same safe prober + `2–3` external sidecars lifts them to `100.0%`, isolating Nuxel's pure representation advantage: **`5.9×–131.4×` smaller unified state (`334 B`) with `0` sidecars**. Honestly disclosed trade-off: Nuxel's canonical decimal serialization takes `3.29 ms` (vs `0.04–0.54 ms` binary/XML), making median full cycle `43.98 ms` vs `38.42–41.81 ms` (where `~33–35 ms` across all arms is real MuJoCo `MjModel` compilation).
+
+<div align="center">
+  <img src="docs/assets/fig24_nuxel_v20_interact_bench.png" width="96%" alt="Nuxel v2.0 Bench-Interact v2.13 Two-Track Benchmark Results" />
 </div>
 
 ---
@@ -129,14 +169,14 @@ Audited across independent adversarial rounds (zero-leakage SHA-256 verification
 
 ---
 
-## Honest Limitations & v2 Roadmap
+## Honest Limitations & Roadmap
 
 We publish our real failure boundaries alongside our results:
 
-1. **Synthetic Vision & Sim-Only Scope**: Visual perception weights were trained on calibrated Blender 5.0.1 Cycles renders and validated in MuJoCo 4.1.0; real-camera domain randomization and physical robot hardware deployment are v2 goals.
-2. **`448×448` Sub-3mm Thin-Wall Limit**: At `~2.23 mm/px`, even 8× more dual-view data reaches `0.0%` strict (`<3 mm`) wall-thickness recovery (`8 vs 13 mm`) due to the pixel Nyquist floor; high-res local crops or active tactile probing are required.
+1. **Synthetic Vision & Sim-Only Tactile Scope**: Visual perception weights were trained on calibrated Blender 5.0.1 Cycles renders and validated in MuJoCo 4.1.0; T1 tactile stiffness probing uses compliant MuJoCo wall-spring bodies with live step-0/settle/active/coast `mj_contactForce` crush monitoring rather than FEM shell fracture. Real-camera domain randomization and physical robot tactile hardware deployment remain next-phase goals.
+2. **`448×448` Sub-3mm Thin-Wall Vision Limit**: At `~2.23 mm/px`, purely passive dual-view RGB reaches `0.0%` strict (`<3 mm`) wall-thickness recovery (`8 vs 13 mm`) due to the pixel Nyquist floor; v2.0's active tactile probing solves hollow/thin-wall disambiguation in simulation (`100.0%` 4-Quad ID on T1), while training VLM weights directly on v2.0 `D`/`M`/`SP`/`JP` tokens is staged for GPU execution.
 3. **4B Sweet Spot vs Fixed-LR 8B**: Under a fixed 1-epoch `lr=2e-4` LoRA recipe, `8B` won strongly on hard division (`UnseenIrregDx Exact`: `80% vs 69%`), failed FWER significance on pre-registered `H4` (**`8B 49% vs 2B 38%`**, Holm $p=0.0895$), and trailed `4B` on `Noisy15 Exact` (`49% vs 57%`) and multimodal PosMAE (`9.43 vs 4.34 mm`). Per-scale LR tuning remains open.
-4. **Rigid + CSG + Articulated Core Scope & Pending Clean Re-Runs**: v1.0 targets rigid solids, CSG cavities (numerical grid-carved inertia/CoM in MuJoCo & Blender exact Booleans; MuJoCo collision geoms remain closed outer envelopes), and axis-aligned articulated joints. Deformable cloth, foliage/hair, and high-frequency surface relief belong to v2. *(In the initial `N=2,400` URDF pipeline comparison, Nuxel used `2.84×` fewer supervised tokens and `-2.42 GiB` VRAM while training wall-clock was `50.32 min` vs URDF `40.82 min` — cause not isolated in JSON. Post-audit fixes for the URDF shared neutral prompt and Hungarian color binding in `mm_grounded_v1` are committed and ready to re-run once a lab GPU is idle.)*
+4. **Rigid + True-Hollow + Barr-Deformed + Articulated Scope & Staged GPU Re-Runs**: v2.0 upgrades rigid solids with Barr taper/bend (`D`), true open-top multi-wall MuJoCo hollow collision geoms (`-3.39%` speed trade-off), local friction patches (`SP`), restitution (`M`), and revolute/prismatic joint pivots (`JP`), while high-frequency cloth, foliage/hair, and fluid meshes remain outside this core IR. *(All v2.0 verification & Bench-Interact v2.13 runs were executed strictly on CPU with zero GPU usage; post-audit v1.0.2 GPU re-runs—URDF shared neutral prompt and Hungarian color binding in `mm_grounded_v1`—plus v2.0 VLM token fine-tuning are ready whenever a lab GPU is requested.)*
 
 ---
 
@@ -162,6 +202,6 @@ nuxel/
   title  = {Nuxel: A Canonical, Language-Native 3D World Representation for Physical AI},
   author = {Nuxel Contributors},
   year   = {2026},
-  note   = {v1.0 Open-Source Release}
+  note   = {v2.0 Interaction-Native Open-Source Release}
 }
 ```

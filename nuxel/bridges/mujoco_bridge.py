@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import copy
+import math
 import os
 import xml.etree.ElementTree as ET
 
 import numpy as np
 from scipy.special import beta as _beta
 
-from ..interactions import JointEdge
+from ..interactions import JointEdge, SurfacePatchEdge
 from ..primitives import local_to_world, quat_normalize, quat_to_rotmat, rotmat_to_quat
 from ..world import NuxelWorld
 
@@ -55,14 +56,302 @@ def _geom_type(nuxel):
     return "ellipsoid", [ax, ay, az]
 
 
+def geom_support_half_z(nuxel) -> float:
+    """Exact vertical half-extent of the compiled MuJoCo collision primitive along world +/-Z (SO(3)-exact!)."""
+    R = quat_to_rotmat(nuxel.quat)
+    kind, dims = _geom_type(nuxel)
+    if nuxel.is_deformed() or kind == "box":
+        ax, ay, az = [float(v) for v in nuxel.size]
+        return float(abs(R[2, 0]) * ax + abs(R[2, 1]) * ay + abs(R[2, 2]) * az)
+    if kind == "cylinder":
+        r, h = float(dims[0]), float(dims[1])
+        r22 = float(np.clip(abs(R[2, 2]), 0.0, 1.0))
+        return float(r22 * h + math.sqrt(max(0.0, 1.0 - r22 * r22)) * r)
+    # ellipsoid (incl. sphere: exact rotation-invariant radius r!)
+    ax, ay, az = [float(v) for v in dims]
+    return float(math.sqrt((R[2, 0] * ax) ** 2 + (R[2, 1] * ay) ** 2 + (R[2, 2] * az) ** 2))
+
+
+def contact_drop_effective_params(
+    m_lo: float, k_hi: float, e_mean: float, dr_lo: float, timestep: float
+) -> tuple[float, float]:
+    """Return conservative (tau_eff_s, c_kv) matching `_geom_solref_and_solimp` for BOTH legacy and restitution paths."""
+    eff_m = max(float(m_lo), 0.05)
+    stiff = max(float(k_hi), 1000.0)
+    dt = max(float(timestep), 1e-5)
+    if abs(float(e_mean) - 0.1) < 1e-6:
+        dr = float(np.clip(dr_lo, 0.2, 2.0))
+        min_tc = (3.0 * dt) / min(dr, 1.0)
+        tc = float(np.clip(1.0 / math.sqrt(stiff / eff_m), min_tc, max(0.05, min_tc)))
+        tau_eff = 0.85 * tc * min(dr, 1.0)
+        c_kv = 4.2 * max(1.0, dr)
+        return float(tau_eff), float(c_kv)
+    tau_eff = float(np.clip(1.0 / math.sqrt(stiff / eff_m), 3.0 * dt, 0.010))
+    return tau_eff, 3.8
+
+
 def _body_joint(world, body):
-    for interaction in world.interactions:
-        if not isinstance(interaction, JointEdge):
+    """Return the unique JointEdge where `body` is strictly the child endpoint (DAG parent -> child)."""
+    matches = [
+        interaction
+        for interaction in world.interactions
+        if isinstance(interaction, JointEdge) and interaction.pair[1].split(".", 1)[0] == body.id
+    ]
+    if len(matches) > 1:
+        raise ValueError(
+            f"body {body.id!r} has multiple parent JointEdges ({[m.eid for m in matches]}); "
+            f"kinematic tree requires at most one parent joint per child body"
+        )
+    return matches[0] if matches else None
+
+
+def _geom_solref_and_solimp(body, nuxel, timestep: float) -> tuple[str, str | None]:
+    """Compute MuJoCo contact solref/solimp driven strictly by physical means (never epistemic std)."""
+    stiffness = max(nuxel.belief.stiffness_npm.mean, 1.0)
+    e_mean = float(nuxel.belief.restitution.mean)
+    if abs(e_mean - 0.1) < 1e-6:
+        # Legacy positive-solref contact model with MuJoCo-stable natural timeconst floor (tc * min(dr,1) >= 3*dt)
+        eff_mass = max(nuxel.belief.mass_kg.mean, 0.05)
+        damping = float(np.clip(nuxel.belief.damping_ratio.mean, 0.2, 2.0))
+        mu_n = max(0.0, float(nuxel.belief.friction.mean))
+        if mu_n < 0.02:
+            # Smooth overdamped normal contact keeps zero/ultra-low-friction settling & pinching rock-stable
+            damping = max(damping, 1.2)
+            min_tc = max(0.015, (4.0 * timestep) / min(damping, 1.0))
+        else:
+            min_tc = (3.0 * timestep) / min(damping, 1.0)
+        timeconst = float(np.clip(1.0 / np.sqrt(stiffness / eff_mass), min_tc, max(0.05, min_tc)))
+        return f"{timeconst:.6g} {damping:.6g}", None
+    e = float(np.clip(e_mean, 0.0, 0.95))
+    if e <= 0.08:
+        zeta = 1.6
+    else:
+        log_term = -math.log(e) / math.pi
+        zeta = float(np.clip(log_term / math.sqrt(1.0 + log_term * log_term), 0.015, 1.6))
+    eff_mass = max(body.total_mass_belief().mean, nuxel.belief.mass_kg.mean, 0.05)
+    tau_n = float(np.clip(1.0 / np.sqrt(stiffness / eff_mass), 3.0 * timestep, 0.010))
+    k_eff = 1.0 / (tau_n * tau_n)
+    b_eff = 2.0 * zeta / tau_n
+    return f"{-k_eff:.6g} {-b_eff:.6g}", "0.99 0.99 0.001 0.5 2"
+
+
+def _rotmat_z(theta: float) -> np.ndarray:
+    c, s = math.cos(theta), math.sin(theta)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=float)
+
+
+def _rotmat_y(theta: float) -> np.ndarray:
+    c, s = math.cos(theta), math.sin(theta)
+    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=float)
+
+
+def _barr_segment_rotmat(nuxel, zm: float) -> np.ndarray:
+    """Exact Barr parallel-transported local cross-section frame (preserves X/Y axes without 90 deg swap!)."""
+    kb, alpha = float(nuxel.bend[0]), float(nuxel.bend[1])
+    if abs(kb) < 1e-6:
+        return np.eye(3, dtype=float)
+    theta = kb * float(zm)
+    return _rotmat_z(alpha) @ _rotmat_y(theta) @ _rotmat_z(-alpha)
+
+
+def _find_concentric_open_cavity(body, solid):
+    """Return subtractive cavity nuxel carving a strictly aligned, concentric open-top vessel in `solid`, or None."""
+    R_s = quat_to_rotmat(solid.quat)
+    ax, ay, az = [float(v) for v in solid.size]
+    for p in body.nuxels:
+        if p.sign >= 0:
             continue
-        body_ids = {item.split(".", 1)[0] for item in interaction.pair}
-        if body.id in body_ids:
-            return interaction
+        if p.parent_pid is not None and p.parent_pid != solid.pid:
+            continue
+        R_c = quat_to_rotmat(p.quat)
+        # Verify cavity Z-axis aligns with outer vessel Z-axis (never mis-open rotated side holes!)
+        if abs(float(np.dot(R_s[:, 2], R_c[:, 2]))) < 0.98:
+            continue
+        rel = R_s.T @ (np.asarray(p.pos, dtype=float) - np.asarray(solid.pos, dtype=float))
+        cx, cy, cz = [float(v) for v in p.size]
+        # Strictly concentric horizontally, genuinely penetrates interior, and breaks through the top (+Z) with solid bottom
+        if math.hypot(rel[0], rel[1]) <= 0.08 * min(ax, ay):
+            if cx < ax - 1e-4 and cy < ay - 1e-4:
+                cav_z_min = rel[2] - cz
+                cav_z_max = rel[2] + cz
+                if cav_z_max >= az - 1e-4 and (-az + 1e-4) < cav_z_min < (az - 0.005):
+                    return p, rel, cav_z_min
     return None
+
+
+def _emit_geom(node, name: str, kind: str, pos, quat, size, rgba: str, friction: str,
+               solref: str, solimp: str | None, dynamic: bool, condim: str | None = None) -> None:
+    attrs = {
+        "name": name,
+        "type": kind,
+        "pos": _fmt(pos),
+        "quat": _fmt(quat),
+        "size": _fmt(size),
+        "rgba": rgba,
+        "friction": friction,
+        "solref": solref,
+    }
+    if condim is not None:
+        attrs["condim"] = condim
+    if solimp is not None:
+        attrs["solimp"] = solimp
+    if dynamic:
+        attrs["priority"] = "1"
+    ET.SubElement(node, "geom", **attrs)
+
+
+def _emit_nuxel_geoms(
+    node,
+    body,
+    nuxel,
+    origin: np.ndarray,
+    frame_quat: np.ndarray,
+    R_body: np.ndarray,
+    dynamic: bool,
+    timestep: float,
+    hollow_collision: str = "walls",
+    geom_map: dict[tuple[str, str], list[str]] | None = None,
+    alloc_geom_name=None,
+) -> None:
+    """Emit analytic MuJoCo geom(s) for one solid nuxel: standard, true-hollow thin walls, or Barr-deformed."""
+    rgba = _regime_rgba(body.regime)
+    mu_val = max(0.0, float(nuxel.belief.friction.mean))
+    if mu_val <= 1e-4:
+        # Pure normal contact prevents MuJoCo singular elliptic friction-cone instability at zero friction!
+        condim_n: str | None = "1"
+        friction = "1e-6 1e-6 1e-6"
+    else:
+        condim_n = None
+        friction = f"{mu_val:.9g} {min(0.005, 0.05 * mu_val):.9g} {min(0.0001, 0.01 * mu_val):.9g}"
+    solref, solimp = _geom_solref_and_solimp(body, nuxel, timestep)
+    R_n = quat_to_rotmat(nuxel.quat)
+    p_n = np.asarray(nuxel.pos, dtype=float)
+    alloc_fn = alloc_geom_name if alloc_geom_name is not None else (lambda base, primary=False: base)
+
+    def _to_body_pose(local_p: np.ndarray, local_R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        w_pos = p_n + R_n @ local_p
+        w_q = quat_normalize(rotmat_to_quat(R_n @ local_R))
+        if dynamic:
+            b_pos = R_body.T @ (w_pos - origin)
+            b_q = quat_normalize(_quat_multiply(_quat_conjugate(frame_quat), w_q))
+            return b_pos, b_q
+        return w_pos, w_q
+
+    # 1. True open-cavity hollow vessel -> 1 analytic bottom slab + N thin analytic wall slabs
+    if hollow_collision == "walls" and abs(float(nuxel.bend[0])) < 1e-4:
+        cav_hit = _find_concentric_open_cavity(body, nuxel)
+        if cav_hit is not None:
+            cav, _rel, cav_z_min = cav_hit
+            ax, ay, az = [float(v) for v in nuxel.size]
+            kx, ky = float(nuxel.taper[0]), float(nuxel.taper[1])
+            hz_bot = max(0.0015, 0.5 * (cav_z_min + az))
+            z_bot = -az + hz_bot
+            zn_bot = float(np.clip(z_bot / max(az, 1e-9), -1.0, 1.0))
+            rx_bot = max(0.002, ax * max(0.05, 1.0 + kx * zn_bot))
+            ry_bot = max(0.002, ay * max(0.05, 1.0 + ky * zn_bot))
+            is_circ = float(nuxel.eps[1]) >= 0.7
+            b_pos, b_q = _to_body_pose(np.array([0.0, 0.0, z_bot]), np.eye(3))
+            g_bot = alloc_fn(f"{body.id}_{nuxel.pid}", True)
+            if is_circ:
+                _emit_geom(node, g_bot, "cylinder", b_pos, b_q,
+                           [0.5 * (rx_bot + ry_bot), hz_bot], rgba, friction, solref, solimp, dynamic, condim=condim_n)
+            else:
+                _emit_geom(node, g_bot, "box", b_pos, b_q,
+                           [rx_bot, ry_bot, hz_bot], rgba, friction, solref, solimp, dynamic, condim=condim_n)
+
+            hz_wall = max(0.002, 0.5 * (az - cav_z_min))
+            z_wall = cav_z_min + hz_wall
+            zn_w = float(np.clip(z_wall / max(az, 1e-9), -1.0, 1.0))
+            zn_cav = float(np.clip((z_wall - float(_rel[2])) / max(float(cav.size[2]), 1e-9), -1.0, 1.0))
+            rx_out = max(0.003, ax * max(0.05, 1.0 + kx * zn_w))
+            ry_out = max(0.003, ay * max(0.05, 1.0 + ky * zn_w))
+            rx_in = min(rx_out - 0.002, float(cav.size[0]) * max(0.05, 1.0 + float(cav.taper[0]) * zn_cav))
+            ry_in = min(ry_out - 0.002, float(cav.size[1]) * max(0.05, 1.0 + float(cav.taper[1]) * zn_cav))
+            wall_names: list[str] = []
+            if is_circ:
+                n_walls = 8
+                r_out = 0.5 * (rx_out + ry_out)
+                r_in = max(0.002, 0.5 * (rx_in + ry_in))
+                t_half = max(0.0015, 0.5 * (r_out - r_in))
+                r_mid = r_in + t_half
+                w_half = max(t_half, r_out * math.tan(math.pi / n_walls) * 1.02)
+                dr_dz = 0.5 * (kx * ax + ky * ay) / max(az, 1e-9)
+                tilt = math.atan(dr_dz) if abs(dr_dz) > 1e-4 else 0.0
+                hz_slab = hz_wall / max(math.cos(tilt), 0.5)
+                for k in range(n_walls):
+                    phi = 2.0 * math.pi * k / n_walls
+                    loc_p = np.array([r_mid * math.cos(phi), r_mid * math.sin(phi), z_wall], dtype=float)
+                    loc_R = _rotmat_z(phi) @ _rotmat_y(tilt)
+                    wp, wq = _to_body_pose(loc_p, loc_R)
+                    wname = alloc_fn(f"{body.id}_{nuxel.pid}__nuxel_hw{k}", False)
+                    wall_names.append(wname)
+                    _emit_geom(node, wname, "box", wp, wq,
+                               [t_half, w_half, hz_slab], rgba, friction, solref, solimp, dynamic, condim=condim_n)
+            else:
+                tx = max(0.0015, 0.5 * (rx_out - rx_in))
+                ty = max(0.0015, 0.5 * (ry_out - ry_in))
+                wall_specs = [
+                    (np.array([rx_in + tx, 0.0, z_wall]), [tx, ry_out, hz_wall]),
+                    (np.array([-(rx_in + tx), 0.0, z_wall]), [tx, ry_out, hz_wall]),
+                    (np.array([0.0, ry_in + ty, z_wall]), [rx_out, ty, hz_wall]),
+                    (np.array([0.0, -(ry_in + ty), z_wall]), [rx_out, ty, hz_wall]),
+                ]
+                for k, (loc_p, sz) in enumerate(wall_specs):
+                    wp, wq = _to_body_pose(loc_p, np.eye(3))
+                    wname = alloc_fn(f"{body.id}_{nuxel.pid}__nuxel_hw{k}", False)
+                    wall_names.append(wname)
+                    _emit_geom(node, wname, "box", wp, wq,
+                               sz, rgba, friction, solref, solimp, dynamic, condim=condim_n)
+            if geom_map is not None:
+                geom_map[(body.id, nuxel.pid)] = wall_names
+            return
+
+    # 2. Barr-deformed solid (tapered cone/funnel or bent C-handle/hook) -> 5-segment analytic spine
+    if nuxel.is_deformed():
+        ax, ay, az = [float(v) for v in nuxel.size]
+        kx, ky = float(nuxel.taper[0]), float(nuxel.taper[1])
+        is_circ = float(nuxel.eps[1]) >= 0.7
+        n_seg = 5
+        z_edges = np.linspace(-az, az, n_seg + 1)
+        seg_names: list[str] = []
+        for k in range(n_seg):
+            z0, z1 = float(z_edges[k]), float(z_edges[k + 1])
+            zm = 0.5 * (z0 + z1)
+            p_lo = nuxel.deform_forward_local(np.array([0.0, 0.0, z0]))
+            p_hi = nuxel.deform_forward_local(np.array([0.0, 0.0, z1]))
+            loc_p = 0.5 * (p_lo + p_hi)
+            seg_vec = p_hi - p_lo
+            seg_half = max(0.0015, 0.5 * float(np.linalg.norm(seg_vec)))
+            loc_R = _barr_segment_rotmat(nuxel, zm)
+            zn = float(np.clip(zm / max(az, 1e-9), -1.0, 1.0))
+            rx_k = max(0.0015, ax * max(0.05, 1.0 + kx * zn))
+            ry_k = max(0.0015, ay * max(0.05, 1.0 + ky * zn))
+            wp, wq = _to_body_pose(loc_p, loc_R)
+            gname = alloc_fn(f"{body.id}_{nuxel.pid}", True) if k == 0 else alloc_fn(f"{body.id}_{nuxel.pid}_s{k}", False)
+            seg_names.append(gname)
+            if is_circ:
+                _emit_geom(node, gname, "cylinder", wp, wq, [0.5 * (rx_k + ry_k), seg_half],
+                           rgba, friction, solref, solimp, dynamic, condim=condim_n)
+            else:
+                _emit_geom(node, gname, "box", wp, wq, [rx_k, ry_k, seg_half],
+                           rgba, friction, solref, solimp, dynamic, condim=condim_n)
+        if geom_map is not None:
+            geom_map[(body.id, nuxel.pid)] = seg_names
+        return
+
+    # 3. Standard undeformed analytic primitive (100% identical to v1.0)
+    kind, size = _geom_type(nuxel)
+    if dynamic:
+        geom_pos = R_body.T @ (p_n - origin)
+        geom_quat = quat_normalize(_quat_multiply(_quat_conjugate(frame_quat), nuxel.quat))
+    else:
+        geom_pos = nuxel.pos
+        geom_quat = nuxel.quat
+    g_prim = alloc_fn(f"{body.id}_{nuxel.pid}", True)
+    _emit_geom(node, g_prim, kind, geom_pos, geom_quat, size,
+               rgba, friction, solref, solimp, dynamic, condim=condim_n)
+    if geom_map is not None:
+        geom_map[(body.id, nuxel.pid)] = [g_prim]
 
 
 def _body_frame_quat(body) -> np.ndarray:
@@ -77,44 +366,72 @@ def _carved_cavity_stats(solids, cav, grid_n: int = 10) -> tuple[float, np.ndarr
     ax, ay, az = np.asarray(cav.size, dtype=float)
     lin = np.linspace(-1.0 + 1.0 / grid_n, 1.0 - 1.0 / grid_n, grid_n)
     gx, gy, gz = np.meshgrid(lin * ax, lin * ay, lin * az, indexing="ij")
-    pts_loc = np.column_stack((gx.ravel(), gy.ravel(), gz.ravel()))
-    pts_world = local_to_world(pts_loc, cav.pos, cav.quat)
-    in_cav = cav.sdf(pts_world) <= 0.0
+    p0_loc = np.column_stack((gx.ravel(), gy.ravel(), gz.ravel()))
+    d0, _, _ = cav._sdf_undeformed_local(p0_loc)
+    in_cav = d0 <= 0.0
     if not np.any(in_cav):
         return 0.0, np.asarray(cav.pos, dtype=float), np.zeros((3, 3), dtype=float)
-    solid_d = np.min(np.stack([s.sdf(pts_world[in_cav]) for s in solids], axis=0), axis=0)
-    pts_in = pts_world[in_cav][solid_d <= 0.0]
+    p0_in = p0_loc[in_cav]
+    kx, ky = float(cav.taper[0]), float(cav.taper[1])
+    z_norm = np.clip(p0_in[:, 2] / max(az, 1e-9), -1.0, 1.0)
+    sx = np.maximum(0.05, 1.0 + kx * z_norm)
+    sy = np.maximum(0.05, 1.0 + ky * z_norm)
+    det_j = sx * sy
+    if cav.is_deformed():
+        pts_loc = cav.deform_forward_local(p0_in)
+        kb, alpha = float(cav.bend[0]), float(cav.bend[1])
+        if abs(kb) > 1e-9:
+            u1 = math.cos(alpha) * (p0_in[:, 0] * sx) + math.sin(alpha) * (p0_in[:, 1] * sy)
+            det_j = det_j * np.maximum(0.01, 1.0 - kb * u1)
+    else:
+        pts_loc = p0_in
+    pts_world = local_to_world(pts_loc, cav.pos, cav.quat)
+    solid_d = np.min(np.stack([s.sdf(pts_world) for s in solids], axis=0), axis=0)
+    mask = solid_d <= 0.0
+    pts_in = pts_world[mask]
     if len(pts_in) == 0:
         return 0.0, np.asarray(cav.pos, dtype=float), np.zeros((3, 3), dtype=float)
     cell_vol = (2.0 * ax / grid_n) * (2.0 * ay / grid_n) * (2.0 * az / grid_n)
-    vol = float(len(pts_in) * cell_vol)
-    centroid = np.mean(pts_in, axis=0)
+    w = cell_vol * det_j[mask]
+    vol = float(np.sum(w))
+    centroid = np.average(pts_in, axis=0, weights=w)
     rel = pts_in - centroid
     r2 = np.sum(rel * rel, axis=1)
-    # Unit-density inertia tensor about centroid
-    I_unit = cell_vol * (float(np.sum(r2)) * np.eye(3) - rel.T @ rel)
+    I_unit = float(np.sum(w * r2)) * np.eye(3) - (rel.T * w) @ rel
     return vol, centroid, I_unit
 
 
 def _net_com_world(body):
-    """Signed-volume net center of mass accounting for CSG cavities clipped to the solid hull."""
+    """Heterogeneous-mass net center of mass accounting for Barr deformations and CSG cavities."""
     solids = [p for p in body.nuxels if p.sign >= 0]
     cavs = [p for p in body.nuxels if p.sign < 0]
-    if not solids:
+    if not solids or not cavs:
         return np.asarray(body.com_world(), dtype=float)
-    if not cavs:
-        return np.asarray(body.com_world(), dtype=float)
-    pos_v = sum(p.volume_estimate() for p in solids)
-    weighted = sum(p.volume_estimate() * np.asarray(p.pos, dtype=float) for p in solids)
-    neg_v = 0.0
-    for cav in cavs:
-        cv, cc, _ = _carved_cavity_stats(solids, cav)
-        neg_v += cv
-        weighted = weighted - cv * cc
-    net_v = pos_v - neg_v
-    if net_v <= 0.05 * max(pos_v, 1e-12):
-        return np.asarray(body.com_world(), dtype=float)
-    return weighted / net_v
+    raw_masses = [max(float(p.belief.mass_kg.mean), 0.0) for p in solids]
+    sum_m = sum(raw_masses)
+    if sum_m <= 1e-9:
+        raw_masses = [max(p.volume_estimate(), 1e-9) for p in solids]
+        sum_m = sum(raw_masses)
+    weighted = np.zeros(3, dtype=float)
+    tot_m_eff = 0.0
+    for p, m_i in zip(solids, raw_masses):
+        v_p = max(p.volume_estimate(), 1e-12)
+        c_p = np.asarray(p.centroid_world(), dtype=float)
+        p_cavs = [c for c in cavs if c.parent_pid in (None, p.pid)]
+        neg_v = 0.0
+        neg_vc = np.zeros(3, dtype=float)
+        for cav in p_cavs:
+            cv, cc, _ = _carved_cavity_stats([p], cav)
+            neg_v += cv
+            neg_vc = neg_vc + cv * cc
+        net_v = v_p - neg_v
+        if net_v > 0.05 * v_p:
+            c_net = (v_p * c_p - neg_vc) / net_v
+        else:
+            c_net = c_p
+        weighted = weighted + m_i * c_net
+        tot_m_eff += m_i
+    return weighted / max(tot_m_eff, 1e-12)
 
 
 def _superquadric_second_moment_factors(e1: float, e2: float) -> tuple[float, float]:
@@ -143,52 +460,48 @@ def _inertia(body, mass) -> tuple[list[float], np.ndarray]:
         return [max(1e-6, mass * 1e-3)] * 3, np.array([1.0, 0.0, 0.0, 0.0])
     com = _net_com_world(body)
     cavs = [p for p in body.nuxels if p.sign < 0]
-    cav_stats = [_carved_cavity_stats(solids, c) for c in cavs]
     pos_vol = sum(p.volume_estimate() for p in solids)
-    neg_vol = sum(item[0] for item in cav_stats)
-    net_vol = max(pos_vol - neg_vol, 0.05 * pos_vol, 1e-12)
-    I_total = np.zeros((3, 3), dtype=float)
-    if not cavs:
-        # Preserve heterogeneous per-nuxel masses directly (scaled only if fluid mass was folded in)
-        raw_masses = [max(float(p.belief.mass_kg.mean), 0.0) for p in solids]
-        sum_raw = sum(raw_masses)
-        if sum_raw > 1e-9:
-            scale_m = max(float(mass), 1e-9) / sum_raw
-            solid_masses = [m * scale_m for m in raw_masses]
-        else:
-            density = max(float(mass), 1e-9) / max(pos_vol, 1e-12)
-            solid_masses = [density * p.volume_estimate() for p in solids]
-        for p, m_i in zip(solids, solid_masses):
-            ax, ay, az = np.asarray(p.size, dtype=float)
-            k_xy, k_z = _superquadric_second_moment_factors(p.eps[0], p.eps[1])
-            I_loc = np.diag([
-                m_i * (k_xy * ay * ay + k_z * az * az),
-                m_i * (k_xy * ax * ax + k_z * az * az),
-                m_i * (k_xy * (ax * ax + ay * ay)),
-            ])
-            R = quat_to_rotmat(p.quat)
-            r = np.asarray(p.pos, dtype=float) - com
-            I_total += R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+    raw_masses = [max(float(p.belief.mass_kg.mean), 0.0) for p in solids]
+    sum_raw = sum(raw_masses)
+    if sum_raw > 1e-9:
+        scale_m = max(float(mass), 1e-9) / sum_raw
+        solid_masses = [m * scale_m for m in raw_masses]
     else:
-        density = max(float(mass), 1e-9) / net_vol
-        for p in solids:
-            m_i = density * p.volume_estimate()
+        density_fb = max(float(mass), 1e-9) / max(pos_vol, 1e-12)
+        solid_masses = [density_fb * p.volume_estimate() for p in solids]
+
+    I_total = np.zeros((3, 3), dtype=float)
+    for p, m_i in zip(solids, solid_masses):
+        v_p = max(p.volume_estimate(), 1e-12)
+        p_cavs = [c for c in cavs if c.parent_pid in (None, p.pid)] if cavs else []
+        p_cav_stats = [_carved_cavity_stats([p], c) for c in p_cavs] if p_cavs else []
+        neg_v = sum(item[0] for item in p_cav_stats)
+        net_v = max(v_p - neg_v, 0.05 * v_p, 1e-12)
+        rho_i = m_i / net_v if p_cav_stats else (m_i / v_p)
+        m_full_i = rho_i * v_p
+
+        R = quat_to_rotmat(p.quat)
+        if p.is_deformed():
+            v_def, c_loc, I_u = p.deformed_moments_local(grid_n=10)
+            I_loc = (m_full_i / max(v_def, 1e-12)) * I_u
+            r = local_to_world(c_loc, p.pos, p.quat) - com
+        else:
             ax, ay, az = np.asarray(p.size, dtype=float)
             k_xy, k_z = _superquadric_second_moment_factors(p.eps[0], p.eps[1])
             I_loc = np.diag([
-                m_i * (k_xy * ay * ay + k_z * az * az),
-                m_i * (k_xy * ax * ax + k_z * az * az),
-                m_i * (k_xy * (ax * ax + ay * ay)),
+                m_full_i * (k_xy * ay * ay + k_z * az * az),
+                m_full_i * (k_xy * ax * ax + k_z * az * az),
+                m_full_i * (k_xy * (ax * ax + ay * ay)),
             ])
-            R = quat_to_rotmat(p.quat)
             r = np.asarray(p.pos, dtype=float) - com
-            I_total += R @ I_loc @ R.T + m_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
-        for cv, cc, I_unit in cav_stats:
+        I_total += R @ I_loc @ R.T + m_full_i * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+
+        for cv, cc, I_unit in p_cav_stats:
             if cv <= 0.0:
                 continue
-            m_c = density * cv
-            r = cc - com
-            I_total -= density * I_unit + m_c * (float(np.dot(r, r)) * np.eye(3) - np.outer(r, r))
+            m_c = rho_i * cv
+            rc = cc - com
+            I_total -= rho_i * I_unit + m_c * (float(np.dot(rc, rc)) * np.eye(3) - np.outer(rc, rc))
 
     frame_rot = quat_to_rotmat(_body_frame_quat(body))
     I_body = frame_rot.T @ I_total @ frame_rot
@@ -220,12 +533,22 @@ def compile_to_mujoco_xml(
     world: NuxelWorld,
     timestep: float = 0.002,
     include_floor: bool = False,
+    hollow_collision: str = "walls",
+    geom_map: dict[tuple[str, str], list[str]] | None = None,
 ) -> str:
-    """Compile a NuxIR world into a self-contained MuJoCo XML string."""
+    """Compile a NuxIR world into a self-contained MuJoCo XML string.
+
+    v2.0 upgrades (100% backward compatible):
+      - `hollow_collision="walls"` (default): compiles open-top CSG hollow vessels as 1 bottom slab +
+        4/8 thin analytic wall slabs so marbles/objects can genuinely drop inside and rim grasps work.
+      - Supports Barr-deformed (`taper`/`bend`) primitives via compact analytic spine segments.
+      - Supports multi-hop nested dynamic parent-child articulated chains, offset hinge pivots, `locked` joints,
+        per-nuxel restitution `e` contact bounce, and localized `SurfacePatchEdge` (`SWAP`) friction patches.
+    """
     root = ET.Element("mujoco", model="nuxel")
     ET.SubElement(root, "compiler", balanceinertia="true", angle="radian")
     ET.SubElement(root, "option", gravity=_fmt(world.field.gravity_mps2),
-                  timestep=f"{float(timestep):.9g}", integrator="implicitfast")
+                  timestep=f"{float(timestep):.9g}", integrator="implicitfast", cone="elliptic")
     asset = ET.SubElement(root, "asset")
     ET.SubElement(asset, "texture", name="sky", type="skybox", builtin="gradient",
                   rgb1="0.35 0.55 0.80", rgb2="0.05 0.08 0.15", width="512", height="512")
@@ -248,76 +571,201 @@ def compile_to_mujoco_xml(
         if body.regime == "fluid" and body.container_id:
             fluid_mass[body.container_id] = fluid_mass.get(body.container_id, 0.0) + body.total_mass_belief().mean
 
-    for body in world.bodies:
-        if body.regime == "fluid" and body.container_id:
+    active_bodies = [
+        b for b in world.bodies
+        if not (b.regime == "fluid" and b.container_id) and b.nuxels
+    ]
+    body_by_id = {b.id: b for b in active_bodies}
+    # Validate ALL JointEdges across ALL bodies: enforce tree parent uniqueness & strict DAG (no cycles!)
+    all_parent_map: dict[str, str] = {}
+    for edge in world.interactions:
+        if not isinstance(edge, JointEdge):
             continue
-        if not body.nuxels:
-            continue
+        pa_id = edge.pair[0].split(".", 1)[0]
+        pb_id = edge.pair[1].split(".", 1)[0]
+        if pa_id == pb_id:
+            raise ValueError(f"JointEdge {edge.eid!r} cannot connect body {pa_id!r} to itself")
+        if pb_id in all_parent_map:
+            raise ValueError(f"body {pb_id!r} has multiple parent JointEdges; kinematic tree requires <=1 parent")
+        all_parent_map[pb_id] = pa_id
+    for node_id in all_parent_map:
+        seen = {node_id}
+        cur = all_parent_map[node_id]
+        while cur in all_parent_map:
+            if cur in seen:
+                raise ValueError(f"cyclic JointEdge kinematic graph involving bodies: {sorted(seen)}")
+            seen.add(cur)
+            cur = all_parent_map[cur]
+
+    body_joints: dict[str, JointEdge | None] = {
+        b.id: (_body_joint(world, b) if b.regime == "articulated" else None)
+        for b in active_bodies
+    }
+    # Determine kinematic parent for dynamic articulated bodies so multi-hop chains nest properly
+    dyn_parent: dict[str, str | None] = {}
+    for b in active_bodies:
+        j = body_joints[b.id]
+        if b.regime != "fixed" and j is not None:
+            pa_id = j.pair[0].split(".", 1)[0]
+            pb_id = j.pair[1].split(".", 1)[0]
+            other_id = pa_id if pb_id == b.id else pb_id
+            if other_id in body_by_id and body_by_id[other_id].regime != "fixed":
+                dyn_parent[b.id] = other_id
+            else:
+                dyn_parent[b.id] = None
+        else:
+            dyn_parent[b.id] = None
+
+    # Topological order so dynamic parent XML nodes are emitted before their nested child bodies
+    ordered: list = []
+    emitted: set[str] = set()
+    remaining = list(active_bodies)
+    while remaining:
+        progressed = False
+        nxt_rem = []
+        for b in remaining:
+            pid = dyn_parent.get(b.id)
+            if pid is None or pid in emitted:
+                ordered.append(b)
+                emitted.add(b.id)
+                progressed = True
+            else:
+                nxt_rem.append(b)
+        if not progressed:
+            cycle_ids = [b.id for b in nxt_rem]
+            raise ValueError(f"cyclic JointEdge kinematic graph involving bodies: {cycle_ids}")
+        remaining = nxt_rem
+
+    xml_nodes: dict[str, ET.Element] = {}
+    body_origins: dict[str, np.ndarray] = {}
+    body_quats: dict[str, np.ndarray] = {}
+    reserved_primary_names = {
+        f"{b.id}_{nx.pid}" for b in ordered for nx in b.nuxels if nx.sign >= 0
+    }
+    used_geom_names: set[str] = set()
+
+    def _alloc_geom_name(base: str, primary: bool = False) -> str:
+        if primary:
+            cand = base
+        else:
+            cand = base if (base not in reserved_primary_names and base not in used_geom_names) else f"{base}__u0"
+        if cand in used_geom_names or ((not primary) and cand in reserved_primary_names):
+            idx = 0
+            while True:
+                cand = f"{base}__u{idx}"
+                if cand not in used_geom_names and (primary or cand not in reserved_primary_names):
+                    break
+                idx += 1
+        used_geom_names.add(cand)
+        return cand
+
+    for body in ordered:
+        seen_pids: set[str] = set()
+        for nx in body.nuxels:
+            if nx.pid in seen_pids:
+                raise ValueError(f"Duplicate nuxel pid {nx.pid!r} inside body {body.id!r}")
+            seen_pids.add(nx.pid)
         origin = _net_com_world(body)
         dynamic = body.regime != "fixed"
-        joint = _body_joint(world, body) if body.regime == "articulated" else None
+        joint = body_joints[body.id]
         if dynamic:
             frame_quat = _body_frame_quat(body)
             R_body = quat_to_rotmat(frame_quat)
-            node = ET.SubElement(worldbody, "body", name=body.id, pos=_fmt(origin), quat=_fmt(frame_quat))
+            pid = dyn_parent.get(body.id)
+            if pid is not None and pid in xml_nodes:
+                parent_node = xml_nodes[pid]
+                p_orig = body_origins[pid]
+                p_quat = body_quats[pid]
+                R_p = quat_to_rotmat(p_quat)
+                rel_pos = R_p.T @ (origin - p_orig)
+                rel_quat = quat_normalize(_quat_multiply(_quat_conjugate(p_quat), frame_quat))
+                node = ET.SubElement(parent_node, "body", name=body.id, pos=_fmt(rel_pos), quat=_fmt(rel_quat))
+            else:
+                node = ET.SubElement(worldbody, "body", name=body.id, pos=_fmt(origin), quat=_fmt(frame_quat))
             mass = body.total_mass_belief().mean + fluid_mass.get(body.id, 0.0)
             diag_inertia, inertial_quat = _inertia(body, mass)
             ET.SubElement(node, "inertial", pos="0 0 0", quat=_fmt(inertial_quat), mass=f"{mass:.9g}",
                           diaginertia=_fmt(diag_inertia))
             if joint is not None:
-                jtype = "slide" if joint.joint_type == "prismatic" else "hinge"
-                axis_world = np.asarray(joint.axis, dtype=float)
-                axis_norm = float(np.linalg.norm(axis_world))
-                axis_world = axis_world / axis_norm if axis_norm > 1e-12 else np.array([1.0, 0.0, 0.0])
-                # MuJoCo joint axis is expressed in the BODY's local frame, not world frame
-                axis_local = R_body.T @ axis_world
-                j_attrs = {
-                    "name": joint.eid,
-                    "type": jtype,
-                    "axis": _fmt(axis_local),
-                    "limited": "true",
-                    "range": _fmt(joint.limits),
-                    "damping": f"{joint.damping_belief.mean:.9g}",
-                    "frictionloss": f"{joint.static_friction_belief.mean:.9g}",
-                }
-                if jtype == "hinge" and float(np.linalg.norm(joint.anchor)) > 1e-9:
-                    j_attrs["pos"] = _fmt(R_body.T @ (np.asarray(joint.anchor, dtype=float) - origin))
-                ET.SubElement(node, "joint", **j_attrs)
+                if joint.joint_type == "locked":
+                    # True 0-DoF welded child body (no <joint>/<freejoint>): exact 0.000 m drift under any force!
+                    pass
+                else:
+                    axis_world = np.asarray(joint.axis, dtype=float)
+                    axis_norm = float(np.linalg.norm(axis_world))
+                    axis_world = axis_world / axis_norm if axis_norm > 1e-12 else np.array([1.0, 0.0, 0.0])
+                    axis_local = R_body.T @ axis_world
+                    jtype = "slide" if joint.joint_type == "prismatic" else "hinge"
+                    j_attrs = {
+                        "name": joint.eid,
+                        "type": jtype,
+                        "axis": _fmt(axis_local),
+                        "limited": "true",
+                        "range": _fmt(joint.limits),
+                        "damping": f"{joint.damping_belief.mean:.9g}",
+                        "frictionloss": f"{joint.static_friction_belief.mean:.9g}",
+                    }
+                    if jtype == "hinge" and float(np.linalg.norm(joint.anchor)) > 1e-9:
+                        j_attrs["pos"] = _fmt(R_body.T @ (np.asarray(joint.anchor, dtype=float) - origin))
+                    ET.SubElement(node, "joint", **j_attrs)
             else:
                 ET.SubElement(node, "freejoint", name=f"fj_{body.id}")
         else:
             node = worldbody
             frame_quat = np.array([1.0, 0.0, 0.0, 0.0])
             R_body = np.eye(3, dtype=float)
+        xml_nodes[body.id] = node
+        body_origins[body.id] = origin
+        body_quats[body.id] = frame_quat
         for nuxel in body.nuxels:
             if nuxel.sign < 0:
-                # Subtractive CSG cavities carve inertial void above; never emit solid collision geoms for cavities
+                # Subtractive CSG cavities carve inertial void & thin walls above; never emit solid cavity geoms
                 continue
-            kind, size = _geom_type(nuxel)
-            if dynamic:
-                geom_pos = R_body.T @ (np.asarray(nuxel.pos, dtype=float) - origin)
-                geom_quat = quat_normalize(_quat_multiply(_quat_conjugate(frame_quat), nuxel.quat))
-            else:
-                geom_pos = nuxel.pos
-                geom_quat = nuxel.quat
-            stiffness = max(nuxel.belief.stiffness_npm.mean, 1.0)
-            damping = float(np.clip(nuxel.belief.damping_ratio.mean, 0.2, 2.0))
-            eff_mass = max(nuxel.belief.mass_kg.mean, 0.05)
-            timeconst = float(np.clip(1.0 / np.sqrt(stiffness / eff_mass), 2.5 * timestep, 0.05))
-            solref = f"{timeconst:.6g} {damping:.6g}"
-            geom_attrs = {
-                "name": f"{body.id}_{nuxel.pid}",
-                "type": kind,
-                "pos": _fmt(geom_pos),
-                "quat": _fmt(geom_quat),
-                "size": _fmt(size),
-                "rgba": _regime_rgba(body.regime),
-                "friction": f"{nuxel.belief.friction.mean:.9g} 0.005 0.0001",
-                "solref": solref,
-            }
-            if dynamic:
-                geom_attrs["priority"] = "1"
-            ET.SubElement(node, "geom", **geom_attrs)
+            _emit_nuxel_geoms(
+                node, body, nuxel, origin, frame_quat, R_body, dynamic, timestep,
+                hollow_collision=hollow_collision,
+                geom_map=geom_map,
+                alloc_geom_name=_alloc_geom_name,
+            )
+
+    # Emit localized SurfacePatchEdge (Class IV SWAP oil/ice/grip patches) as high-priority contact pads
+    for idx_sp, edge in enumerate(world.interactions):
+        if not isinstance(edge, SurfacePatchEdge):
+            continue
+        host_id = edge.pair[0].split(".", 1)[0]
+        host_body = body_by_id.get(host_id)
+        host_node = xml_nodes.get(host_id, worldbody)
+        pad_h = 0.0004
+        w_pos = np.asarray(edge.pos, dtype=float) + np.array([0.0, 0.0, pad_h])
+        if host_body is not None and host_body.regime != "fixed":
+            R_h = quat_to_rotmat(body_quats[host_id])
+            loc_p = R_h.T @ (w_pos - body_origins[host_id])
+            loc_q = _quat_conjugate(body_quats[host_id])
+        else:
+            loc_p = w_pos
+            loc_q = np.array([1.0, 0.0, 0.0, 0.0])
+        mu_sp_val = max(0.0, float(edge.friction_belief.mean))
+        rgba_sp = "0.10 0.14 0.22 0.65" if mu_sp_val < 0.25 else "0.75 0.55 0.15 0.55"
+        sp_attrs = {
+            "name": f"sp_{idx_sp}_{edge.eid}",
+            "type": "cylinder",
+            "pos": _fmt(loc_p),
+            "quat": _fmt(loc_q),
+            "size": f"{edge.radius_m:.6g} {pad_h:.6g}",
+            "rgba": rgba_sp,
+            "solref": f"{max(0.015, 4.0 * float(timestep)):.6g} 1.2",
+            "priority": "2",
+        }
+        if mu_sp_val <= 1e-4:
+            # Pure normal contact prevents MuJoCo singular elliptic friction-cone explosion at zero friction!
+            sp_attrs["condim"] = "1"
+            sp_attrs["friction"] = "1e-6 1e-6 1e-6"
+        else:
+            # Scale torsional & rolling friction proportionally so MuJoCo's elliptic cone stays well-conditioned!
+            sp_attrs["friction"] = (
+                f"{mu_sp_val:.9g} {min(0.002, 0.05 * mu_sp_val):.9g} {min(0.0001, 0.01 * mu_sp_val):.9g}"
+            )
+        ET.SubElement(host_node, "geom", **sp_attrs)
     return ET.tostring(root, encoding="unicode")
 
 

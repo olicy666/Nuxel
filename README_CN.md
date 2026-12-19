@@ -1,13 +1,15 @@
 <div align="center">
 
-# Nuxel
+# Nuxel v2.0
 
-**外观交给 3DGS，仿真交给 MuJoCo；<br/>Nuxel 是夹在两者之间的 300-Token 物理大脑。**
+**面向物理 AI 的交互原生 3D 世界表征（Interaction-Native 3D World Representation）**<br/>
+*外观交给 3DGS，仿真交给 MuJoCo；Nuxel 是夹在两者之间仅 334 字节、原生支持主动安全探测的物理大脑。*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284c7.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-38bdf8.svg)](pyproject.toml)
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
-[![Bench-Speed](https://img.shields.io/badge/%E9%80%9F%E5%BA%A6%E4%B8%8E%E5%8E%8B%E7%BC%A9-224%20%E6%AC%A1%E9%A2%84%E6%BC%94%2F%E7%A7%92%20%7C%201526x%20%E6%9B%B4%E5%B0%8F-14b8a6.svg)](experiments/run_v10_speed_benchmark.py)
+[![Bench-Interact v2.13](https://img.shields.io/badge/Bench--Interact-100%25%20%E5%AE%89%E5%85%A8%20%7C%20334%20B%20%7C%200%20%E5%A4%96%E6%8C%82-059669.svg)](experiments/run_v20_bench_interact.py)
+[![Audit](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%8E%E5%AE%A1%E8%AE%A1-93%2F93%20Linux%20%E9%80%9A%E8%BF%87%20%7C%20Astra%20R17%20APPROVE-10b981.svg)](tests/test_v20_interaction_native.py)
 [![Project Page](https://img.shields.io/badge/%E9%A1%B9%E7%9B%AE%E4%B8%BB%E9%A1%B5-docs%2Findex.html-f472b6.svg)](docs/index.html)
 [![English README](https://img.shields.io/badge/Docs-English-fbbf24.svg)](README.md)
 
@@ -27,6 +29,44 @@
   <img src="docs/assets/hero3_xray_physical_brain.gif" width="96%" alt="写实 Cycles PBR 外观 + X 光 Nuxel 物理内核与 7-DoF 防塌方闭环演示" />
   <br/>
   <em><strong>外观 = 写实 Cycles PBR 皮肤 · 物理大脑 = 441 Token Nuxel 内核（仅 476 字节）。</strong><br/>精选代表性仿真示例（MuJoCo 4.1.0，seed 13）：X 光扫描揭示表面之下的空心 CSG 内腔、质量、摩擦与压溃极限；纯几何基线直接抽走底座导致赤陶空心杯倾倒 90.0&deg; 并承受 364.5 N 撞击压溃（左），Nuxel 通过 52 ms 独立脑内预演自动先轻柔拆叠再搬运（0.0&deg; 倾倒、峰值夹力 5.8 N &lt; 10.7 N 屈服上限、零压溃，右）。</em>
+</div>
+
+---
+
+## Nuxel v2.0 核心升级：交互原生 3D 世界表征
+
+仅靠纯视觉永远无法观测隐藏质心偏移、内部空腔、壁厚刚度、屈服压溃极限、铰链轴线、恢复系数或桌面局部油渍。**Nuxel v2.0** 将“安全主动交互获取隐式物性”直接内建为 3D 表征的一等公民——同时保持 **v1.0.2 零退化（4 个历史标杆场景 × 4 种编解码组合 `16/16` 逐字节一致，`0` 条额外扩展行）**：
+
+- **四类物理属性可观测性分层（`nuxel/interact.py`）**：严格区分视觉先验初始化层（`C0`：外形、位姿、Barr 锥度/弯曲变形 `D`、待确认空腔）与必须通过安全交互识别的隐式属性层（`C1`：被动触觉刚度/空腔轻捏；`C2`：动力/运动学主动试探偏心质心、质量、摩擦与铰链/滑轨关节 `JP`；`C3`：碰撞恢复系数 `M` 与局部摩擦油斑 `SP`）。
+- **真开口空心 MuJoCo 碰撞壁 + Barr 变形 + 低摩擦椭圆锥稳定性（`mujoco_bridge.py` / `blender_bridge.py`）**：开口空心容器现已编译为真实多壁面碰撞几何（`__nuxel_hw*`，支持弹珠落入锥形弯柄杯内与双层铰链盒开合），吞吐代价仅 **`-3.39%`（`61,333.3 steps/s` = `122.7×` 实时，对比封闭外包络 `63,485.8 steps/s`）**；并启用显式 `cone="elliptic"`、`condim="1"` 零摩擦模式与超低摩擦过阻尼接触稳定（实测低至 $\mu = 0.0$ 均无接触力尖峰）。
+- **CBF 守护主动探测 → 可回放 `TokenPatch` 闭环（`nuxel/interact.py` / `nuxel/tokenizer.py`）**：`plan_safe_probe` → `execute_probe_in_mujoco`（覆盖第 0 步预沉降、主动探测与 `2.5 s` 滑行余震安全监测）→ `ingest_interaction` → `apply_unified_token_patch` 原地更新规范 Token 流（中位补丁仅 **`224 B`**、**`0` 外挂文件**），并基于 Knaster–Tarski 单调固定点完备搜索与独立隔离 `Decimal` 上下文**数学保证编解码永不放松安全下界**（Linux **`93/93` pytest 零警告通过**，历经 **17 轮 `gpt-6.3-astra --effort high` 独立对抗审计获最终 `APPROVE` — 0 P0 / 0 P1 / 0 P2**）。
+
+<div align="center">
+  <img src="docs/assets/fig25_nuxel_v20_blender_showcase.png" width="96%" alt="Nuxel v2.0 Blender 5.0.1 Cycles 展示：锥形弯柄真开口空心杯、2-Hop 铰链盒与偏心质心 X 光透视" />
+  <br/>
+  <em><strong>Nuxel v2.0 几何表达与内部结构实拍（Blender 5.0.1 Cycles）：</strong>(1) Barr 锥度+弯柄真开口空心陶杯，橙色弹珠稳稳停在真实内腔底部；(2) 双层嵌套铰链木盒绕探测恢复的红色背边转轴开合；(3) 半透明 X 光盒清晰揭示隐藏偏心金属配重与 +62 mm 质心偏移。</em>
+</div>
+
+### Bench-Interact v2.13（`N = 96` 场景/方法 × 双赛道 = `768` 次真实 MuJoCo `4.1.0` 独立评测）
+
+在 Linux x86\_64（MuJoCo `4.1.0`，纯 CPU、`CUDA_VISIBLE_DEVICES=""`）下对 4 类视觉外观完全歧义的物理任务评测（**T1** 四象限空心/实心脆/硬容器、**T2** 偏心 vs 对称质心抬升、**T3** 外观全同铰链/滑轨/固定箱、**T4** 局部油斑 SWAP + 弹跳恢复系数投放）：
+
+| 评测赛道（`每组 N = 96 场景`） | 方案 | 探测安全率 | 参数/四象限识别 | 编译模型保真 | 纯物理操作成功 | 完整状态字节 | 增量补丁字节 | 外挂文件数 | 单轮中位耗时 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **赛道 A（原生体系对比）** | `mesh_trimesh` | 93.8% | 56.2% | 47.9% | 54.2% | 43,824 B | 0 B | 0 | 38.64 ms |
+| **赛道 A（原生体系对比）** | `particles_3dgs` | 93.8% | 79.2% | 70.8% | 77.1% | 40,960 B | 8,192 B | 0 | 37.07 ms |
+| **赛道 A（原生体系对比）** | `urdf_xml` | 93.8% | 75.0% | 75.0% | 81.2% | 1,902 B | 188 B | 0 | 35.79 ms |
+| **赛道 A（原生体系对比）** | **`nuxel_v2`** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **334 B** | **224 B** | **0** | 46.08 ms |
+| **赛道 B（等策略表征消融）** | `mesh_sidecar` | 100.0% | 100.0% | 100.0% | 100.0% | 43,878 B *(`131.4×`)* | 71 B *(T1: 1,838.5 B)* | 3 | 41.81 ms |
+| **赛道 B（等策略表征消融）** | `particles_sidecar` | 100.0% | 100.0% | 100.0% | 100.0% | 40,960 B *(`122.6×`)* | 8,192 B | 3 | 40.57 ms |
+| **赛道 B（等策略表征消融）** | `urdf_sidecar` | 100.0% | 100.0% | 100.0% | 100.0% | 1,971.5 B *(`5.9×`)* | 184 B | 2 | 38.42 ms |
+| **赛道 B（等策略表征消融）** | **`nuxel_v2`** | **100.0%** | **100.0%** | **100.0%** | **100.0%** | **334 B（`1.0×`）** | **224 B** | **0** | 43.98 ms |
+
+- **显著性检验（赛道 A 纯物理操作成功率，Holm–Bonferroni）**：`nuxel_v2` 相对 `urdf_xml` **`18–0`**（$p_{\text{holm}}=7.63\times 10^{-6}$，聚类分层 95% CI `[13.54, 23.96]%`）、相对 `particles_3dgs` **`22–0`**（$p_{\text{holm}}=9.54\times 10^{-7}$，CI `[17.71, 27.08]%`）、相对 `mesh_trimesh` **`44–0`**（$p_{\text{holm}}=3.41\times 10^{-13}$，CI `[37.50, 53.12]%`）。连续识别精度：**T1 四象限 `100.0%`**、**T2 质心 MAE `2.79 mm`**、**T3 铰链轴向误差 `0.0°` / 轴线距 `1.42 mm`**、**T4 油斑 `TPR 1.0 / FPR 0.0`** 及恢复系数 $e$ MAE **`0.033`**。
+- **赛道 B 公平消融与诚实代价披露**：当给 Mesh/3DGS/URDF 同样配上安全探测策略并外挂 `2–3` 个自定义 sidecar 文件后，各基线同样可达到 `100.0%` 成功率，从而纯净剥离出 Nuxel 的表征优势：**单一可读文本仅 `334 B`、`0` 外挂（比基线紧凑 `5.9×–131.4×`）**；诚实代价在于规范十进制序列化耗时 `3.29 ms`（基线 `0.04–0.54 ms`），使全链路中位延迟为 `43.98 ms` 对比基线 `38.42–41.81 ms`（其中约 `33–35 ms` 为各组共有的 MuJoCo 模型编译开销）。
+
+<div align="center">
+  <img src="docs/assets/fig24_nuxel_v20_interact_bench.png" width="96%" alt="Nuxel v2.0 Bench-Interact v2.13 双赛道基准评测结果" />
 </div>
 
 ---
@@ -114,9 +154,9 @@ nuxel playground --port 7860   # 启动 Gradio 交互工作台
 
 ---
 
-## 诚实能力边界与 v2 路线图
+## 诚实能力边界与路线图
 
-1. **合成视觉与纯仿真范围**：当前视觉模型训于标定 Blender 5.0.1 Cycles 渲染图并验证于 MuJoCo 4.1.0；真实相机域随机化与真机机械臂闭环属于 v2 目标。
-2. **`448×448` 薄壁像素底线**：约 `2.23 mm/px` 下精细薄壁（`8 vs 13 mm`）严格 `<3 mm` 恢复率为 `0.0%`，后续需局部高分辨率裁剪或主动触觉探测。
+1. **合成视觉与纯仿真触觉边界**：当前视觉权重训于标定 Blender 5.0.1 Cycles 渲染图并验证于 MuJoCo 4.1.0；v2.0 的 T1 刚度轻捏基于 MuJoCo 柔顺壁面弹簧模型与全程 `mj_contactForce` 压溃监测，而非有限元壳体断裂仿真；真实相机域随机化与真机机械臂触觉闭环属于下一阶段目标。
+2. **`448×448` 纯视觉薄壁底线**：约 `2.23 mm/px` 下仅靠被动双视角 RGB 恢复薄壁（`8 vs 13 mm`）严格 `<3 mm` 精度为 `0.0%`；v2.0 的主动触觉探测已在仿真中解决空心/脆壁识别（T1 四象限 `100.0%`），针对 v2.0 `D`/`M`/`SP`/`JP` 扩展语法的 VLM 微调已就绪待需要 GPU 时启动。
 3. **固定配方下的 `4B` 甜点 vs `8B`**：统一 `lr=2e-4` 单遍 LoRA 配方下，`8B` 在高难精密除法上占优（`80% vs 69%`，配对 McNemar `19–8`, $p=0.0522$，接近显著），但在预注册 `H4`（`8B 49% vs 2B 38%`，Holm $p=0.0895$）未达显著。
-4. **刚体 + 空心 + 关节核心边界**：v1.0 聚焦刚体、CSG 内腔与轴对齐关节；褶皱布料、树叶毛发与精细浮雕计划在 v2 分层表征中兼容。
+4. **表征物理边界与纯 CPU 验证披露**：v2.0 已覆盖刚体、Barr 锥度/弯曲变形（`D`）、真开口多壁面空心碰撞（吞吐代价 `-3.39%`）、局部油斑（`SP`）、恢复系数（`M`）与铰链/滑轨转轴（`JP`）；高频褶皱布料、树叶毛发与精细浮雕仍在核心 IR 之外。*（本轮 v2.0 全量验证与 Bench-Interact v2.13 均严格在纯 CPU 下完成，未检查或占用任何 GPU；v1.0.2 审后重跑与 v2.0 VLM 训练可在您需要使用 GPU 时随时启动。）*

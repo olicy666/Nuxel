@@ -23,12 +23,18 @@ from .bridges.urdf_bridge import compile_to_urdf, load_from_urdf
 from .canonical import canonicalize_world
 from .factory import make_hollow_vessel
 from .field import PhysicsField
+from .interact import (
+    epistemic_frontier,
+    execute_probe_in_mujoco,
+    ingest_interaction,
+    plan_safe_probe,
+)
 from .interactions import JointEdge
 from .primitives import GaussianParam, MaterialBelief, Nuxel, NuxelBody
 from .tokenizer import decode_world_codec, encode_world_codec
 from .world import NuxelWorld
 
-DEMO_SCENES = ("stack", "drawer", "hollow_cup", "lunar_desk")
+DEMO_SCENES = ("stack", "drawer", "hollow_cup", "lunar_desk", "taper_mug", "eccentric_box", "hinged_chest")
 
 
 def parse(text: str, codec: str = "auto", strict: bool = True) -> NuxelWorld:
@@ -83,11 +89,11 @@ def demo_world(name: str = "stack") -> NuxelWorld:
 
     def _mat(m: float, mu: float, k: float, yf: float, rel_m: float = 0.1) -> MaterialBelief:
         return MaterialBelief(
-            mass_kg=GaussianParam(m, rel_m * m),
-            friction=GaussianParam(mu, 0.08 * mu),
-            stiffness_npm=GaussianParam(k, 0.08 * k),
+            mass_kg=GaussianParam(m, round(rel_m * m, 9)),
+            friction=GaussianParam(mu, round(0.08 * mu, 9)),
+            stiffness_npm=GaussianParam(k, round(0.08 * k, 9)),
             damping_ratio=GaussianParam(0.6, 0.05),
-            yield_force_n=GaussianParam(yf, 0.08 * yf),
+            yield_force_n=GaussianParam(yf, round(0.08 * yf, 9)),
         )
 
     table = NuxelBody(
@@ -138,6 +144,73 @@ def demo_world(name: str = "stack") -> NuxelWorld:
         )
         return NuxelWorld(field=PhysicsField(gravity_mps2=(0.0, 0.0, -9.81)), bodies=[table, cup, heavy])
 
+    if name == "taper_mug":
+        # v2.0 showcase: tapered hollow ceramic mug + Barr-bent C-shaped handle + drop-in marble!
+        mug_mat = _mat(0.28, 0.45, 22000.0, 45.0)
+        mug_outer = Nuxel(
+            "p0", [0.0, 0.0, 0.056], [1, 0, 0, 0], [0.038, 0.038, 0.055], [0.16, 1.00],
+            belief=mug_mat, sign=1, level=0, taper=[0.18, 0.18],
+        )
+        mug_cav = Nuxel(
+            "p1", [0.0, 0.0, 0.063], [1, 0, 0, 0], [0.030, 0.030, 0.049], [0.16, 1.00],
+            belief=MaterialBelief(mass_kg=GaussianParam(0.0, 0.0)), sign=-1, level=1, parent_pid="p0",
+            taper=[0.18, 0.18],
+        )
+        mug_handle = Nuxel(
+            "p2", [0.058, 0.0, 0.056], [1, 0, 0, 0], [0.006, 0.007, 0.044], [0.25, 1.00],
+            belief=_mat(0.05, 0.50, 30000.0, 45.0), sign=1, level=1, parent_pid="p0",
+            bend=[-22.0, 0.0],
+        )
+        mug = NuxelBody("taper_mug", "rigid", [mug_outer, mug_cav, mug_handle])
+        marble_mat = _mat(0.03, 0.35, 35000.0, 120.0)
+        marble_mat.restitution = GaussianParam(0.55, 0.05)
+        marble = NuxelBody(
+            "marble", "rigid",
+            [Nuxel("p0", [0.0, 0.0, 0.128], [1, 0, 0, 0], [0.014, 0.014, 0.014], [1.0, 1.0], belief=marble_mat)],
+        )
+        return NuxelWorld(field=PhysicsField(gravity_mps2=(0.0, 0.0, -9.81)), bodies=[table, mug, marble])
+
+    if name == "eccentric_box":
+        # v2.0 showcase: elongated container with hidden heavy ballast shifting CoM +60 mm along +Y
+        shell = Nuxel(
+            "p0", [0.0, 0.0, 0.036], [1, 0, 0, 0], [0.042, 0.110, 0.035], [0.14, 0.14],
+            belief=_mat(0.25, 0.42, 45000.0, 90.0), sign=1, level=0,
+        )
+        ballast = Nuxel(
+            "p1", [0.0, 0.078, 0.036], [1, 0, 0, 0], [0.024, 0.024, 0.025], [0.14, 0.14],
+            belief=_mat(0.95, 0.42, 80000.0, 180.0), sign=1, level=1, parent_pid="p0",
+        )
+        box = NuxelBody("eccentric_box", "rigid", [shell, ballast])
+        return NuxelWorld(field=PhysicsField(gravity_mps2=(0.0, 0.0, -9.81)), bodies=[table, box])
+
+    if name == "hinged_chest":
+        # v2.0 showcase: 2-hop articulated nested chain (movable hollow chest + back-edge offset-pivot hinged lid)
+        chest_outer = Nuxel(
+            "p0", [0.0, 0.0, 0.041], [1, 0, 0, 0], [0.075, 0.065, 0.040], [0.14, 0.14],
+            belief=_mat(1.20, 0.55, 60000.0, 120.0), sign=1, level=0,
+        )
+        chest_cav = Nuxel(
+            "p1", [0.0, 0.0, 0.047], [1, 0, 0, 0], [0.063, 0.053, 0.036], [0.14, 0.14],
+            belief=MaterialBelief(mass_kg=GaussianParam(0.0, 0.0)), sign=-1, level=1, parent_pid="p0",
+        )
+        chest = NuxelBody("chest_base", "rigid", [chest_outer, chest_cav])
+        lid = NuxelBody(
+            "chest_lid", "articulated",
+            [Nuxel("p0", [0.0, 0.0, 0.091], [1, 0, 0, 0], [0.075, 0.065, 0.008], [0.14, 0.14],
+                   belief=_mat(0.28, 0.48, 50000.0, 80.0))],
+        )
+        hinge = JointEdge(
+            eid="j_lid",
+            pair=("chest_base.p0", "chest_lid.p0"),
+            joint_type="revolute",
+            axis=np.array([0.0, -1.0, 0.0]),
+            anchor=np.array([-0.075, 0.0, 0.083]),
+            limits=(0.0, 1.85),
+            damping_belief=GaussianParam(0.06, 0.01),
+            static_friction_belief=GaussianParam(0.05, 0.01),
+        )
+        return NuxelWorld(field=PhysicsField(gravity_mps2=(0.0, 0.0, -9.81)), bodies=[table, chest, lid], interactions=[hinge])
+
     # lunar_desk
     cargo = NuxelBody(
         "lunar_cargo",
@@ -178,10 +251,19 @@ def edit_world(
             for p in body.nuxels:
                 p.pos = np.asarray(p.pos, dtype=float) + delta
         if mass is not None and solids:
-            per_m = float(mass) / len(solids)
-            for p in solids:
-                rel = p.belief.mass_kg.relative_uncertainty()
-                p.belief.mass_kg = GaussianParam(per_m, per_m * rel)
+            # Scale per-nuxel masses proportionally to preserve exact heterogeneous CoM!
+            old_total = sum(max(float(p.belief.mass_kg.mean), 0.0) for p in solids)
+            if old_total > 1e-9:
+                ratio = float(mass) / old_total
+                for p in solids:
+                    m_new = float(p.belief.mass_kg.mean) * ratio
+                    rel = p.belief.mass_kg.relative_uncertainty()
+                    p.belief.mass_kg = GaussianParam(m_new, m_new * rel)
+            else:
+                per_m = float(mass) / len(solids)
+                for p in solids:
+                    rel = p.belief.mass_kg.relative_uncertainty()
+                    p.belief.mass_kg = GaussianParam(per_m, per_m * rel)
         for p in body.nuxels:
             if friction is not None:
                 rel = p.belief.friction.relative_uncertainty()
@@ -309,6 +391,9 @@ def _attach_world_convenience_methods() -> None:
     NuxelWorld.to_blender_script = lambda self, **kw: compile_to_blender_script(self, **kw)
     NuxelWorld.export_mesh = lambda self, output_path, u_res=32, v_res=20: export_to_mesh(self, output_path, u_res=u_res, v_res=v_res)
     NuxelWorld.simulate = simulate_world
+    NuxelWorld.epistemic_frontier = epistemic_frontier
+    NuxelWorld.plan_safe_probe = plan_safe_probe
+    NuxelWorld.ingest_interaction = ingest_interaction
 
 
 _attach_world_convenience_methods()
