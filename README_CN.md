@@ -10,10 +10,38 @@
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
 [![Bench-Interact v2.13](https://img.shields.io/badge/Bench--Interact-100%25%20%E5%AE%89%E5%85%A8%20%7C%20334%20B%20%7C%200%20%E5%A4%96%E6%8C%82-059669.svg)](experiments/run_v20_bench_interact.py)
 [![Audit](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%8E%E5%AE%A1%E8%AE%A1-93%2F93%20Linux%20%E9%80%9A%E8%BF%87%20%7C%20Astra%20R17%20APPROVE-10b981.svg)](tests/test_v20_interaction_native.py)
-[![Project Page](https://img.shields.io/badge/%E9%A1%B9%E7%9B%AE%E4%B8%BB%E9%A1%B5-docs%2Findex.html-f472b6.svg)](docs/index.html)
+[![Project Page](https://img.shields.io/badge/%E4%BA%A4%E4%BA%92%E9%A1%B9%E7%9B%AE%E4%B8%BB%E9%A1%B5-olicy666.github.io%2FNuxel-f472b6.svg)](https://olicy666.github.io/Nuxel/)
 [![English README](https://img.shields.io/badge/Docs-English-fbbf24.svg)](README.md)
 
+<p>
+  <a href="https://olicy666.github.io/Nuxel/"><strong>&#x1F310; 点击打开交互式项目主页（场景级 PBR ↔ X 光拉幕对比 + 实时 3D 基元交互实验室）</strong></a>
+</p>
+
 </div>
+
+---
+
+<div align="center">
+  <img src="docs/assets/hero4_scene_workbench.gif" width="96%" alt="场景级 11 物体 Nuxel v2.0 物理工作台：写实 Cycles PBR 与 X 光物理大脑实时切换 + 真实 MuJoCo 4.1.0 仿真" />
+  <br/>
+  <em><strong>场景级多物体物理工作台 —— 完整 11 个物体、18 个基元、3 条交互约束仅用 <code>2,361 字节</code> 唯一规范 Token 流表达（精确 Qwen3-VL <code>2,228 BPE</code> · 真实 MuJoCo 4.1.0 <code>10,035 steps/s</code>）。</strong><br/>前往 <a href="https://olicy666.github.io/Nuxel/">交互项目主页</a> 亲手拖动分屏拉幕与 3D 基元对比实验室：Barr 锥形弯柄真开口空心杯内稳稳盛着 2 颗彩色弹珠、红陶空心碗内嵌黄铜球、双层铰链木盒自动旋转打开 <code>42.4&deg;</code>、桦木空心抽屉滑出阳极氧化机柜 <code>120.0 mm</code>、砂岩盲盒内部隐藏钨钢偏心配重（质心偏移 <code>+48.5 mm</code>）、弹性冰球反弹 <code>43.1 mm</code> 后滑过局部湿油斑（<code>&mu;=0.05</code>）。</em>
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/assets/fig27_nuxel_v20_scene_workbench.png" width="96%" alt="场景级写实 PBR 外观与像素级对齐的 Nuxel v2.0 物理大脑 X 光并排展示" />
+</div>
+
+### 一个 Nuxel 基元到底和点云、3DGS 高斯、Mesh、URDF 有什么本质区别？
+
+| 3D 表征的最小基元 | 单个元素编码了什么？ | 内外之分与真开口空腔 | 隐藏物性、关节与不确定性 | 单物体体量 / 大模型可读性 |
+|---|---|---|---|---|
+| **点云 Point** (`x,y,z,rgb`) | 无面积、无体积的离散表面采样点 | ❌ 无内外拓扑，无法表达空心壁厚 | ❌ 无任何质量、摩擦、关节 | ~336 KiB / 4k 点 *（大模型无法直接读写）* |
+| **3DGS 高斯椭球** (`μ,Σ,α,SH`) | 面向渲染的半透明辐射场椭球 | ❌ 软密度外壳（空腔代理精度仅 `29.7%`） | ❌ 仅视觉外观，无物理参数 | ~784 KiB / 4k SH0 椭球 *（完整 SH3 约 `4.2×`）* |
+| **三角网格 Mesh / GLB** | 无序的 `(顶点, 三角面)` 多边形汤 | ⚠️ 需外部 BVH 射线求交（SDF 慢 `311×–1,250×`） | ❌ 只有几何外壳，无物性/不确定性 | 68.9–270.8 KiB *（拓扑不唯一）* |
+| **URDF / MJCF XML** | 手工编写的刚体连杆与惯性 XML 标签 | ❌ 基元导出丢弃 `47/47` 空心 CSG 内腔 | ⚠️ 静态点估计；无屈服上限、不确定性与局部油斑 | `1.9–3.2 KiB`（VLM 生成多耗 **`2.87×`** Token） |
+| **Nuxel 基元（`P + D + M + JP + SP`）** | **1 个可变形超二次曲面（`ε₁,ε₂,taper,bend`）+ CSG `sign∈{+1,-1}` + 解析 SDF + `(m,μ,k,F_yield,e)` + `±σ` 信念 + 关节 + 局部斑块** | **✅ 解析隐式场 `F(x)=0`、`100%` 空心 CSG 与真开口多壁面 MuJoCo 碰撞（速度仅 `-3.39%`）** | **✅ 原生承载质量、偏心质心、压溃上限、恢复系数、铰链/滑轨 `JP`、油斑 `SP` 与 CBF `TokenPatch` 增量补丁** | **约 `110 B`/基元 · `334 B`/任务 · 整张 11 物体场景仅 `2,361 B`（`1.0×`）** |
 
 ---
 
@@ -125,6 +153,8 @@
 ## 三行代码快速上手
 
 ```bash
+git clone https://github.com/olicy666/Nuxel.git
+cd Nuxel
 pip install -e ".[sim,playground]"
 ```
 
@@ -166,9 +196,9 @@ nuxel playground --port 7860   # 启动 Gradio 交互工作台
 - **物理规范化是规模化生死开关**：杂乱桌面 `K=6` 多物体下，规范化 **`97.0%`** vs 无规范化 **`2.0%`**（`+95.0 pp`）；样本效率下界 **`>5.20×–9.0×`**。
 - **连续十进制碾压离散黑盒码本**：域外带噪物理反演上 `FullDecimal` 达 **`93.0%`**（触及 `93/100` 观测商 Bayes Oracle 上限），且比 `CompactJSON` 训练快 **`1.43×–1.56×`**；10-bit 离散码本全线 **`0.0%`** 且出现域外反缩放。
 - **v1.0.2 单卡 GPU 实证（附独立对抗审计诚实边界）**：
-  - **`RGB → Qwen3-VL-4B → Nuxel vs URDF XML`（`N=2,400` 同图/LoRA/顺序，两者均 `100%` 语法合法、`0` 截断）***：在 **URDF 原生子集**（场景均值 `Pos<25 mm, Ext<15 mm`、全物体 `<mass> <5%`、MuJoCo 静止稳定）上，**Nuxel `95.0% / 96.0%` vs URDF `65.0% / 68.0%`**（`+30/+28 pp`, McNemar $p < 1.95\times 10^{-6}$；去掉稳定性指标后仍为 `97%/66%` 与 `99%/69%`），3D 定位误差 **`15.30/12.94 mm` vs `20.41/22.10 mm`**（`-25%/-41%`, Wilcoxon $p < 1.49\times 10^{-4}$）；`S_full_vis` **`76.0% / 77.0%` vs `0.0%`**（结构性：`load_from_urdf` 缺省重力 `-9.81` 致重力门槛 `0/100`，且严格 `S_strict` 两组均为 `0%`）；生成少 `2.76×–2.78×` token（`328 vs 908–910`），批量推理 `13.9/13.4 s (bs=8) vs 24.1 s (bs=4)`，固定长度 `bs=1` 墙钟解码快 **`3.65×`**（`16.24 s vs 59.33 s`；训练墙钟 `50.32 min vs 40.82 min`，显存 `11.63 vs 14.05 GiB`）。*审计披露：首轮 URDF 组使用了较短系统提示并保留了历史 `"Physel-3D"` 用户前缀，已改为完全共享中立提示待空闲 GPU 重跑。*
+  - **`RGB → Qwen3-VL-4B → Nuxel vs URDF XML` 首轮对决（`N=2,400`，`100%` 语法合法、`0` 截断）***：URDF 原生子集 **Nuxel `95.0% / 96.0%` vs URDF `65.0% / 68.0%`**（`+30/+28 pp`, McNemar $p < 1.95\times 10^{-6}$），固定长度 `bs=1` 解码快 **`3.65×`**（`16.24 s vs 59.33 s`）。*（已由上方共享中立前缀的 Stage 2 (`2A`) 干净重跑全面替代：**`96.0%/97.0%` vs `57.0%/54.0%`**，`Solid-Only 56` `94.6%/96.4%` vs `62.5%`。）*
   - **文本输入 `K=8` 零样本外推（`v10_4B_mo_anchored_N4000`，仅训 `K≤6` 共 4,000 场景）**：内联空间锚点 `J` 将逐样本对齐的 `K=8` 整场成功率从 **`15.0%` 拉升至 `89.0%`**（**`+74.0 pp`**, McNemar `75–1`, $p=2.04\times 10^{-21}$；全套 500 场景 **`82.2% → 97.0%`**, $p=7.61\times 10^{-19}$；纯 SI `K=8` 达 **`96.0%`**），`body_pair_mismatch` 从 **`80/100` 清零至 `0/100`**。*范围披露：该测试集全部 `83/100` 条 `K=8` 关节共享固定桌面父节点 `b0 (0,0,-0.05)` 平动 `+X`，多层/旋转关节外推待后续验证。*
-  - **17.8 分钟抗先验巩固（`v10_4B_mm_grounded_v1`，仅用训练集 `1,360` 洁净 + `240` 干扰呈像）†**：`RGB-Shuffle-100` 图像追踪 **`89.0% → 100.0%`**（$p=9.8\times 10^{-4}$）、物体数匹配 **`85.0% → 100.0%`**、严格 `<25 mm` **`82.0% → 99.0%`**（$p=7.6\times 10^{-5}$），PosMAE **`2.58/2.64 → 2.44/2.41 mm`**、`Color-Perm` 漂移 `1.90 → 1.56 mm`、`MM-SI` 严格 `S_full` `57% → 67%`、`Binding-Swap-48` 保持 `100%`。*审计披露：50/50 数量失配干扰属面向 `RGB-Shuffle` 干预族的合法训练适应；首轮代码中发现 `17/240` 条干扰样本存在颜色索引错配（占总呈像 `1.06%`），现已用 3D Hungarian 匹配与严格断言修复待重跑。*
+  - **首轮 17.8 分钟抗先验巩固（`v10_4B_mm_grounded_v1`）†**：`RGB-Shuffle-100` 追踪 **`89.0% → 100.0%`**（$p=9.8\times 10^{-4}$）、PosMAE **`2.58/2.64 → 2.44/2.41 mm`**。*（首轮 `17/240` 干扰样本颜色索引错配已用 3D Hungarian 匹配与断言彻底修复，并在上方 Stage 1 (`2B`) 完成干净重跑：**`100.0%` `S_joint_full_vis`**、**`2.43/2.44 mm` PosMAE**、**`100.0%` `RGB-Shuffle`**、**`48/48` `Binding-Swap`**。）*
 
 <div align="center">
   <img src="docs/assets/fig23_nuxel_v10_gpu_showdown.png" width="96%" alt="Nuxel v1.0.2 单卡 GPU 正面对决、K=8 空间锚点外推与抗先验视觉巩固图" />

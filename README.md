@@ -10,10 +10,38 @@
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
 [![Bench-Interact v2.13](https://img.shields.io/badge/Bench--Interact-100%25%20Safe%20%7C%20334%20B%20%7C%200%20Sidecars-059669.svg)](experiments/run_v20_bench_interact.py)
 [![Audit](https://img.shields.io/badge/Tests-93%2F93%20Linux%20Pass%20%7C%20Astra%20R17%20APPROVE-10b981.svg)](tests/test_v20_interaction_native.py)
-[![Project Page](https://img.shields.io/badge/Project%20Page-docs%2Findex.html-f472b6.svg)](docs/index.html)
+[![Project Page](https://img.shields.io/badge/Interactive%20Project%20Page-olicy666.github.io%2FNuxel-f472b6.svg)](https://olicy666.github.io/Nuxel/)
 [![中文文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-fbbf24.svg)](README_CN.md)
 
+<p>
+  <a href="https://olicy666.github.io/Nuxel/"><strong>&#x1F310; Live Interactive Project Page (Split-Screen X-Ray Slider + Live 3D Primitive Lab)</strong></a>
+</p>
+
 </div>
+
+---
+
+<div align="center">
+  <img src="docs/assets/hero4_scene_workbench.gif" width="96%" alt="Scene-Level 11-Body Nuxel v2.0 Workbench: Photorealistic Cycles PBR to Physical Brain X-Ray Wipe + Live MuJoCo 4.1.0 Simulation" />
+  <br/>
+  <em><strong>Scene-Level Multi-Object Workbench — Entire 11-Body, 18-Primitive, 3-Interaction Scene in One <code>2,361-Byte</code> Canonical Token Stream (<code>2,228</code> Exact Qwen3-VL BPE Tokens · <code>10,035 steps/s</code> in Real MuJoCo 4.1.0).</strong><br/>Live interactive split-screen slider &amp; 3D Primitive Comparison Lab on the <a href="https://olicy666.github.io/Nuxel/">Project Page</a>: Barr-tapered bent-handle hollow ceramic mug holding 2 glossy marbles inside its true open CSG cavity, terracotta bowl + brass orb, 2-hop hinged wooden chest opening <code>42.4&deg;</code>, hollow birch drawer sliding <code>120.0 mm</code> out of an anodized cabinet, sandstone box with hidden tungsten ballast (<code>+48.5 mm</code> shifted CoM), and an elastomer puck bouncing <code>43.1 mm</code> onto a wet oil patch (<code>&mu;=0.05</code>).</em>
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/assets/fig27_nuxel_v20_scene_workbench.png" width="96%" alt="Side-by-Side Scene-Level PBR vs Pixel-Aligned Nuxel v2.0 Physical Brain X-Ray" />
+</div>
+
+### How a Nuxel Primitive Differs from Points, 3DGS Splats, Meshes &amp; URDF
+
+| Primitive Element | What One Element Encodes | Inside / Outside &amp; Open Cavities | Hidden Physics, Joints &amp; Uncertainty | Per-Object Token / Byte Budget |
+|---|---|---|---|---|
+| **Point Cloud** (`(x,y,z,rgb)`) | Zero-volume surface sample | ❌ No watertight interior or cavity topology | ❌ None (external skin only) | ~336 KiB / 4k pts *(unreadable by LLMs)* |
+| **3DGS Gaussian** (`μ,Σ,α,SH`) | Radiance ellipsoid for rendering | ❌ Soft view-dependent density (`29.7%` cavity proxy) | ❌ None (appearance only) | ~784 KiB / 4k SH0 splats *(~4.2× for SH3)* |
+| **Triangle Mesh / GLB** | Soup of `(v, f)` polygons | ⚠️ Requires BVH ray-casting (`311×–1,250×` slower SDF) | ❌ Geometry only; no material/joint/belief state | 68.9–270.8 KiB *(non-canonical topology)* |
+| **URDF / MJCF XML** | Hand-authored rigid link + inertial tags | ❌ Primitive export drops `47/47` CSG cavities | ⚠️ Static point values; no uncertainty, yield, or patches | `1.9–3.2 KiB` (`2.87×` longer VLM tokens) |
+| **Nuxel Primitive (`P + D + M + JP + SP`)** | **1 deformed superquadric (`ε₁,ε₂,taper,bend`) + CSG `sign∈{+1,-1}` + analytical SDF + `(m,μ,k,F_yield,e)` + `±σ` belief + joints + patches** | **✅ Exact analytical `F(x)=0`, `100%` hollow CSG &amp; true multi-wall MuJoCo collision (`-3.39%` speed cost)** | **✅ Native mass, eccentric CoM, yield limit, restitution, hinge/slider `JP`, oil patches `SP` &amp; CBF `TokenPatch` diffs** | **`~110 B` / primitive · `334 B` / task · `2,361 B` for entire 11-body scene (`1.0×`)** |
 
 ---
 
@@ -129,6 +157,8 @@ Measured on Linux x86\_64 (Python `3.11.16`, MuJoCo `4.1.0`, Trimesh `4.5.1`, ex
 ## 3-Line Quickstart
 
 ```bash
+git clone https://github.com/olicy666/Nuxel.git
+cd Nuxel
 pip install -e ".[sim,playground]"
 ```
 
@@ -181,9 +211,9 @@ Audited across independent adversarial rounds (zero-leakage SHA-256 verification
 | **Canonicalization Multiplies Efficiency (`H1, H6`)** | Cluttered `K = 6` multi-object success: **`97.0%` Canon vs `2.0%` Non-Canon** (`+95.0 pp`). Text `Noisy15`: `95.0% vs 74.0%` (right-censored sample efficiency lower bounds: **`>5.19×`** at `90%`, **`>9.0×`** at `80%`). |
 | **Decimal Tokens vs Discrete Codebook (`H2`)** | `UnseenIrregDx` OOD physics: **`93.0%` FullDecimal** (matching the `93/100` observed-quotient Bayes Oracle ceiling; raw GT `99/100`, FullDecimal GT `97/100`) vs **`0.0%` Opaque10** (OOD inverse scaling: `val_ood_nll 0.285 -> 0.473`). |
 | **Training Throughput vs CompactJSON** | Comparable accuracy to canonical CompactJSON (`95% vs 94%` on `10.8k Noisy15`) while training **`1.43×–1.56×` faster** (`81.1 min vs 115.7 min` at `N=10.8k`). |
-| **v1.0.2 Single-GPU URDF Pipeline Comparison (`N=2,400`)*** | Same images/LoRA/order (`100%` syntax valid, `0` trunc): on the **URDF-native subset** (scene-mean `Pos<25mm, Ext<15mm`, all-obj `Mass<5%`, MuJoCo stable), **Nuxel `95.0% / 96.0%` vs URDF `65.0% / 68.0%`** (`+30/+28 pp`, McNemar `33–3`/`32–4`, $p < 1.95\times 10^{-6}$; without stability `97%/66%` & `99%/69%`), PosMAE **`15.30/12.94 vs 20.41/22.10 mm`** (`-25%/-41%`, Wilcoxon $p < 1.49\times 10^{-4}$), `S_full_vis` `76–77% vs 0%` *(structural: default URDF import lacks gravity/material tags; `S_strict=0%` both)*, `2.76×–2.78×` fewer gen tokens (`328 vs 908–910`), batched infer `13.9/13.4 s/w (bs=8) vs 24.1 s/w (bs=4)`, fixed-len `bs=1` decode **`16.24 s vs 59.33 s` (`3.65×`)**; wall-clock train `50.32 vs 40.82 min`, VRAM `11.63 vs 14.05 GiB`. *(Caveat: URDF arm used a shorter system prompt & legacy `"Physel-3D"` user prefix; unified prompt re-run fixed in `run_v10_urdf_head2head.py`.)* |
+| **v1.0.2 Initial URDF Pipeline Comparison (`N=2,400`)*** | Same images/LoRA/order (`100%` syntax valid, `0` trunc): on the **URDF-native subset**, **Nuxel `95.0% / 96.0%` vs URDF `65.0% / 68.0%`** (`+30/+28 pp`, McNemar `33–3`/`32–4`, $p < 1.95\times 10^{-6}$), PosMAE **`15.30/12.94 vs 20.41/22.10 mm`**, fixed-len `bs=1` decode **`16.24 s vs 59.33 s` (`3.65×`)**. *(Superseded by the clean shared-neutral-prefix Stage 2 (`2A`) re-run above: **`96.0%/97.0%` vs `57.0%/54.0%`**, `Solid-Only 56` `94.6%/96.4%` vs `62.5%`.)* |
 | **v1.0.2 Inline Spatial-Anchor Joints (Text `K=8` Zero-Shot)** | Replacing ordinal `EJ` footer pointers with inline `J anchor_xyz` (`full_decimal_anchored`, identical text `K≤6, N=4,000` train, `0` `K=8` train) lifts **text-input `K=8` `S_joint_full` from `15.0% -> 89.0%`** (**`+74.0 pp`**, McNemar `75–1`, $p=2.04\times 10^{-21}$; `96.0%` pure SI / `87.0%` pure Hard), eliminating `body_pair_mismatch` **`80/100 -> 0/100`** (`97.0%` overall across 500 worlds vs `82.2%`, $p=7.61\times 10^{-19}$). *(Scope: all `83/100` `K=8` joints share fixed-table parent `b0 (0,0,-0.05)` prismatic `+X`; multi-parent/revolute extrapolation remains future work.)* |
-| **v1.0.2 Anti-Prior MM Consolidation (`17.8 min` on 1×4090)†** | Train-only consolidation on v0.7 `4B MM 9.6k` (`1,360` clean + `240` matched/mismatched-count RGB distractors = `1,600` presentations over `1,556` unique image indices) lifts **`RGB-Shuffle-100` to `100.0%` tracking (`89% -> 100%`, $p=9.8\times 10^{-4}$), `100.0%` count match (`85% -> 100%`), `99.0%` strict `<25 mm` (`82% -> 99%`, $p=7.6\times 10^{-5}$)** while improving PosMAE (`2.58/2.64 -> 2.44/2.41 mm`), Color-Perm drift (`1.90 -> 1.56 mm`), and `MM-SI` strict mm `S_full` (`57% -> 67%`), preserving `100%` Binding-Swap. *(Caveats: 50/50 count-distractor augmentation matches the `RGB-Shuffle` intervention family; initial run had `17/240` distractor color-index mismatches = `1.06%` of presentations — fixed via 3D Hungarian matching & assertions in `run_v10_milestone1.py` for clean re-run.)* |
+| **v1.0.2 Initial Anti-Prior MM Consolidation (`17.8 min` on 1×4090)†** | Train-only consolidation on v0.7 `4B MM 9.6k` lifted **`RGB-Shuffle-100` to `100.0%` tracking (`89% -> 100%`, $p=9.8\times 10^{-4}$)** and `PosMAE 2.58/2.64 -> 2.44/2.41 mm`. *(Initial `17/240` distractor color-index bug fixed via 3D Hungarian matching & cleanly re-run in Stage 1 (`2B`) above: **`100.0%` `S_joint_full_vis`**, **`2.43/2.44 mm` PosMAE**, **`100.0%` `RGB-Shuffle`**, **`48/48` `Binding-Swap`**.)* |
 
 <div align="center">
   <img src="docs/assets/fig23_nuxel_v10_gpu_showdown.png" width="96%" alt="Nuxel v1.0.2 Single-GPU Showdown: URDF Head-to-Head, K=8 Spatial Anchors, and Anti-Prior Grounding" />

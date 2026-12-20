@@ -3,177 +3,330 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nuxel — Language-Native 3D World Representation for Physical AI</title>
+  <title>Nuxel v2.0 — Interaction-Native 3D World Representation for Physical AI</title>
+  <meta name="description" content="Appearance belongs to 3DGS. Simulation belongs to MuJoCo. Nuxel is the canonical, active-probing physical brain in between." />
   <style>
     :root {
-      --bg: #070b14;
-      --bg2: #0d1424;
-      --card: rgba(17, 25, 44, 0.78);
-      --border: rgba(148, 163, 184, 0.18);
+      --bg: #050914;
+      --bg2: #0a1120;
+      --bg3: #0f182c;
+      --card: rgba(13, 21, 38, 0.84);
+      --border: rgba(148, 163, 184, 0.16);
+      --border-hi: rgba(56, 189, 248, 0.42);
       --text: #e2e8f0;
       --muted: #94a3b8;
       --cyan: #38bdf8;
       --teal: #2dd4bf;
       --emerald: #34d399;
       --amber: #fbbf24;
+      --orange: #fb923c;
       --pink: #f472b6;
       --red: #f87171;
+      --violet: #a78bfa;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
     body {
       font-family: var(--sans);
       background:
-        radial-gradient(900px 500px at 15% -5%, rgba(56, 189, 248, 0.16), transparent 65%),
-        radial-gradient(800px 480px at 85% 5%, rgba(45, 212, 191, 0.12), transparent 60%),
+        radial-gradient(1100px 620px at 14% -8%, rgba(56, 189, 248, 0.16), transparent 62%),
+        radial-gradient(900px 540px at 88% 4%, rgba(20, 184, 166, 0.14), transparent 58%),
+        radial-gradient(800px 500px at 50% 42%, rgba(124, 58, 237, 0.06), transparent 65%),
         var(--bg);
       color: var(--text);
-      line-height: 1.6;
+      line-height: 1.62;
+      overflow-x: hidden;
     }
     a { color: var(--cyan); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    code { font-family: var(--mono); font-size: 0.88em; background: rgba(56, 189, 248, 0.10); padding: 1px 6px; border-radius: 5px; color: #bae6fd; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+
+    /* Sticky Navbar */
     nav {
-      position: sticky; top: 0; z-index: 40;
-      backdrop-filter: blur(14px);
-      background: rgba(7, 11, 20, 0.82);
+      position: sticky; top: 0; z-index: 60;
+      backdrop-filter: blur(16px);
+      background: rgba(5, 9, 20, 0.84);
       border-bottom: 1px solid var(--border);
     }
-    .nav-in {
-      display: flex; align-items: center; justify-content: space-between;
-      height: 60px;
+    .nav-in { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 16px; }
+    .brand {
+      font-weight: 850; font-size: 1.18rem; letter-spacing: 0.01em; color: #fff;
+      display: flex; align-items: center; gap: 10px; white-space: nowrap;
     }
-    .brand { font-weight: 800; font-size: 1.15rem; letter-spacing: 0.02em; color: #fff; display: flex; align-items: center; gap: 10px; }
-    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--cyan), var(--emerald)); box-shadow: 0 0 12px var(--cyan); }
-    .nav-links { display: flex; gap: 22px; font-size: 0.9rem; color: var(--muted); }
-    .nav-links a { color: var(--muted); }
+    .brand-dot {
+      width: 11px; height: 11px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--cyan), var(--emerald));
+      box-shadow: 0 0 14px var(--cyan);
+    }
+    .ver-pill {
+      font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14); border: 1px solid rgba(52, 211, 153, 0.35); color: var(--emerald);
+    }
+    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 0.88rem; }
+    .nav-links a { color: var(--muted); transition: color 0.15s; }
     .nav-links a:hover { color: #fff; text-decoration: none; }
+    .nav-gh {
+      padding: 6px 13px; border-radius: 8px; font-weight: 650;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #fff !important;
+    }
+    @media (max-width: 860px) { .nav-links a:not(.nav-gh) { display: none; } }
 
     /* Hero */
-    header.hero { padding: 72px 0 42px; text-align: center; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 6px 14px; border-radius: 999px;
-      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3);
-      color: var(--cyan); font-size: 0.82rem; font-weight: 600; margin-bottom: 20px;
+    header.hero { padding: 58px 0 38px; text-align: center; }
+    .eyebrow {
+      display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+      padding: 6px 15px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.30);
+      color: var(--cyan); font-size: 0.80rem; font-weight: 650; margin-bottom: 18px;
     }
     h1 {
-      font-size: clamp(2.3rem, 5vw, 3.8rem); font-weight: 850; line-height: 1.1;
+      font-size: clamp(2.15rem, 4.6vw, 3.65rem); font-weight: 860; line-height: 1.09;
       letter-spacing: -0.03em; margin-bottom: 18px;
-      background: linear-gradient(120deg, #ffffff 10%, #bae6fd 55%, #5eead4 100%);
+      background: linear-gradient(120deg, #ffffff 8%, #bae6fd 52%, #5eead4 96%);
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .tagline {
-      max-width: 780px; margin: 0 auto 28px;
-      font-size: 1.12rem; color: var(--muted);
+      max-width: 860px; margin: 0 auto 26px; font-size: 1.06rem; color: var(--muted);
     }
-    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 42px; }
+    .tagline strong { color: #f1f5f9; }
+    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 11px; margin-bottom: 34px; }
     .btn {
       display: inline-flex; align-items: center; gap: 8px;
-      padding: 11px 20px; border-radius: 10px; font-weight: 650; font-size: 0.92rem;
-      border: 1px solid var(--border); background: var(--card); color: #fff;
-      transition: transform 0.15s ease, border-color 0.15s ease;
+      padding: 10px 18px; border-radius: 10px; font-weight: 650; font-size: 0.90rem;
+      border: 1px solid var(--border); background: var(--card); color: #fff; cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
     }
-    .btn:hover { transform: translateY(-1px); border-color: var(--cyan); text-decoration: none; }
+    .btn:hover { transform: translateY(-1px); border-color: var(--cyan); text-decoration: none; box-shadow: 0 8px 26px rgba(56, 189, 248, 0.15); }
     .btn-primary {
       background: linear-gradient(135deg, #0284c7, #0d9488);
-      border-color: rgba(56, 189, 248, 0.5);
+      border-color: rgba(56, 189, 248, 0.55);
     }
 
-    /* KPI Strip */
+    /* Scene Split-Screen Wipe Slider (3DGS-style Hero Showcase!) */
+    .wipe-shell {
+      background: #020617; border: 1px solid rgba(56, 189, 248, 0.30); border-radius: 18px;
+      overflow: hidden; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.62);
+      margin-bottom: 24px; text-align: left;
+    }
+    .wipe-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 9;
+      overflow: hidden; user-select: none; touch-action: none; cursor: ew-resize;
+      background: #050a14;
+      --split: 50%;
+    }
+    .wipe-stage img {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+      pointer-events: none; display: block;
+    }
+    .wipe-top {
+      clip-path: inset(0 0 0 var(--split));
+    }
+    .wipe-line {
+      position: absolute; top: 0; bottom: 0; left: var(--split);
+      width: 2.5px; background: #38bdf8;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.95), 0 0 6px #fff;
+      transform: translateX(-50%); pointer-events: none; z-index: 6;
+    }
+    .wipe-handle {
+      position: absolute; top: 50%; left: var(--split);
+      transform: translate(-50%, -50%);
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(7, 15, 32, 0.92);
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.65);
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 800; font-size: 15px; letter-spacing: -1px;
+      pointer-events: none; z-index: 7;
+    }
+    .wipe-badge {
+      position: absolute; top: 14px; z-index: 5;
+      padding: 6px 12px; border-radius: 8px; font-size: 0.78rem; font-weight: 700;
+      backdrop-filter: blur(10px); pointer-events: none;
+    }
+    .wipe-badge.left { left: 14px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(226, 232, 240, 0.25); color: #f8fafc; }
+    .wipe-badge.right { right: 14px; background: rgba(7, 25, 48, 0.84); border: 1px solid rgba(56, 189, 248, 0.55); color: #7dd3fc; }
+    .wipe-hint {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      padding: 5px 12px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+      background: rgba(5, 9, 20, 0.76); border: 1px solid rgba(148, 163, 184, 0.28);
+      color: #e2e8f0; backdrop-filter: blur(8px); pointer-events: none; z-index: 5;
+    }
+    .wipe-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 13px 18px; background: var(--bg2); border-top: 1px solid var(--border);
+      font-size: 0.84rem; color: var(--muted);
+    }
+    .wipe-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .mini-btn {
+      padding: 5px 11px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--bg3); color: #e2e8f0; font-size: 0.78rem; font-weight: 650; cursor: pointer;
+    }
+    .mini-btn:hover, .mini-btn.active { border-color: var(--cyan); color: var(--cyan); background: rgba(56, 189, 248, 0.12); }
+
+    /* Collapsible live scene token drawer */
+    details.scene-tok {
+      border-top: 1px solid var(--border); background: #070d1a;
+    }
+    details.scene-tok summary {
+      padding: 11px 18px; cursor: pointer; font-size: 0.84rem; font-weight: 650; color: var(--teal);
+      list-style: none; display: flex; align-items: center; justify-content: space-between;
+    }
+    details.scene-tok summary::-webkit-details-marker { display: none; }
+    details.scene-tok pre {
+      padding: 14px 18px 18px; font-family: var(--mono); font-size: 0.76rem; line-height: 1.5;
+      color: #cbd5e1; overflow-x: auto; border-top: 1px solid var(--border); background: #040812;
+    }
+
+    /* KPI Grid */
     .kpi-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px; margin: 0 auto 48px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+      gap: 13px; margin: 28px 0 18px;
     }
     .kpi {
       background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-      padding: 18px 20px; text-align: left;
+      padding: 16px 18px; text-align: left;
     }
-    .kpi-val { font-size: 1.85rem; font-weight: 800; color: #fff; line-height: 1.15; }
+    .kpi-val { font-size: 1.72rem; font-weight: 850; color: #fff; line-height: 1.15; }
     .kpi-val span { color: var(--emerald); }
-    .kpi-lbl { font-size: 0.82rem; color: var(--muted); margin-top: 6px; }
+    .kpi-lbl { font-size: 0.80rem; color: var(--muted); margin-top: 6px; }
 
     /* Sections */
-    section { padding: 54px 0; border-top: 1px solid var(--border); }
-    h2 { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 10px; color: #fff; }
-    .sec-sub { color: var(--muted); margin-bottom: 26px; max-width: 760px; }
+    section { padding: 56px 0; border-top: 1px solid var(--border); }
+    h2 { font-size: 1.72rem; font-weight: 820; letter-spacing: -0.02em; margin-bottom: 8px; color: #fff; }
+    .sec-sub { color: var(--muted); margin-bottom: 24px; max-width: 840px; font-size: 0.96rem; }
 
-    /* Video Switcher */
-    .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
-    .tab-btn {
-      padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border);
-      background: var(--bg2); color: var(--muted); font-weight: 600; font-size: 0.88rem; cursor: pointer;
+    /* Interactive 3D Primitive Lab */
+    .lab-grid {
+      display: grid; grid-template-columns: 1.28fr 1fr; gap: 18px; align-items: stretch;
     }
-    .tab-btn.active { background: rgba(56, 189, 248, 0.15); border-color: var(--cyan); color: #fff; }
+    @media (max-width: 920px) { .lab-grid { grid-template-columns: 1fr; } }
+    .canvas-card {
+      background: radial-gradient(circle at 50% 42%, #0e1c36 0%, #050a16 80%);
+      border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 16px;
+      overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
+    }
+    .lab-modes {
+      display: flex; flex-wrap: wrap; gap: 7px; padding: 12px 14px;
+      background: rgba(8, 14, 28, 0.92); border-bottom: 1px solid var(--border);
+    }
+    .mode-btn {
+      padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg3); color: var(--muted); font-size: 0.80rem; font-weight: 700; cursor: pointer;
+    }
+    .mode-btn.active { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); color: #fff; }
+    .mode-btn.warn.active { background: rgba(251, 146, 60, 0.16); border-color: var(--orange); color: #fed7aa; }
+    .canvas-wrap { position: relative; flex: 1; min-height: 410px; cursor: grab; touch-action: none; }
+    .canvas-wrap:active { cursor: grabbing; }
+    #prim-canvas { width: 100%; height: 100%; display: block; }
+    .canvas-hud {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; gap: 10px;
+    }
+    .hud-pill {
+      padding: 5px 10px; border-radius: 7px; font-family: var(--mono); font-size: 0.74rem; font-weight: 700;
+      background: rgba(5, 10, 22, 0.80); border: 1px solid var(--border); color: #e2e8f0;
+      backdrop-filter: blur(8px);
+    }
+    .canvas-foot {
+      padding: 10px 14px; background: rgba(8, 14, 28, 0.92); border-top: 1px solid var(--border);
+      font-family: var(--mono); font-size: 0.76rem; color: #7dd3fc; overflow-x: auto; white-space: pre;
+    }
+    .ctrl-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 18px 20px; display: flex; flex-direction: column; gap: 13px;
+    }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .slider-row { display: grid; grid-template-columns: 118px 1fr 56px; align-items: center; gap: 10px; font-size: 0.82rem; }
+    .slider-row label { color: #cbd5e1; font-weight: 600; }
+    .slider-row input[type="range"] { accent-color: var(--cyan); width: 100%; cursor: pointer; }
+    .slider-val { font-family: var(--mono); text-align: right; color: var(--cyan); font-weight: 700; font-size: 0.79rem; }
+    .toggle-row { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
+    .chk-pill {
+      display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 8px;
+      background: var(--bg3); border: 1px solid var(--border); font-size: 0.80rem; font-weight: 650; cursor: pointer;
+    }
+    .chk-pill input { accent-color: var(--teal); cursor: pointer; }
+    .diff-panel {
+      margin-top: 4px; padding: 12px 14px; border-radius: 10px;
+      background: rgba(5, 10, 22, 0.85); border: 1px solid var(--border); font-size: 0.82rem;
+    }
+    .diff-panel h4 { color: #fff; font-size: 0.88rem; margin-bottom: 6px; }
+    .diff-list { list-style: none; display: grid; gap: 4px; }
+    .diff-list li { color: #cbd5e1; }
+
+    /* Video Gallery */
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--bg2); color: var(--muted); font-weight: 650; font-size: 0.84rem; cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(56, 189, 248, 0.16); border-color: var(--cyan); color: #fff; }
     .video-stage {
       background: #020617; border: 1px solid var(--border); border-radius: 16px;
-      overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
     }
-    .video-stage video { width: 100%; display: block; max-height: 540px; background: #000; }
+    .video-stage video { width: 100%; display: block; max-height: 560px; background: #000; }
     .video-cap {
       padding: 14px 20px; display: flex; flex-wrap: wrap; justify-content: space-between;
       align-items: center; gap: 12px; background: var(--bg2); border-top: 1px solid var(--border);
-      font-size: 0.88rem; color: var(--muted);
+      font-size: 0.86rem; color: var(--muted);
     }
 
-    /* Interactive Token Explorer */
-    .explorer {
-      display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px;
+    /* Interactive TokenPatch Explorer */
+    .patch-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; }
+    @media (max-width: 880px) { .patch-grid { grid-template-columns: 1fr; } }
+    .patch-code {
+      background: #070d1a; border: 1px solid var(--border); border-radius: 14px;
+      padding: 16px; font-family: var(--mono); font-size: 0.80rem; overflow-x: auto; line-height: 1.55;
     }
-    @media (max-width: 860px) { .explorer { grid-template-columns: 1fr; } }
-    .code-card {
-      background: #0b1220; border: 1px solid var(--border); border-radius: 14px;
-      padding: 18px; font-family: var(--mono); font-size: 0.82rem; overflow-x: auto;
+    .d-del { display: block; background: rgba(248, 113, 113, 0.14); color: #fca5a5; padding: 2px 6px; border-radius: 4px; }
+    .d-add { display: block; background: rgba(52, 211, 153, 0.15); color: #6ee7b7; padding: 2px 6px; border-radius: 4px; }
+    .d-ctx { display: block; color: #94a3b8; padding: 1px 6px; }
+    .d-hdr { display: block; color: var(--cyan); font-weight: 700; padding: 2px 6px; }
+    .patch-info {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .tok-line {
-      padding: 4px 8px; border-radius: 6px; cursor: pointer; white-space: pre;
-      transition: background 0.12s;
+    .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+    .stat-box {
+      background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center;
     }
-    .tok-line:hover, .tok-line.active { background: rgba(56, 189, 248, 0.14); }
-    .c-tag { color: var(--cyan); font-weight: 700; }
-    .c-field { color: var(--amber); }
-    .c-body { color: var(--emerald); font-weight: 700; }
-    .c-joint { color: var(--pink); font-weight: 700; }
-    .explain-card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
-    }
-    .explain-card h3 { color: #fff; font-size: 1.05rem; margin-bottom: 10px; }
-    .explain-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 12px; }
-    .slot-badge {
-      display: inline-block; padding: 3px 9px; border-radius: 6px; font-family: var(--mono);
-      font-size: 0.78rem; margin: 3px 4px 3px 0; background: rgba(56, 189, 248, 0.12); color: var(--cyan);
-    }
+    .stat-box .sv { font-size: 1.15rem; font-weight: 800; color: var(--emerald); }
+    .stat-box .sl { font-size: 0.72rem; color: var(--muted); }
 
-    /* Tables */
+    /* Tables & Figures */
     .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); }
-    th { background: rgba(15, 23, 42, 0.9); color: #fff; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 11px 13px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: rgba(15, 23, 42, 0.94); color: #fff; font-weight: 700; }
     tr:last-child td { border-bottom: none; }
     .yes { color: var(--emerald); font-weight: 700; }
     .no { color: var(--red); }
     .part { color: var(--amber); }
     .hl-row { background: rgba(14, 165, 233, 0.08); }
 
-    /* Figures */
-    .fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 18px; }
-    @media (max-width: 520px) { .fig-grid { grid-template-columns: 1fr; } }
     .fig-card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; margin-bottom: 18px;
     }
     .fig-card img { width: 100%; display: block; background: #fff; }
-    .fig-card .fig-cap { padding: 14px 16px; font-size: 0.85rem; color: var(--muted); }
+    .fig-card .fig-cap { padding: 14px 16px; font-size: 0.84rem; color: var(--muted); }
+    .fig-card .fig-cap strong { color: #f1f5f9; }
+    .fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; }
+    @media (max-width: 540px) { .fig-grid { grid-template-columns: 1fr; } }
 
     /* Quickstart & Limitations */
     pre.snippet {
-      background: #0b1220; border: 1px solid var(--border); border-radius: 12px;
-      padding: 18px; font-family: var(--mono); font-size: 0.84rem; overflow-x: auto; color: #e2e8f0;
+      background: #070d1a; border: 1px solid var(--border); border-radius: 12px;
+      padding: 18px; font-family: var(--mono); font-size: 0.82rem; overflow-x: auto; color: #e2e8f0;
       position: relative;
     }
     .copy-btn {
       position: absolute; top: 10px; right: 10px; padding: 5px 11px; border-radius: 7px;
-      border: 1px solid var(--border); background: #1e293b; color: #e2e8f0; font-size: 0.76rem; cursor: pointer;
+      border: 1px solid var(--border); background: #1e293b; color: #e2e8f0; font-size: 0.75rem; cursor: pointer;
     }
     .copy-btn:hover { border-color: var(--cyan); }
     .lim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
@@ -181,295 +334,783 @@
       background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--amber);
       border-radius: 12px; padding: 16px 18px;
     }
-    .lim-card h4 { color: #fff; font-size: 0.95rem; margin-bottom: 6px; }
-    .lim-card p { color: var(--muted); font-size: 0.86rem; }
-    footer { padding: 40px 0 60px; text-align: center; color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--border); }
+    .lim-card h4 { color: #fff; font-size: 0.93rem; margin-bottom: 6px; }
+    .lim-card p { color: var(--muted); font-size: 0.84rem; }
+    footer { padding: 42px 0 60px; text-align: center; color: var(--muted); font-size: 0.84rem; border-top: 1px solid var(--border); }
   </style>
 </head>
 <body>
   <nav>
     <div class="wrap nav-in">
-      <div class="brand"><span class="brand-dot"></span>Nuxel <span style="color:var(--muted);font-weight:500;font-size:0.85rem;">v1.0</span></div>
+      <div class="brand"><span class="brand-dot"></span>Nuxel <span class="ver-pill">v2.0.1</span></div>
       <div class="nav-links">
-        <a href="#demos">X-Ray &amp; Demos</a>
+        <a href="#scene-xray">Scene X-Ray</a>
+        <a href="#primitive-lab">3D Primitive Lab</a>
+        <a href="#demos">Live Physics</a>
+        <a href="#tokenpatch">TokenPatch</a>
         <a href="#compare">4-Camp Showdown</a>
-        <a href="#speed">Bench-Speed</a>
-        <a href="#explorer">Token Grammar</a>
-        <a href="#benchmarks">Scaling &amp; 7-DoF</a>
-        <a href="#quickstart">Quickstart</a>
+        <a href="#benchmarks">Benchmarks</a>
         <a href="#limitations">Honest Limits</a>
+        <a class="nav-gh" href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">GitHub &nearr;</a>
       </div>
     </div>
   </nav>
 
-  <header class="hero wrap">
-    <div class="pill">Open-Source MIT · 526 B / 311 BPE · 224 Rollouts/s (1 Thread) · MuJoCo 4.1.0 · URDF / GLB / Blender</div>
-    <h1>Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo.<br/>Nuxel Is the 300-Token Physical Brain in Between.</h1>
+  <header class="hero wrap" id="scene-xray">
+    <div class="eyebrow">
+      Interaction-Native 3D World Representation &middot; MuJoCo 4.1.0 &middot; Blender 5.0.1 Cycles &middot; Qwen3-VL-4B &middot; MIT License
+    </div>
+    <h1>Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo.<br/>Nuxel Is the Active-Probing Physical Brain in Between.</h1>
     <p class="tagline">
-      <strong>3DGS &amp; Meshes</strong> render pixels with zero physics (134&times;&ndash;1,526&times; larger).
-      <strong>URDF XML</strong> is too verbose (2.78&times;&ndash;2.88&times; tokens, 3.65&times; slower VLM decode) and loses &minus;28 to &minus;30 pp to Nuxel even on URDF's own native fields.
-      <strong>Discrete 3D Bins</strong> collapse OOD (0.0%).
-      <strong>Nuxel</strong> compiles solid geometry, CSG hollow cavities, yield-capped material beliefs, and inline spatial-anchor joints into
-      <strong>~311 canonical decimal tokens</strong>&mdash;reaching <strong>2.44 mm MAE &amp; 100% RGB-Shuffle grounding</strong>, <strong>89.0% zero-shot K=8 extrapolation (+74 pp)</strong>, and <strong>112&times; real-time</strong> MuJoCo simulation.
+      Drag the slider below to peel back photorealistic Cycles PBR appearance on a <strong>real 11-body, 18-primitive MuJoCo 4.1.0 workbench</strong>&mdash;exposing true CSG hollow cavities, Barr taper/bend deformations, a 2-hop revolute hinge, a hollow sliding drawer, hidden eccentric tungsten ballast (<code>+48.5 mm &Delta;CoM</code>), and a wet oil patch (<code>SP</code>)&mdash;all encoded in <strong>one canonical 2,361-byte text stream</strong> (<code>2,228</code> exact Qwen3-VL BPE tokens).
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#demos">Watch Cycles X-Ray Hero</a>
-      <a class="btn" href="#speed">Bench-Speed (311&times; SDF &middot; 224/s)</a>
-      <a class="btn" href="#compare">4-Camp Showdown</a>
-      <a class="btn" href="#quickstart">pip install nuxel</a>
+      <a class="btn btn-primary" href="#primitive-lab">Launch Interactive 3D Primitive Lab</a>
+      <a class="btn" href="#demos">Watch Scene-Level Live Physics</a>
+      <a class="btn" href="#benchmarks">Real-VLM &amp; URDF H2H Results</a>
+      <a class="btn" href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">Star on GitHub &nearr;</a>
+    </div>
+
+    <!-- WIDGET 1: 3DGS-style Split-Screen Scene-Level X-Ray Wipe Slider -->
+    <div class="wipe-shell">
+      <div class="wipe-stage" id="wipe-stage" style="--split: 50%;">
+        <img src="assets/scene_workbench_beauty.png" alt="Photorealistic Cycles PBR 11-body multi-object workbench scene" draggable="false" />
+        <img class="wipe-top" src="assets/scene_workbench_xray.png" alt="Nuxel v2.0 Physical Brain X-Ray of the exact same 11-body workbench" draggable="false" />
+        <div class="wipe-line"></div>
+        <div class="wipe-handle">&harr;</div>
+        <div class="wipe-badge left">Photorealistic Appearance (Cycles PBR / 3DGS Skin)</div>
+        <div class="wipe-badge right">Nuxel v2.0 Physical Brain &middot; 2,361 B (2,228 BPE)</div>
+        <div class="wipe-hint">Drag slider left / right to inspect hidden physical structure</div>
+      </div>
+      <div class="wipe-bar">
+        <span><strong>100% Real MuJoCo 4.1.0 Physics (432 steps in 43.1 ms = 10,035 steps/s):</strong> 2 marbles inside tapered hollow mug &middot; brass orb in matte bowl &middot; chest open 42.4&deg; &middot; hollow drawer +120 mm &middot; +48.5 mm &Delta;CoM &middot; 43 mm bounce onto wet oil <code>SP</code>.</span>
+        <div class="wipe-controls">
+          <button class="mini-btn" onclick="setWipe(100)">Pure PBR</button>
+          <button class="mini-btn active" onclick="setWipe(50)">50/50 Split</button>
+          <button class="mini-btn" onclick="setWipe(0)">Full X-Ray</button>
+        </div>
+      </div>
+      <details class="scene-tok">
+        <summary>
+          <span>Inspect the EXACT 2,361-Byte Canonical Nuxel Token Stream Encoding All 11 Bodies Above</span>
+          <span style="color:var(--muted);font-family:var(--mono);font-size:0.78rem;">Click to expand &darr;</span>
+        </summary>
+        <pre id="workbench-tokens">&lt;W&gt;
+F 0 0 -9.81 0.10 0.50 0.01
+B fixed - 0
+P 0 0 0 0 -0.0200 0 0 0 0.5800 0.3500 0.0200 0.10 0.10 40.00 0.62 50000 2000.0 0 0.05 0
+SP 0.2400 -0.1100 0 0.0500 0.118 0.30
+/B
+B rigid - 0
+P 0 0 -0.2700 0.1300 0.0440 0 0 0 0.0880 0.0680 0.0440 0.14 0.14 2.40 0.75 28000 480.0 0.08 0.07 0.07
+P 12 1 -0.2700 0.1300 0.0560 0 0 0 0.0720 0.0520 0.0380 0.14 0.14 0 0.75 28000 480.0 0 0.07 0.07
+/B
+B rigid - 0
+P 0 0 0.1480 -0.1460 0.1180 0 0 0 0.0360 0.0360 0.0180 0.18 1.00 0.35 0.55 30000 520.0 0.17 0.10 0.10
+M 0.72 0.11 0.08
+/B
+B rigid - 0
+P 0 0 0.3100 0.1300 0.0440 0 0 0.0958 0.1050 0.0620 0.0440 0.14 0.14 0.24 0.52 22000 420.0 0.21 0.10 0.11
+P 8 1 0.3768 0.1430 0.0440 0 0 0.0958 0.0280 0.0460 0.0320 0.16 0.16 1.25 0.52 50000 900.0 0.08 0.10 0.06
+/B
+B articulated - 0
+P 0 0 -0.2700 0.1300 0.0970 0 0 0 0.0880 0.0680 0.0090 0.14 0.14 0.30 0.50 26000 360.0 0.13 0.10 0.08
+J 1 -0.2700 0.1300 0.0440 3 1.3000 0.06 0.08
+JP -0.2700 0.1980 0.0880
+/B
+B articulated - 0
+P 0 0 0.0300 0.1500 0.0460 0 0 0 0.0940 0.0720 0.0440 0.12 0.12 0.95 0.45 34000 520.0 0.13 0.12 0.07
+P 8 1 0.0300 0.0720 0.0460 0 0 0 0.0260 0.0080 0.0080 0.20 0.85 0.06 0.45 34000 520.0 0.17 0.12 0.07
+P 12 1 0.0300 0.1500 0.0580 0 0 0 0.0800 0.0580 0.0380 0.12 0.12 0 0.45 34000 520.0 0 0.12 0.07
+J 0 0 0 -0.0200 4 0.1200 0.8 1.8
+/B
+B elastoplastic - 0
+P 0 0 -0.2800 -0.1000 0.0400 0 0 -0.1908 0.0520 0.0520 0.0400 0.14 1.00 0.32 0.48 4200 12.0 0.19 0.11 0.21
+D 0.18 0.18 0 0
+M 0.10 0 0.25
+P 8 1 -0.2262 -0.1217 0.0400 0 0 -0.1908 0.0070 0.0080 0.0340 0.30 1.00 0.05 0.48 4200 12.0 0.20 0.11 0.21
+D 0 0 -23.00 0
+M 0.10 0 0.25
+P 12 1 -0.2800 -0.1000 0.0520 0 0 -0.1908 0.0430 0.0430 0.0360 0.14 1.00 0 0.48 4200 12.0 0 0.11 0.21
+D 0.18 0.18 0 0
+/B
+B rigid - 0
+P 0 0 -0.2940 -0.1050 0.1320 0 0 0 0.0220 0.0220 0.0220 1.00 1.00 0.05 0.32 36000 300.0 0.10 0.13 0.06
+M 0.30 0.17 0.07
+/B
+B rigid - 0
+P 0 0 -0.2660 -0.0940 0.1750 0 0 0 0.0210 0.0210 0.0210 1.00 1.00 0.05 0.32 36000 300.0 0.10 0.13 0.06
+M 0.30 0.17 0.07
+/B
+B elastoplastic - 0
+P 0 0 -0.0750 -0.1050 0.0340 0 0 0 0.0760 0.0760 0.0340 0.38 1.00 0.45 0.54 4800 14.0 0.18 0.10 0.19
+D 0.28 0.28 0 0
+M 0.10 0 0.22
+P 12 1 -0.0750 -0.1050 0.0460 0 0 0 0.0640 0.0640 0.0300 0.38 1.00 0 0.54 4800 14.0 0 0.10 0.19
+D 0.28 0.28 0 0
+/B
+B rigid - 0
+P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 42000 500.0 0.12 0.13 0.05
+/B
+&lt;/W&gt;</pre>
+      </details>
     </div>
 
     <div class="kpi-grid">
       <div class="kpi">
-        <div class="kpi-val">134&times;&ndash;<span>1,526&times;</span></div>
-        <div class="kpi-lbl">Smaller than GLB Mesh / PointCloud / SH0 3DGS layout (526 B vs 69&ndash;784 KiB) &middot; 2.88&times; fewer Qwen3-VL BPE tokens than URDF (100 OOD worlds)</div>
+        <div class="kpi-val">96&ndash;97% <span>vs 54&ndash;57%</span></div>
+        <div class="kpi-lbl">Real 4B VLM vs URDF (N=2,400, shared neutral prefix, p &le; 3.64e-12; equal-ceiling Solid-56: 94.6&ndash;96.4% vs 62.5%, 2.87&times; shorter, 2.78&times; faster)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">44.2% &rarr; <span>73.3%</span></div>
+        <div class="kpi-lbl">Real-VLM active probing closed-loop (Bench-V2-VLM N=2.4k, +29.2 pp, McNemar 36&ndash;1, p=5.53e-10; 262 B/patch, 100% safe on A1&ndash;A3)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">334 B <span>/ 0 SC</span></div>
+        <div class="kpi-lbl">Bench-Interact v2.13: 100% safe &amp; 100% physical manip (vs 54&ndash;81% native baselines) &middot; 5.9&times;&ndash;131.4&times; smaller than equal-policy sidecars</div>
       </div>
       <div class="kpi">
         <div class="kpi-val">311&times;&ndash;<span>1,250&times;</span></div>
-        <div class="kpi-lbl">Faster hollow-cup SDF + normal queries than Trimesh BVH (3.10 ms vs 0.97&ndash;3.88 s for 4,096 pts, 1,152/4,352 tris, 1 CPU thread)</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-val">224 <span>rollouts/s</span></div>
-        <div class="kpi-lbl">MuJoCo 4.1.0 7-DoF 0.5 s passive rollouts on 1 CPU thread (4.46 ms, 112.1&times; real-time, 1.74&times;&ndash;2.13&times; faster than mesh variants)</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-val">95–96% <span>vs 65–68%</span></div>
-        <div class="kpi-lbl">2&times;RGB &rarr; 4B pipelines* vs URDF on URDF-native subset (+28&ndash;30 pp, p &lt; 1.95e-6) &middot; 3.65&times; bs=1 fixed-len decode &middot; 89% text K=8 (+74 pp)</div>
+        <div class="kpi-lbl">Faster hollow SDF + normal queries vs Trimesh BVH (3.10 ms vs 0.97&ndash;3.88 s) &middot; 224 MuJoCo 7-DoF rollouts/s on 1 CPU thread</div>
       </div>
     </div>
   </header>
 
-  <section id="demos" class="wrap">
-    <h2>See the Advantage in 5 Seconds (Photorealistic Cycles PBR Skins + Live MuJoCo 4.1.0)</h2>
-    <p class="sec-sub">Start with our curated Cycles X-Ray Physical Brain showcase (seed 13), then inspect real Qwen3-VL-4B perception, one-token counterfactual editing, and all four 7-DoF manipulation tasks.</p>
-    <div class="tabs" id="demo-tabs">
-      <button class="tab-btn active" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Curated representative seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms standalone mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield, 0 crush).">1. Photorealistic X-Ray Physical Brain</button>
-      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B (N=9.6k) dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">2. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
-      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth g=-9.81 &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">3. One-Token Physics Edit</button>
-      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked fragile cup (30% overall), while Nuxel's mental MuJoCo rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">4. 7-DoF Anti-Collapse Rollout</button>
-      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin-walled hollow vessels (16.7%), while Nuxel's yield-capped Coulomb grip adapts to mass &amp; yield force (93.3% / 96.7%).">5. 7-DoF Hollow vs Heavy Grasp</button>
-      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), while Nuxel JointEdge guides compliant axis-aligned drawer pulling (93.3% / 96.7%).">6. 7-DoF Articulated Drawer</button>
-      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only slips or crushes (10%), Nuxel yield-capped grip adapts zero-shot (73.3% / 80.0%).">7. 7-DoF Cross-Gravity &amp; Ice</button>
-    </div>
-    <div class="video-stage">
-      <video id="hero-video" controls autoplay loop muted playsinline src="assets/hero3_xray_physical_brain.mp4"></video>
-      <div class="video-cap">
-        <span id="hero-caption"><strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Curated representative seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms standalone mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield, 0 crush).</span>
-        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.8rem;">100% Real MuJoCo 4.1.0 Trajectories &middot; Zero Fake Teleportation</span>
+  <!-- WIDGET 2: INTERACTIVE 3D PRIMITIVE LAB -->
+  <section id="primitive-lab" class="wrap">
+    <h2>Interactive 3D Primitive Lab: How Nuxel Differs From Point Clouds, 3DGS &amp; Meshes</h2>
+    <p class="sec-sub">
+      Drag the 3D viewport to orbit. Switch between representations to see why <strong>one analytical Nuxel primitive (~110 bytes)</strong> carries continuous shape exponents (<code>&epsilon;<sub>1</sub>, &epsilon;<sub>2</sub></code>), Barr taper/bend (<code>D</code>), subtractive CSG cavities (<code>sign=-1</code>), fragility limits (<code>F<sub>y</sub></code>), and internal mass offset (<code>&Delta;CoM</code>)&mdash;all natively readable by an LLM.
+    </p>
+    <div class="lab-grid">
+      <div class="canvas-card">
+        <div class="lab-modes" id="lab-modes">
+          <button class="mode-btn active" data-mode="nuxel">1. Nuxel Primitive (~110 B)</button>
+          <button class="mode-btn warn" data-mode="pcd">2. Point Cloud (~336 KiB)</button>
+          <button class="mode-btn warn" data-mode="gs">3. 3DGS Splats (~784 KiB)</button>
+          <button class="mode-btn warn" data-mode="mesh">4. Mesh + URDF (~2&ndash;270 KiB)</button>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="prim-canvas"></canvas>
+          <div class="canvas-hud">
+            <div class="hud-pill" id="hud-left">MODE: NUXEL ANALYTIC CSG</div>
+            <div class="hud-pill" id="hud-right">Drag to rotate &middot; 60 FPS</div>
+          </div>
+        </div>
+        <div class="canvas-foot" id="live-tok">P 0 0 0 0 0.0450 0 0 0 0.0460 0.0460 0.0450 0.16 1.00 0.30 0.48 4200 12.0 0.20 0.12 0.22</div>
       </div>
-    </div>
-  </section>
 
-  <section id="explorer" class="wrap">
-    <h2>Interactive Nuxel v1.0 Token Explorer (<code>full_decimal_anchored</code>)</h2>
-    <p class="sec-sub">Click any line below to inspect how Nuxel encodes gravity fields, CSG hollow cavities, uncertainty-aware material beliefs, and v1.0 spatial-anchor joints with zero global ordinal indices.</p>
-    <div class="explorer">
-      <div class="code-card" id="tok-list">
-        <div class="tok-line active" data-key="W"><span class="c-tag">&lt;W&gt;</span></div>
-        <div class="tok-line" data-key="F"><span class="c-field">F 0 0 -9.81 0.10 0.50 0</span></div>
-        <div class="tok-line" data-key="B_fix"><span class="c-body">B fixed - 0</span></div>
-        <div class="tok-line" data-key="P_tab">P 0 0 0 0 -0.0500 0 0 0 0.6500 0.5500 0.0500 0.12 0.12 50.00 0.50 12000 800.0 0 0.08 0.08</div>
-        <div class="tok-line" data-key="B_end"><span class="c-body">/B</span></div>
-        <div class="tok-line" data-key="B_cup"><span class="c-body">B elastoplastic - 0</span></div>
-        <div class="tok-line" data-key="P_out">P 0 0 0.0600 0 0.1240 0 0 0 0.0350 0.0350 0.0420 0.14 1.00 0.20 0.48 18000 9.5 0.10 0.08 0.08</div>
-        <div class="tok-line" data-key="P_cav">P 12 1 0.0600 0 0.1320 0 0 0 0.0270 0.0270 0.0380 0.14 1.00 0 0.48 18000 9.5 0 0.08 0.08</div>
-        <div class="tok-line" data-key="B_end"><span class="c-body">/B</span></div>
-        <div class="tok-line" data-key="B_drw"><span class="c-body">B articulated - 0</span></div>
-        <div class="tok-line" data-key="P_drw">P 0 0 0 0 0.0550 0 0 0 0.0800 0.0700 0.0400 0.14 0.14 1.15 0.48 50000 85.0 0.10 0.08 0.08</div>
-        <div class="tok-line" data-key="J_anc"><span class="c-joint">J 0 0 0 -0.0500 0 0.2200 1.6 1.4</span></div>
-        <div class="tok-line" data-key="B_end"><span class="c-body">/B</span></div>
-        <div class="tok-line" data-key="W"><span class="c-tag">&lt;/W&gt;</span></div>
-      </div>
-      <div class="explain-card" id="tok-explain">
-        <h3>&lt;W&gt; ... &lt;/W&gt; — Canonical World Envelope</h3>
-        <p>Every Nuxel world is geodesically canonicalized under Closest-to-Identity symmetry reduction so identical physical worlds map to a single unique token string (100% string-idempotent: <code>E(D(E(W))) == E(W)</code>).</p>
+      <div class="ctrl-card">
         <div>
-          <span class="slot-badge">~311 BPE (100 OOD worlds)</span>
-          <span class="slot-badge">2.88&times; shorter than URDF</span>
-          <span class="slot-badge">1.5&times; faster train than JSON</span>
+          <div style="font-size:0.78rem;color:var(--muted);font-weight:700;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.04em;">One-Click Physical Presets</div>
+          <div class="preset-row" id="preset-row">
+            <button class="mini-btn active" data-preset="mug">Tapered Fragile Mug</button>
+            <button class="mini-btn" data-preset="bowl">Hollow Terracotta Bowl</button>
+            <button class="mini-btn" data-preset="handle">Barr-Bent Handle</button>
+            <button class="mini-btn" data-preset="ecc">Eccentric Box (&Delta;CoM)</button>
+            <button class="mini-btn" data-preset="oct">Diamond / Superellipsoid</button>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <label for="s-e1">Shape &epsilon;<sub>1</sub> (Z-round)</label>
+          <input type="range" id="s-e1" min="0.12" max="1.95" step="0.02" value="0.16" />
+          <span class="slider-val" id="v-e1">0.16</span>
+        </div>
+        <div class="slider-row">
+          <label for="s-e2">Shape &epsilon;<sub>2</sub> (XY-round)</label>
+          <input type="range" id="s-e2" min="0.12" max="1.95" step="0.02" value="1.00" />
+          <span class="slider-val" id="v-e2">1.00</span>
+        </div>
+        <div class="slider-row">
+          <label for="s-taper">Barr Taper (k<sub>x,y</sub>)</label>
+          <input type="range" id="s-taper" min="-0.45" max="0.45" step="0.02" value="0.22" />
+          <span class="slider-val" id="v-taper">+0.22</span>
+        </div>
+        <div class="slider-row">
+          <label for="s-bend">Barr Bend (m<sup>-1</sup>)</label>
+          <input type="range" id="s-bend" min="-16" max="16" step="0.5" value="0" />
+          <span class="slider-val" id="v-bend">0.0</span>
+        </div>
+        <div class="slider-row">
+          <label for="s-fy">Yield Limit F<sub>y</sub> (N)</label>
+          <input type="range" id="s-fy" min="6" max="120" step="1" value="12" />
+          <span class="slider-val" id="v-fy">12 N</span>
+        </div>
+        <div class="slider-row">
+          <label for="s-com">Ballast &Delta;CoM (mm)</label>
+          <input type="range" id="s-com" min="0" max="60" step="2" value="0" />
+          <span class="slider-val" id="v-com">0 mm</span>
+        </div>
+
+        <div class="toggle-row">
+          <label class="chk-pill"><input type="checkbox" id="c-hollow" checked /> Subtractive Cavity (<code>sign=-1</code>)</label>
+          <label class="chk-pill"><input type="checkbox" id="c-spin" checked /> Auto-Orbit</label>
+        </div>
+
+        <div class="diff-panel" id="diff-panel">
+          <h4>Why Nuxel Wins Here</h4>
+          <ul class="diff-list" id="diff-list"></ul>
         </div>
       </div>
     </div>
   </section>
 
+  <!-- SECTION 3: LIVE REAL MUJOCO PHYSICS VIDEOS -->
+  <section id="demos" class="wrap">
+    <h2>Scene-Level &amp; Embodied Live Physics (100% Real MuJoCo 4.1.0 Trajectories)</h2>
+    <p class="sec-sub">Start with the <strong>11-body Scene-Level Workbench</strong> live MuJoCo rollout with real-time X-Ray sweep, then switch across 7-DoF anti-collapse planning, real 4B VLM perception, and one-token physics editing.</p>
+    <div class="tabs" id="demo-tabs">
+      <button class="tab-btn active" data-src="assets/hero4_scene_workbench.mp4" data-cap="<strong>Scene-Level 11-Body Workbench (2,361 B / 2,228 BPE):</strong> Real MuJoCo 4.1.0 multi-object rollout (marbles settling into tapered mug, brass orb in hollow bowl, walnut chest opening 42.4&deg;, hollow drawer sliding 120 mm, bouncy puck rebounding 43 mm onto wet oil SP) with live holographic X-Ray wipe.">1. Scene-Level 11-Body X-Ray Wipe</button>
+      <button class="tab-btn" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield).">2. 7-DoF Cycles X-Ray Anti-Collapse</button>
+      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">3. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
+      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth gravity &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">4. One-Token Physics Edit</button>
+      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked cup (30%), Nuxel mental rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">5. 7-DoF Stack Pick</button>
+      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin hollow vessels (16.7%), Nuxel yield-capped grip adapts (93.3% / 96.7%).">6. 7-DoF Hollow Grasp</button>
+      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), Nuxel JointEdge guides compliant pulling (93.3% / 96.7%).">7. 7-DoF Drawer Pull</button>
+      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only 10%, Nuxel zero-shot adaptation 73.3% / 80.0%.">8. 7-DoF Lunar &amp; Ice</button>
+    </div>
+    <div class="video-stage">
+      <video id="hero-video" controls autoplay loop muted playsinline poster="assets/scene_workbench_beauty.png" src="assets/hero4_scene_workbench.mp4"></video>
+      <div class="video-cap">
+        <span id="hero-caption"><strong>Scene-Level 11-Body Workbench (2,361 B / 2,228 BPE):</strong> Real MuJoCo 4.1.0 multi-object rollout (marbles settling into tapered mug, brass orb in hollow bowl, walnut chest opening 42.4&deg;, hollow drawer sliding 120 mm, bouncy puck rebounding 43 mm onto wet oil SP) with live holographic X-Ray wipe.</span>
+        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.78rem;">100% Real MuJoCo 4.1.0 &middot; Zero Fake Keyframes</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- WIDGET 4: INTERACTIVE v2.0 TOKENPATCH ACTIVE-PROBING EXPLORER -->
+  <section id="tokenpatch" class="wrap">
+    <h2>Interaction-Native Update: CBF Safe Active Probing &rarr; 262-Byte Replayable <code>TokenPatch</code></h2>
+    <p class="sec-sub">Vision initializes uncertain priors (<code>C0</code>); Nuxel's CBF-guarded active prober executes a gentle physical test in MuJoCo 4.1.0 and patches <em>only</em> the updated decimal numbers in place (<code>262 B</code> median single patch, <code>386 B</code> median cumulative per valid world across <code>n=119</code> worlds, <code>0</code> external sidecars).</p>
+    <div class="tabs" id="patch-tabs">
+      <button class="tab-btn active" data-arch="A1">A1: Tapered Fragile Vessel (40% &rarr; 70%)</button>
+      <button class="tab-btn" data-arch="A2">A2: Bent-Handle Eccentric CoM (63.3% &rarr; 96.7%)</button>
+      <button class="tab-btn" data-arch="A3">A3: Cue-Free Neutral Chest (73.3% &rarr; 100.0%)</button>
+      <button class="tab-btn" data-arch="A4">A4: Oil Patch &amp; Bounce (Honest Boundary)</button>
+    </div>
+    <div class="patch-grid">
+      <div class="patch-code" id="patch-code"></div>
+      <div class="patch-info" id="patch-info"></div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: 4-CAMP SHOWDOWN -->
   <section id="compare" class="wrap">
-    <h2>4-Camp Showdown: Why Neither 3DGS, URDF, Nor Discrete Bins Suffice</h2>
-    <p class="sec-sub">Every existing format breaks at least half the Physical AI loop. Nuxel is the canonical middle layer connecting visual foundation models directly to real-time physics engines.</p>
+    <h2>4-Camp Showdown: Why Nuxel Occupies an Irreplaceable Layer</h2>
+    <p class="sec-sub">Nuxel does not try to replace 3DGS for rendering or CAD engines for manufacturing&mdash;it is the compact, canonical, interaction-native physical layer connecting foundation models to simulators.</p>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Physical AI Requirement</th>
+            <th>Physical AI Capability</th>
             <th>3DGS / PointCloud / Mesh</th>
             <th>URDF / MJCF XML</th>
             <th>Discrete 3D / VLA Bins</th>
-            <th>Nuxel v1.0</th>
+            <th>Nuxel v2.0.1</th>
           </tr>
         </thead>
         <tbody>
-          <tr><td>World Payload Size (4-scene mean, full_decimal)</td><td class="no">68.9&ndash;784.0 KiB (134&ndash;1,526&times;; SH0 layout)</td><td class="part">2.0&ndash;3.2 KiB (3.8&ndash;6.3&times;)</td><td class="yes">~0.5 KiB</td><td class="yes">526 B (1.0&times;; anchored 528 B)</td></tr>
-          <tr><td>Exact Qwen3-VL BPE Cost (100 OOD Worlds)</td><td class="no">Cannot fit VLM context</td><td class="no">895 BPE (2.88&times;, primitive export)</td><td class="yes">~259 BPE (v0.6.1)</td><td class="yes">311 BPE (1.0&times;)</td></tr>
-          <tr><td>Hollow CSG Cavities + Yield + Beliefs</td><td class="no">Geometry skin only</td><td class="no">Primitive export drops 47/47 cavities</td><td class="part">Partial</td><td class="yes">Native (sign=&minus;1, &mu;&plusmn;&sigma;, F_yield)</td></tr>
-          <tr><td>Hollow Contact SDF + Normal (4k pts, 1 Thread)</td><td class="no">17.2 ms (3DGS proxy 30%) &middot; 0.97&ndash;3.88 s (Trimesh)</td><td class="no">No native SDF</td><td class="no">Needs decode</td><td class="yes">3.10 ms (311&ndash;1,250&times; vs Trimesh; KKT 15 ms)</td></tr>
-          <tr><td>MuJoCo 4.1.0 7-DoF 0.5 s Rollout (1 Thread)</td><td class="part">7.76&ndash;9.48 ms (Mesh / 17-part hollow)</td><td class="part">Depends on primitive vs mesh</td><td class="no">&mdash;</td><td class="yes">4.46 ms (112.1&times; RTF &middot; 224/s)</td></tr>
-          <tr class="hl-row"><td>End-to-End 4B VLM 2&times;RGB &rarr; Physics &amp; OOD</td><td class="no">Multi-stage pipeline</td><td class="no">65&ndash;68% native* (20&ndash;22 mm, 3.65&times; slower, 0% S_vis)</td><td class="no">0.0% OOD (inverse scaling)</td><td class="yes">95&ndash;96% native* &middot; 2.44 mm &middot; 100% RGB-Shuf&dagger; &middot; 89% text K=8</td></tr>
+          <tr><td>World Payload (4-scene mean / Bench-Interact)</td><td class="no">40.9&ndash;784.0 KiB (123&ndash;1,526&times;)</td><td class="part">1.9&ndash;3.2 KiB (5.9&ndash;6.3&times;)</td><td class="yes">~0.5 KiB</td><td class="yes">334&ndash;526 B (1.0&times;, 0 sidecars)</td></tr>
+          <tr><td>Exact Qwen3-VL BPE (100 OOD Worlds)</td><td class="no">Cannot fit VLM context</td><td class="no">895&ndash;942 BPE (2.87&ndash;2.88&times;)</td><td class="yes">~259 BPE</td><td class="yes">311&ndash;328 BPE (1.0&times;)</td></tr>
+          <tr><td>Hollow CSG + Barr D + Yield + Uncertainty + SP</td><td class="no">Appearance skin only</td><td class="no">Primitive export drops 47/47 cavities</td><td class="part">Partial</td><td class="yes">Native (sign=-1, D, M, SP, JP, &mu;&plusmn;&sigma;)</td></tr>
+          <tr><td>Hollow Contact SDF + Normal (4k pts, 1 Thread)</td><td class="no">17.2 ms (3DGS 30% cav) &middot; 0.97&ndash;3.88 s (Trimesh)</td><td class="no">No native SDF</td><td class="no">Needs decode</td><td class="yes">3.10 ms (311&ndash;1,250&times; vs Trimesh)</td></tr>
+          <tr><td>MuJoCo 4.1.0 Throughput (1 CPU Thread)</td><td class="part">7.76&ndash;9.48 ms (Mesh / 17-part)</td><td class="part">Depends on geoms</td><td class="no">&mdash;</td><td class="yes">4.46 ms (224/s) &middot; True-Hollow 61.3k steps/s</td></tr>
+          <tr class="hl-row"><td>Real 4B VLM 2&times;RGB &rarr; Physics (N=2,400 H2H)</td><td class="no">Multi-stage pipeline</td><td class="no">54&ndash;57% native (62.5% Solid-56, 23 mm)</td><td class="no">0.0% OOD (inverse scaling)</td><td class="yes">96&ndash;97% native (94.6&ndash;96.4% Solid-56, 9.7 mm)</td></tr>
+          <tr class="hl-row"><td>Active Probing Closed-Loop (Bench-Interact / V2-VLM)</td><td class="no">54.2&ndash;77.1% native (0&ndash;3 sidecars)</td><td class="part">81.2% native (needs 2 sidecars)</td><td class="no">No belief patch</td><td class="yes">100.0% Bench-Interact &middot; 44.2%&rarr;73.3% Real-VLM</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
-  <section id="speed" class="wrap">
-    <h2>Bench-Speed: Footprint Compression, Contact SDF Speed &amp; MuJoCo 4.1.0 Throughput</h2>
-    <p class="sec-sub">Zero-GPU single-thread CPU measurements (Linux x86_64, OMP/OPENBLAS/MKL=1, MuJoCo 4.1.0, Trimesh 4.5.1, exact Qwen3-VL BPE). Mesh MuJoCo baselines match Nuxel final equilibrium positions within 0.04&ndash;1.40 mm (17-part hollow preserves open cavity collision; Nuxel/single-hull use closed envelopes).</p>
-    <div class="fig-card" style="margin-bottom:20px;">
-      <img src="assets/fig22_nuxel_v10_speed_footprint.png" alt="Nuxel v1.0 Bench-Speed 4-Panel Results" />
-      <div class="fig-cap">
-        <strong>Bench-Speed Highlights (1 CPU Thread):</strong> (A) <strong>134&times;&ndash;1,526&times;</strong> smaller payload than GLB/PointCloud/SH0-3DGS layout (4-scene mean) and <strong>2.88&times;</strong> fewer BPE tokens than primitive URDF across 100 real OOD worlds; (B) <strong>311&times;&ndash;1,250&times;</strong> faster hollow-cup SDF + normal queries than Trimesh pure-Python/Rtree BVH (3.10 ms vs 966&ndash;3,876 ms for 1,152/4,352 tris; 8-iter KKT = 14.96 ms); (C) <strong>1.69&times;&ndash;2.36&times;</strong> faster MuJoCo 4.1.0 250-step rollouts than Mesh/17-part variants (4.46 ms = <strong>224 rollouts/s</strong> on 7-DoF); (D) Directly measured E2E cold-compile loop (parse + inline XML compile + 4-candidate MPC rollout/selection + Bayesian/CBF) runs in <strong>82.9 ms (12.1 Hz) on 1 CPU thread</strong>.
-      </div>
-    </div>
-  </section>
-
+  <!-- SECTION 6: VERIFIED BENCHMARKS -->
   <section id="benchmarks" class="wrap">
-    <h2>Verified Benchmarks (Single-GPU v1.0.2 Showdowns + 7-DoF + 30-Ckpt Scaling)</h2>
-    <p class="sec-sub">Linux MuJoCo 4.1.0 evaluations and independent adversarial audits (see Honest Limits &amp; footnotes for re-run caveats).</p>
+    <h2>Verified v2.0.1 Benchmarks (Single-GPU Real-VLM Suite + Bench-Interact + Speed + Scaling)</h2>
+    <p class="sec-sub">All GPU runs executed strictly on <strong>1 RTX 4090 per stage</strong> (<code>GPU 2 &rarr; 1 &rarr; 1</code>, <code>0</code> truncations, Linux x86_64 MuJoCo 4.1.0 evaluation), audited to formal <strong>Astra High R4 APPROVE (0 P0 / 0 P1 / 0 P2)</strong>.</p>
 
-    <div class="fig-card" style="margin-bottom:20px;">
-      <img src="assets/fig23_nuxel_v10_gpu_showdown.png" alt="Nuxel v1.0.2 Single-GPU RTX 4090 Verification: URDF Head-to-Head, K=8 Spatial Anchors & Anti-Prior Grounding" />
+    <div class="fig-card">
+      <img src="assets/fig26_nuxel_v20_gpu_scaling_closedloop.png" alt="Nuxel v2.0.1 Single-GPU Real-VLM Evaluation: Neutral-Prefix URDF H2H, 3D-Hungarian Grounding, Bench-V2-VLM Scaling, and E2E Closed-Loop Probing" />
       <div class="fig-cap">
-        <strong>v1.0.2 Single-GPU Results (RTX 4090 + Linux MuJoCo 4.1.0; Astra-High Audited):</strong>
-        (A) <code>2&times;RGB &rarr; 4B</code> pipeline comparison* (<code>N=2,400</code>, 100% syntax valid, 0 trunc; URDF used shorter system prompt &mdash; neutral-prompt re-run staged): on the URDF-native subset (scene-mean Pos/Ext, all-obj Mass, MuJoCo stable), Nuxel scores <strong>95.0%/96.0% vs 65.0%/68.0%</strong> (+30/+28 pp, p &lt; 1.95e-6; no-stability 97%/66% &amp; 99%/69%), cuts PosMAE 25%&ndash;41%, decodes <strong>3.65&times; faster</strong> at bs=1 fixed-len (16.2s vs 59.3s), and reaches <code>S_full_vis</code> 76&ndash;77% vs 0% (<code>S_strict=0%</code> both; default URDF lacks gravity/material tags);
-        (B) Text-input inline spatial-anchor joints (<code>J anchor_xyz</code>) lift zero-shot <strong>K=8 from 15.0% &rarr; 89.0%</strong> (+74.0 pp, McNemar 75&ndash;1, p = 2.04e-21; 96.0% pure SI), cutting <code>body_pair_mismatch</code> <strong>80 &rarr; 0</strong> (fixed-table parent scope);
-        (C) 17.8-min train-only consolidation&dagger; lifts <strong>RGB-Shuffle-100 to 100.0% tracks / 100.0% count / 99.0% &lt;25 mm</strong> and PosMAE to <strong>2.44/2.41 mm</strong> (initial run had 17/1,600 color-index mismatches; Hungarian fix committed for clean re-run).
+        <strong>Figure 26 &mdash; 3-Stage Single-GPU Real-VLM Suite (Qwen3-VL-4B, 100% JSON-Driven):</strong>
+        (A) Shared-neutral-prefix <code>URDF vs. Nuxel</code> H2H (<code>N=2,400</code>, format-specific schemas, 100% parse &amp; 0 trunc both): Nuxel beats URDF <strong>96.0%/97.0% vs 57.0%/54.0%</strong> (exact McNemar 39&ndash;0 / 43&ndash;0, p &le; 3.64e-12) and <strong>94.6%/96.4% vs 62.5%/62.5%</strong> on equal-100%-ceiling Solid-Only 56 (p=7.63e-6 / 3.81e-6), with 2.87&times; fewer tokens and 2.78&times; faster inference;
+        (B) 3D-Hungarian consolidation (<code>9.6k+1.6k</code>): <strong>100%</strong> Full Vis Joint (PosMAE 2.43/2.44 mm; strict dynamics 71%/63%), <strong>100/100</strong> RGB-Shuffle tracking, <strong>48/48</strong> Binding-Swap, Vis-CF-60 40/60 (Wall 0/20 strict / 8/20 &gt;0.5 mm);
+        (C) <code>Bench-V2-VLM</code> scaling (<code>N=600&rarr;2,400</code>, 0/13 held-out overlap, single seed): PosMAE <strong>69.8&rarr;16.2 mm</strong>, OOD Val NLL 0.115&rarr;0.081, Grammar 100% (honest limits: Bend/SP-radius degrade; Mode-1 Joint predicts 22/22 Rev, 0/8 Prism);
+        (D) Real-VLM Mode-2 Closed-Loop (vision-only C0 init, simulator-assisted execution): <strong>44.2%&rarr;73.3%</strong> (+29.2 pp, McNemar 36&ndash;1, p=5.53e-10; 100% probe safety on A1&ndash;A3; honest A4 boundary: Strict 26.7% vs Best Fixed 43.3% vs Manip-Only 60.0% with 56/75 [74.7%] executed probe safety / 9/30 world safety alongside 18.03 mm C0 PosMAE).
       </div>
     </div>
 
     <div class="fig-grid">
       <div class="fig-card">
-        <img src="assets/fig21_nuxel_v10_embodied_7dof.png" alt="Nuxel v1.0 7-DoF Panda-Style Embodied Benchmark" />
-        <div class="fig-cap"><strong>Embodied Closed-Loop (480 real MuJoCo 4.1.0 trials):</strong> Nuxel v1.0 reaches <strong>88.3%</strong> exact and <strong>92.5%</strong> under 3.9 mm synthetic noise (McNemar p=0.0625 vs Exact), vs <strong>14.2%</strong> Geometry-Only heuristic and <strong>72.5%</strong> No-Rollout.</div>
+        <img src="assets/fig24_nuxel_v20_interact_bench.png" alt="Nuxel v2.0 Bench-Interact v2.13 Two-Track Benchmark" />
+        <div class="fig-cap"><strong>Bench-Interact v2.13 (768 real MuJoCo 4.1.0 episodes):</strong> Track A Native: <strong>100.0%</strong> safe / ID / fidelity / physical manip vs URDF (81.2%, p=7.63e-6), 3DGS (77.1%, p=9.54e-7), Mesh (54.2%, p=3.41e-13). Track B Equal-Policy: <strong>334 B / 0 sidecars</strong> = 5.9&times;&ndash;131.4&times; smaller.</div>
       </div>
       <div class="fig-card">
-        <img src="assets/fig19_nuxel_v07_axis3_mm_scaling.png" alt="Dual-View Multimodal Scaling Law" />
-        <div class="fig-cap"><strong>Dual-View RGB &rarr; Nuxel Scaling:</strong> 3D position MAE decays along a clean power law from <strong>36.36 mm &rarr; 2.58 mm</strong> (&alpha;=1.31, R&sup2;=0.980); strict millimeter physics rises <strong>0% &rarr; 63%</strong>.</div>
+        <img src="assets/fig22_nuxel_v10_speed_footprint.png" alt="Nuxel Bench-Speed Footprint, SDF, and MuJoCo Throughput" />
+        <div class="fig-cap"><strong>Bench-Speed (1 CPU Thread, Zero GPU):</strong> 134&times;&ndash;1,526&times; smaller than Mesh/PCD/SH0-3DGS, <strong>311&times;&ndash;1,250&times;</strong> faster hollow SDF than Trimesh BVH (3.10 ms), <strong>224 rollouts/s</strong> (112&times; RTF) on 7-DoF, and <strong>82.9 ms (12.1 Hz)</strong> cold-compile E2E MPC + CBF loop.</div>
       </div>
       <div class="fig-card">
-        <img src="assets/fig17_nuxel_v07_axis1_data_codec.png" alt="Codec & Canonicalization Scaling" />
-        <div class="fig-cap"><strong>Canonicalization &amp; Decimal vs Discrete:</strong> FullDecimal matches the 93/100 observed-quotient oracle ceiling while 10-bit Opaque codebook stays at <strong>0.0%</strong> with OOD inverse scaling; Canonicalization yields &gt;5.20&times; (90%) and &gt;9.0&times; (80%) right-censored sample efficiency lower bounds.</div>
+        <img src="assets/fig25_nuxel_v20_blender_showcase.png" alt="Nuxel v2.0 Close-Up Geometry Showcase" />
+        <div class="fig-cap"><strong>Nuxel v2.0 Close-Up Geometry (Blender 5.0.1 Cycles):</strong> (1) Barr-tapered bent-handle hollow ceramic mug catching a marble inside its open cavity; (2) 2-hop nested hinged wooden chest rotating around its discovered revolute pin; (3) translucent X-Ray box exposing +62 mm eccentric ballast.</div>
       </div>
       <div class="fig-card">
-        <img src="assets/fig20_nuxel_v07_axis4_multiobj_scaling.png" alt="Multi-Object Scaling" />
-        <div class="fig-cap"><strong>Multi-Object Clutter:</strong> Canonical Nuxel achieves <strong>97.0%</strong> at K=6 vs <strong>2.0%</strong> Non-Canonical (+95 pp), and v1.0.2 inline spatial-anchor joints now lift zero-shot K=8 from <strong>15.0% &rarr; 89.0%</strong> (+74.0 pp, 0/100 pair mismatches, p=2.04e-21).</div>
+        <img src="assets/fig21_nuxel_v10_embodied_7dof.png" alt="7-DoF Panda-Style Arm Embodied Benchmark" />
+        <div class="fig-cap"><strong>7-DoF Embodied Closed-Loop (480 real MuJoCo 4.1.0 trials):</strong> Geometry-Only <strong>14.2%</strong> (45% crush) &rarr; No-Rollout <strong>72.5%</strong> &rarr; Nuxel Exact <strong>88.3%</strong> &rarr; Nuxel (+3.9 mm synth noise) <strong>92.5%</strong> (7.5% crush; p=0.0625 vs Exact).</div>
       </div>
     </div>
   </section>
 
+  <!-- SECTION 7: QUICKSTART & HONEST LIMITATIONS -->
   <section id="quickstart" class="wrap">
     <h2>3-Line Python Quickstart &amp; CLI</h2>
-    <p class="sec-sub">Install Nuxel, edit physical properties like code, compile directly to MuJoCo / URDF / GLB, or launch the interactive Gradio Playground.</p>
-    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>pip install -e ".[sim,playground]"
+    <p class="sec-sub">Install locally, edit physical laws like code, compile directly to MuJoCo / URDF / GLB / Blender, or launch the interactive Gradio Playground.</p>
+    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>git clone https://github.com/olicy666/Nuxel.git &amp;&amp; cd Nuxel
+pip install -e ".[sim,playground]"
 
-# Instant CLI demo, format conversion & interactive Web Playground
-nuxel demo --scene drawer --sim --export-glb drawer.glb --export-urdf drawer.urdf
-nuxel convert drawer.urdf --to mjcf -o drawer.xml
+nuxel demo --scene taper_mug --sim --export-glb mug.glb --export-urdf mug.urdf
 nuxel playground --port 7860</pre>
     <br/>
     <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>from pathlib import Path
 import nuxel
 
-world = nuxel.demo_world("stack")                              # or world, raw = nuxel.from_images("v1.png", "v2.png", adapter_path="...")
-lunar = world.edit("fragile_cup", friction=0.08).edit(gravity=1.62)
-print(lunar.to_tokens(codec="full_decimal_anchored"))          # canonical v1.0 anchored Nuxel tokens
-lunar.export_mesh("lunar_stack.glb")                           # export to .glb / .obj / .stl
-Path("lunar_stack.urdf").write_text(lunar.to_urdf())           # export to URDF
-res = lunar.simulate(duration_s=0.8, video_path="rollout.mp4") # real MuJoCo 4.1.0 physics rollout</pre>
+world = nuxel.demo_world("taper_mug")                          # or world, raw = nuxel.from_images("v1.png", "v2.png", adapter_path="...")
+lunar = world.edit("taper_mug", friction=0.08).edit(gravity=1.62)
+print(lunar.to_tokens(codec="full_decimal_anchored"))          # canonical v2.0 decimal tokens (P / D / M / SP / J / JP)
+lunar.export_mesh("lunar_mug.glb")                             # export to .glb / .obj / .stl
+Path("lunar_mug.urdf").write_text(lunar.to_urdf())             # export to ROS / Isaac / PyBullet URDF
+res = lunar.simulate(duration_s=0.8, video_path="rollout.mp4") # real MuJoCo 4.1.0 rollout</pre>
   </section>
 
   <section id="limitations" class="wrap">
-    <h2>Honest Limitations &amp; v2 Roadmap</h2>
-    <p class="sec-sub">We publish our real failure boundaries alongside curated visual demos (e.g., Hero 1 displays representative <code>mm6_test_0026</code> with 3.00 mm error) and full 480-trial / 30-checkpoint distributions.</p>
+    <h2>Honest Limitations &amp; Failure Boundaries</h2>
+    <p class="sec-sub">Every benchmark figure in this repository is published alongside its exact failure modes, platform sensitivities, and simulator assumptions.</p>
     <div class="lim-grid">
       <div class="lim-card">
-        <h4>Synthetic Vision &amp; Sim-Only Scope</h4>
-        <p>Current visual models are trained on calibrated Blender 5.0.1 Cycles renders and verified in MuJoCo 4.1.0. Real-camera domain randomization and physical Franka hardware deployment are scheduled for v2.</p>
+        <h4>Synthetic Vision &amp; Sim-Assisted Execution</h4>
+        <p>VLM weights are trained on calibrated Blender 5.0.1 Cycles renders and verified in MuJoCo 4.1.0. In Bench-V2-VLM Mode 2, VLM C0 initialization &amp; channel selection receive zero GT pose input, while execution uses nearest-GT-body &le;80 mm association, GT pinch geometry on A1, and live sim pose/vel feedback on A2.</p>
       </div>
       <div class="lim-card">
-        <h4>448&times;448 Sub-3mm Wall Nyquist Limit</h4>
-        <p>At ~2.23 mm/px, even 8&times; more dual-view data yields 0% strict (&lt;3 mm) thin-wall separation (8 vs 13 mm). High-res local crops or active tactile probing are needed for fine wall gauges.</p>
+        <h4>Held-Out-Band &amp; Sub-3mm Vision Limits</h4>
+        <p>On Vis-CF-60 at 448&times;448 (~2.23 mm/px), passive RGB gets 0/20 strict (8/20 &gt;0.5 mm) wall thickness. On Bench-V2-VLM Mode 1, Barr Bend (0.878&rarr;1.118 m<sup>-1</sup>) and SP Radius (8.0&rarr;19.2 mm) degrade on held-out bands, and N=2,400 predicts Revolute on all 30 scenes (0/8 Prismatic recall before probing).</p>
       </div>
       <div class="lim-card">
-        <h4>4B Sweet Spot vs Fixed-LR 8B</h4>
-        <p>Under a shared fixed 1-epoch LoRA LR (2e-4), 8B trailed 4B on noisy text exactness (49% vs 57%) and multimodal PosMAE (9.43 vs 4.34 mm), while winning strongly on hard division (80% vs 69%). Per-scale LR tuning remains open.</p>
+        <h4>A4 Active-Probing Safety Under 18 mm Pose Error</h4>
+        <p>On Bench-V2-VLM A4 (N=2,400), downstream manipulation reaches 60.0% (vs 43.3% post-hoc Best Fixed-Prior and 0.0% Open-Loop), but per-probe safety drops to 56/75 (74.7%) / world-level 9/30 (30.0%) alongside 18.03 mm C0 executed PosMAE (9.37 mm safe vs 22.13 mm unsafe), yielding 26.7% Strict Closed-Loop.</p>
       </div>
       <div class="lim-card">
-        <h4>Rigid + Articulated Core in v1.0</h4>
-        <p>v1.0 focuses on rigid solids, CSG cavities, and articulated joints. Deformable cloth, foliage/hair, and high-frequency surface relief belong to the v2 layered-detail roadmap.</p>
+        <h4>Single-Seed Scaling &amp; Macroscopic Scope</h4>
+        <p>Bench-V2-VLM scaling (N=600/1.2k/2.4k) is single-seed (bootstrap CIs reflect test-world sampling uncertainty); Stage 1 strict dynamics exhibits minor Linux x86_64 (71%/63%) vs macOS ARM64 (67%/61%) contact float sensitivity. High-frequency cloth, foliage/hair, and fluid meshes remain outside the core IR.</p>
       </div>
     </div>
   </section>
 
   <footer class="wrap">
-    <p><strong>Nuxel v1.0</strong> · Open-sourced under the MIT License · Built for Physical AI &amp; Embodied Intelligence.</p>
+    <p>
+      <strong>Nuxel v2.0.1</strong> &middot;
+      <a href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">GitHub Repository</a> &middot;
+      Open-sourced under the MIT License &middot; Built for Physical AI &amp; Embodied Intelligence.
+    </p>
   </footer>
 
   <script>
-    const EXPLAINS = {
-      W: {
-        title: "<W> ... </W> — Canonical World Envelope",
-        body: "Marks a self-contained physical world. Closest-to-Identity geodesic canonicalization guarantees every physically identical scene maps to one unique token stream (100% round-trip string idempotence).",
-        badges: ["~311 BPE (100 OOD)", "Exact Idempotence", "Zero Blender"]
+    // =========================================================================
+    // 1. SCENE-LEVEL SPLIT-SCREEN WIPE SLIDER
+    // =========================================================================
+    const wipeStage = document.getElementById("wipe-stage");
+    let wiping = false;
+    function setWipe(pct) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      wipeStage.style.setProperty("--split", clamped.toFixed(2) + "%");
+      document.querySelectorAll(".wipe-controls .mini-btn").forEach(b => b.classList.remove("active"));
+      if (clamped >= 98) document.querySelectorAll(".wipe-controls .mini-btn")[0].classList.add("active");
+      else if (clamped <= 2) document.querySelectorAll(".wipe-controls .mini-btn")[2].classList.add("active");
+      else if (Math.abs(clamped - 50) < 3) document.querySelectorAll(".wipe-controls .mini-btn")[1].classList.add("active");
+    }
+    function updateWipeFromEvent(e) {
+      const rect = wipeStage.getBoundingClientRect();
+      const cx = e.touches ? e.touches[0].clientX : e.clientX;
+      setWipe(((cx - rect.left) / rect.width) * 100);
+    }
+    wipeStage.addEventListener("mousedown", e => { wiping = true; updateWipeFromEvent(e); });
+    window.addEventListener("mousemove", e => { if (wiping) updateWipeFromEvent(e); });
+    window.addEventListener("mouseup", () => { wiping = false; });
+    wipeStage.addEventListener("touchstart", e => { wiping = true; updateWipeFromEvent(e); }, { passive: true });
+    window.addEventListener("touchmove", e => { if (wiping) updateWipeFromEvent(e); }, { passive: true });
+    window.addEventListener("touchend", () => { wiping = false; });
+
+    // =========================================================================
+    // 2. INTERACTIVE 3D PRIMITIVE LAB (Zero-CDN Pure Mathematical 3D Engine)
+    // =========================================================================
+    const canvas = document.getElementById("prim-canvas");
+    const ctx = canvas.getContext("2d");
+    const wrapEl = document.getElementById("canvas-wrap");
+    const state = {
+      mode: "nuxel",
+      e1: 0.16, e2: 1.00, taper: 0.22, bend: 0.0, fy: 12, com: 0,
+      hollow: true, spin: true,
+      yaw: 0.58, pitch: 0.44, dragging: false, lx: 0, ly: 0,
+      ax: 0.85, ay: 0.85, az: 0.92
+    };
+
+    const PRESETS = {
+      mug:    { e1: 0.16, e2: 1.00, taper: 0.22, bend: 0.0,  fy: 12,  com: 0,  hollow: true,  ax: 0.84, ay: 0.84, az: 0.92 },
+      bowl:   { e1: 0.42, e2: 1.00, taper: 0.34, bend: 0.0,  fy: 14,  com: 0,  hollow: true,  ax: 1.10, ay: 1.10, az: 0.56 },
+      handle: { e1: 0.28, e2: 1.00, taper: 0.00, bend: -14.0,fy: 28,  com: 0,  hollow: false, ax: 0.26, ay: 0.26, az: 1.15 },
+      ecc:    { e1: 0.14, e2: 0.14, taper: 0.00, bend: 0.0,  fy: 95,  com: 52, hollow: false, ax: 1.15, ay: 0.72, az: 0.62 },
+      oct:    { e1: 1.85, e2: 1.85, taper: 0.00, bend: 0.0,  fy: 65,  com: 0,  hollow: false, ax: 0.92, ay: 0.92, az: 0.96 }
+    };
+
+    const MODE_INFO = {
+      nuxel: {
+        title: "Why Nuxel Wins Here (~110–240 Bytes Canonical Text)",
+        hud: "MODE: NUXEL ANALYTIC CSG",
+        items: [
+          "<span class='yes'>&#10003; Continuous Analytical Shape:</span> 2 shape exponents (&epsilon;1,&epsilon;2) + Barr taper/bend replace thousands of triangles.",
+          "<span class='yes'>&#10003; Native Inside/Outside + Hollow (sign=-1):</span> Exact open cavity SDF in 3.10 ms (311&times;&ndash;1,250&times; faster than Trimesh BVH).",
+          "<span class='yes'>&#10003; Physical Brain Built In:</span> Mass, friction, stiffness, yield redline (Fy), restitution, and &Delta;CoM uncertainty beliefs.",
+          "<span class='yes'>&#10003; LLM-Native Decimal Stream:</span> Directly generated &amp; patched by a 4B VLM with 96&ndash;97% URDF-native accuracy."
+        ]
       },
-      F: {
-        title: "F — Global PhysicsField (Buckingham-Pi Scales)",
-        body: "Encodes 3D gravity vector (gx, gy, gz), reference length scale L_ref, reference mass M_ref, and ambient damping. Editing -9.81 to -1.62 immediately transfers the entire world to Lunar gravity.",
-        badges: ["gx=0", "gy=0", "gz=-9.81 m/s²", "L_ref=0.10m", "M_ref=0.50kg"]
+      pcd: {
+        title: "vs. Point Cloud (~336 KiB / 4,096 Points)",
+        hud: "COMPARE: POINT CLOUD (NO PHYSICS)",
+        items: [
+          "<span class='no'>&#10007; No Inside / Outside Sign:</span> Unordered dots have zero volumetric solidity or watertight cavity walls.",
+          "<span class='no'>&#10007; Zero Physical Properties:</span> Cannot store mass, yield limit Fy, friction, restitution, or internal ballast.",
+          "<span class='no'>&#10007; ~1,500&times; Larger:</span> Raw coordinates blow past VLM context windows; cannot be autoregressively emitted."
+        ]
       },
-      B_fix: {
-        title: "B fixed — Static Support Body",
-        body: "Declares a fixed rigid body (e.g., tabletop). Compiled into MuJoCo worldbody static collision geometry and URDF fixed links.",
-        badges: ["regime=fixed", "container=-", "fill=0"]
+      gs: {
+        title: "vs. 3D Gaussian Splatting (~784 KiB SH0 Layout)",
+        hud: "COMPARE: 3DGS SPLATS (APPEARANCE ONLY)",
+        items: [
+          "<span class='yes'>&#10003; Photorealistic Skin:</span> Unmatched novel-view appearance rendering (Nuxel pairs with 3DGS via <code>skin_ref</code>).",
+          "<span class='no'>&#10007; Fuzzy Density, Weak Cavities:</span> Surface-sampled 3DGS proxy hits only 29.7% hollow cavity accuracy.",
+          "<span class='no'>&#10007; Zero Physical Brain:</span> Hundreds of thousands of view-dependent splats with no Fy, CoM, joints, or LLM editability."
+        ]
       },
-      P_tab: {
-        title: "P — Analytical Superquadric Primitive (20 Decimal Slots)",
-        body: "Fixed-arity 20-field solid primitive: packed meta (LOD, CSG sign, smallest-3 quat index), parent tree id, 3D pose (0.1mm), smallest-3 quaternion, half-extents, superquadric shape exponents (e1, e2), and Gaussian material beliefs (mass, friction, stiffness, yield force + relative uncertainties).",
-        badges: ["box: eps=(0.12, 0.12)", "mu=0.50", "k=12000 N/m"]
-      },
-      B_cup: {
-        title: "B elastoplastic — Fragile Hollow Vessel",
-        body: "Body with finite yield/crush threshold. The 7-DoF controller reads this yield force (9.5 N) directly to cap parallel-jaw clamping force below the crush threshold (reducing overall crush rate from 45.0% to 7.5%–11.7%).",
-        badges: ["regime=elastoplastic", "CSG Hollow"]
-      },
-      P_out: {
-        title: "P (sign=+1) — Outer Cylinder Wall",
-        body: "Positive superquadric cylinder (eps=[0.14, 1.00], radius 35mm, half-height 42mm) carrying total mass 0.20 kg, friction 0.48, and fragile yield threshold 9.5 N.",
-        badges: ["sign=+1", "r=35mm", "m=0.20kg", "Fy=9.5N"]
-      },
-      P_cav: {
-        title: "P (sign=-1, meta=12) — Subtractive CSG Cavity",
-        body: "Negative interior superquadric carving an 8 mm wall thickness out of parent primitive p0. Automatically updates numerical grid-carved inertia/CoM in MuJoCo and EXACT Boolean difference in Blender!",
-        badges: ["sign=-1", "parent=1 (p0)", "wall=8mm", "mass=0"]
-      },
-      B_drw: {
-        title: "B articulated — Constrained Kinematic Mechanism",
-        body: "Marks a body driven by an articulated joint (prismatic drawer or revolute door) rather than a 6-DoF freejoint.",
-        badges: ["regime=articulated", "1-DoF Rail"]
-      },
-      P_drw: {
-        title: "P — Articulated Drawer Core",
-        body: "Solid drawer body centered at (0, 0, 0.055) m with half-extents (80, 70, 40) mm and mass 1.15 kg.",
-        badges: ["m=1.15kg", "mu=0.48", "Fy=85N"]
-      },
-      J_anc: {
-        title: "J — v1.0 Inline Spatial-Anchor Joint (Zero Ordinal Indices!)",
-        body: "Declared locally inside its child B.../B block! Identifies its parent via canonical 3D root coordinates (0, 0, -0.0500) instead of global integer index b0..bK—eliminating unseen ordinal tokens during zero-shot K>=8 extrapolation.",
-        badges: ["0=prismatic", "parent=(0,0,-0.05)", "axis=+X", "limit=0.22m", "fric=1.6N", "damp=1.4"]
-      },
-      B_end: {
-        title: "/B — End of Body Block",
-        body: "Explicit structural boundary ensuring unambiguous streaming parse and zero cross-body leakage.",
-        badges: ["delimiter"]
+      mesh: {
+        title: "vs. Triangle Mesh + URDF XML (~2–270 KiB)",
+        hud: "COMPARE: MESH + VERBOSE URDF XML",
+        items: [
+          "<span class='no'>&#10007; 2.87&times; More LLM Tokens:</span> 942 vs 328 BPE on identical scenes; 2.78&times; slower VLM inference &amp; &minus;32 to &minus;43 pp accuracy.",
+          "<span class='no'>&#10007; Primitive URDF Drops Cavities:</span> 47/47 hollow bodies lost on primitive export; needs heavy multi-hull meshes.",
+          "<span class='no'>&#10007; 311&times;&ndash;1,250&times; Slower SDF:</span> Trimesh BVH queries take 0.97&ndash;3.88 s vs Nuxel's 3.10 ms analytical CSG SDF."
+        ]
       }
     };
 
+    function spow(v, e) { return Math.sign(v) * Math.pow(Math.abs(v), e); }
+
+    function evalNuxelPoint(u, v, ax, ay, az, e1, e2, taper, bendK) {
+      let x = ax * spow(Math.cos(u), e1) * spow(Math.cos(v), e2);
+      let y = ay * spow(Math.cos(u), e1) * spow(Math.sin(v), e2);
+      let z = az * spow(Math.sin(u), e1);
+      // Barr taper along Z
+      const tFac = Math.max(0.18, 1.0 + taper * (z / Math.max(az, 1e-4)));
+      x *= tFac; y *= tFac;
+      // Barr bend in X-Z plane
+      const k = bendK * 0.075;
+      if (Math.abs(k) > 1e-4) {
+        const R = 1.0 / k;
+        const theta = z * k;
+        const r = R - x;
+        x = R - r * Math.cos(theta);
+        z = r * Math.sin(theta);
+      }
+      return [x, y, z];
+    }
+
+    function rot3(p, yaw, pitch) {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const x1 = p[0] * cy - p[1] * sy;
+      const y1 = p[0] * sy + p[1] * cy;
+      const z1 = p[2];
+      const y2 = y1 * cp - z1 * sp;
+      const z2 = y1 * sp + z1 * cp;
+      return [x1, y2, z2];
+    }
+
+    function proj(p, W, H, scale) {
+      const d = 4.6;
+      const k = (scale * d) / (d - p[1]);
+      return [W * 0.5 + p[0] * k, H * 0.54 - p[2] * k, p[1], k];
+    }
+
+    function updateDiffAndToken() {
+      const info = MODE_INFO[state.mode];
+      document.getElementById("hud-left").textContent = info.hud;
+      document.getElementById("diff-panel").querySelector("h4").textContent = info.title;
+      document.getElementById("diff-list").innerHTML = info.items.map(s => `<li>${s}</li>`).join("");
+
+      const sx = (state.ax * 0.055).toFixed(4);
+      const sy = (state.ay * 0.055).toFixed(4);
+      const sz = (state.az * 0.050).toFixed(4);
+      const reg = state.fy < 18 ? "elastoplastic" : "rigid";
+      let lines = [
+        `B ${reg} - 0`,
+        `P 0 0 0 0 ${sz} 0 0 0 ${sx} ${sy} ${sz} ${state.e1.toFixed(2)} ${state.e2.toFixed(2)} 0.32 0.48 ${state.fy < 18 ? 4200 : 28000} ${state.fy.toFixed(1)} 0.18 0.10 0.18`
+      ];
+      if (Math.abs(state.taper) > 0.005 || Math.abs(state.bend) > 0.05) {
+        lines.push(`D ${state.taper.toFixed(2)} ${state.taper.toFixed(2)} ${state.bend.toFixed(2)} 0`);
+      }
+      if (state.hollow) {
+        const cx = (state.ax * 0.045).toFixed(4);
+        const cy = (state.ay * 0.045).toFixed(4);
+        const cz = (state.az * 0.044).toFixed(4);
+        lines.push(`P 12 1 0 0 ${(state.az * 0.058).toFixed(4)} 0 0 0 ${cx} ${cy} ${cz} ${state.e1.toFixed(2)} ${state.e2.toFixed(2)} 0 0.48 4200 ${state.fy.toFixed(1)} 0 0.10 0.18`);
+      }
+      if (state.com > 0) {
+        const bx = (state.com / 1000).toFixed(4);
+        lines.push(`P 8 1 ${bx} 0 ${sz} 0 0 0 0.0240 0.0360 0.0260 0.16 0.16 1.25 0.52 50000 900.0 0.08 0.10 0.06`);
+      }
+      lines.push("/B");
+      const raw = lines.join("\n");
+      document.getElementById("live-tok").textContent =
+        `/* Live Canonical Nuxel Output (${raw.length} bytes) */\n` + raw;
+    }
+
+    function renderLab() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const W = wrapEl.clientWidth;
+      const H = wrapEl.clientHeight;
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const scale = Math.min(W, H) * 0.30;
+
+      // Subtle floor grid
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.10)";
+      ctx.lineWidth = 1;
+      for (let g = -2; g <= 2; g += 0.5) {
+        const a1 = proj(rot3([g, -2, -state.az - 0.15], state.yaw, state.pitch), W, H, scale);
+        const a2 = proj(rot3([g,  2, -state.az - 0.15], state.yaw, state.pitch), W, H, scale);
+        ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.stroke();
+        const b1 = proj(rot3([-2, g, -state.az - 0.15], state.yaw, state.pitch), W, H, scale);
+        const b2 = proj(rot3([ 2, g, -state.az - 0.15], state.yaw, state.pitch), W, H, scale);
+        ctx.beginPath(); ctx.moveTo(b1[0], b1[1]); ctx.lineTo(b2[0], b2[1]); ctx.stroke();
+      }
+
+      const fragile = state.fy < 18;
+      if (state.mode === "pcd") {
+        // Point Cloud mode: sparse unoriented dots
+        const pts = [];
+        const nu = 22, nv = 34;
+        for (let i = 1; i < nu; i++) {
+          const u = -Math.PI * 0.49 + (Math.PI * 0.98 * i) / nu;
+          for (let j = 0; j < nv; j++) {
+            const v = (2 * Math.PI * j) / nv + (i % 2) * 0.08;
+            const p = evalNuxelPoint(u, v, state.ax, state.ay, state.az, state.e1, state.e2, state.taper, state.bend);
+            pts.push(rot3(p, state.yaw, state.pitch));
+          }
+        }
+        pts.sort((a, b) => a[1] - b[1]);
+        for (const p of pts) {
+          const [sx, sy, depth] = proj(p, W, H, scale);
+          const alpha = Math.max(0.22, Math.min(0.95, 0.58 + depth * 0.25));
+          ctx.fillStyle = `rgba(148, 163, 184, ${alpha.toFixed(2)})`;
+          ctx.beginPath(); ctx.arc(sx, sy, 2.0, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (state.mode === "gs") {
+        // 3DGS Ellipsoids mode: translucent fuzzy overlapping splats
+        const splats = [];
+        const nu = 13, nv = 22;
+        for (let i = 1; i < nu; i++) {
+          const u = -Math.PI * 0.48 + (Math.PI * 0.96 * i) / nu;
+          for (let j = 0; j < nv; j++) {
+            const v = (2 * Math.PI * j) / nv + (i * 0.21);
+            const p = evalNuxelPoint(u, v, state.ax, state.ay, state.az, state.e1, state.e2, state.taper, state.bend);
+            const rp = rot3(p, state.yaw, state.pitch);
+            splats.push({ p: rp, hue: 185 + Math.sin(u * 2 + v) * 28 });
+          }
+        }
+        splats.sort((a, b) => a.p[1] - b.p[1]);
+        for (const sp of splats) {
+          const [sx, sy, depth, k] = proj(sp.p, W, H, scale);
+          const rx = Math.max(9, k * 0.145);
+          const ry = Math.max(5, k * 0.082);
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+          const lit = Math.max(44, Math.min(72, 54 + depth * 12));
+          g.addColorStop(0, `hsla(${sp.hue.toFixed(0)}, 88%, ${lit.toFixed(0)}%, 0.56)`);
+          g.addColorStop(0.55, `hsla(${sp.hue.toFixed(0)}, 82%, ${(lit - 10).toFixed(0)}%, 0.24)`);
+          g.addColorStop(1, `hsla(${sp.hue.toFixed(0)}, 78%, 38%, 0)`);
+          ctx.save();
+          ctx.translate(sx, sy);
+          ctx.rotate((sp.p[0] + sp.p[2]) * 0.85);
+          ctx.scale(1, ry / rx);
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = `hsla(${sp.hue.toFixed(0)}, 90%, 72%, 0.22)`;
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        // Nuxel Analytical Surface OR Dense Triangle Mesh Wireframe
+        const nu = state.mode === "mesh" ? 20 : 18;
+        const nv = state.mode === "mesh" ? 32 : 28;
+        const quads = [];
+        const lightDir = [-0.55, -0.58, 0.60];
+        const lLen = Math.hypot(...lightDir);
+        const L = lightDir.map(c => c / lLen);
+
+        function addShell(ax, ay, az, isCavity, cutFront, baseRGB, alpha) {
+          const grid = [];
+          const vStart = cutFront ? 0.35 : 0;
+          const vEnd = cutFront ? (Math.PI * 2 - 0.95) : (Math.PI * 2);
+          for (let i = 0; i <= nu; i++) {
+            const u = -Math.PI * 0.495 + (Math.PI * 0.99 * i) / nu;
+            const row = [];
+            for (let j = 0; j <= nv; j++) {
+              const v = vStart + ((vEnd - vStart) * j) / nv;
+              let p = evalNuxelPoint(u, v, ax, ay, az, state.e1, state.e2, state.taper, state.bend);
+              if (isCavity) p[2] += 0.14 * state.az;
+              row.push(rot3(p, state.yaw, state.pitch));
+            }
+            grid.push(row);
+          }
+          for (let i = 0; i < nu; i++) {
+            for (let j = 0; j < nv; j++) {
+              const p00 = grid[i][j], p10 = grid[i + 1][j], p11 = grid[i + 1][j + 1], p01 = grid[i][j + 1];
+              const e1x = p10[0] - p00[0], e1y = p10[1] - p00[1], e1z = p10[2] - p00[2];
+              const e2x = p01[0] - p00[0], e2y = p01[1] - p00[1], e2z = p01[2] - p00[2];
+              let nx = e1y * e2z - e1z * e2y;
+              let ny = e1z * e2x - e1x * e2z;
+              let nz = e1x * e2y - e1y * e2x;
+              const nl = Math.hypot(nx, ny, nz) || 1;
+              nx /= nl; ny /= nl; nz /= nl;
+              const diff = Math.abs(nx * L[0] + ny * L[1] + nz * L[2]);
+              const spec = Math.pow(Math.max(0, Math.abs(nz * 0.55 - ny * 0.83)), 10) * 0.35;
+              const depth = (p00[1] + p10[1] + p11[1] + p01[1]) * 0.25;
+              quads.push({ pts: [p00, p10, p11, p01], depth, diff, spec, baseRGB, alpha, isCavity });
+            }
+          }
+        }
+
+        const isMesh = state.mode === "mesh";
+        const cutOuter = !isMesh && (state.hollow || state.com > 0);
+        const outerRGB = isMesh ? [245, 158, 11] : (fragile ? [244, 63, 94] : [20, 184, 166]);
+        addShell(state.ax, state.ay, state.az, false, cutOuter, outerRGB, isMesh ? 0.15 : (state.com > 0 ? 0.42 : 0.86));
+        if (!isMesh && state.hollow) {
+          addShell(state.ax * 0.80, state.ay * 0.80, state.az * 0.86, true, false, [56, 224, 255], 0.52);
+        }
+
+        quads.sort((a, b) => a.depth - b.depth);
+        for (const q of quads) {
+          const s = q.pts.map(pt => proj(pt, W, H, scale));
+          ctx.beginPath();
+          ctx.moveTo(s[0][0], s[0][1]);
+          ctx.lineTo(s[1][0], s[1][1]);
+          ctx.lineTo(s[2][0], s[2][1]);
+          ctx.lineTo(s[3][0], s[3][1]);
+          ctx.closePath();
+          if (isMesh) {
+            ctx.fillStyle = "rgba(245, 158, 11, 0.08)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.48)";
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[2][0], s[2][1]); ctx.stroke();
+          } else {
+            const shade = 0.30 + 0.72 * q.diff;
+            const r = Math.min(255, Math.round(q.baseRGB[0] * shade + 255 * q.spec));
+            const g = Math.min(255, Math.round(q.baseRGB[1] * shade + 255 * q.spec));
+            const b = Math.min(255, Math.round(q.baseRGB[2] * shade + 255 * q.spec));
+            ctx.fillStyle = `rgba(${r},${g},${b},${q.alpha})`;
+            ctx.fill();
+            ctx.strokeStyle = q.isCavity ? "rgba(125,211,252,0.34)" : "rgba(255,255,255,0.08)";
+            ctx.lineWidth = 0.6;
+            ctx.stroke();
+          }
+        }
+
+        // Hidden ruby tungsten ballast & emerald ΔCoM shift indicator in Nuxel mode
+        if (!isMesh && state.com > 0) {
+          const shift = (state.com / 60.0) * state.ax * 0.66;
+          const bCtr = rot3([shift, 0, 0], state.yaw, state.pitch);
+          const gcP = proj(rot3([0, 0, state.az + 0.34], state.yaw, state.pitch), W, H, scale);
+          const cmP = proj(rot3([shift * 0.85, 0, state.az + 0.34], state.yaw, state.pitch), W, H, scale);
+          const bp = proj(bCtr, W, H, scale);
+          // Ruby ballast sphere
+          const bg = ctx.createRadialGradient(bp[0] - 4, bp[1] - 4, 2, bp[0], bp[1], 24);
+          bg.addColorStop(0, "#ff4d6d"); bg.addColorStop(1, "#881337");
+          ctx.fillStyle = bg;
+          ctx.beginPath(); ctx.arc(bp[0], bp[1], 22, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#fda4af"; ctx.lineWidth = 1.5; ctx.stroke();
+          // ΔCoM shift bar
+          ctx.strokeStyle = "#34d399"; ctx.lineWidth = 3.5;
+          ctx.beginPath(); ctx.moveTo(gcP[0], gcP[1]); ctx.lineTo(cmP[0], cmP[1]); ctx.stroke();
+          ctx.fillStyle = "#94a3b8"; ctx.beginPath(); ctx.arc(gcP[0], gcP[1], 5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(cmP[0], cmP[1], 8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#6ee7b7"; ctx.font = "bold 12px ui-monospace, monospace";
+          ctx.fillText(`+${state.com}mm ΔCoM`, cmP[0] + 10, cmP[1] + 4);
+        }
+      }
+
+      if (state.spin && !state.dragging) state.yaw += 0.008;
+      requestAnimationFrame(renderLab);
+    }
+
+    // Bind Lab Controls
+    function syncSlidersFromState() {
+      document.getElementById("s-e1").value = state.e1; document.getElementById("v-e1").textContent = state.e1.toFixed(2);
+      document.getElementById("s-e2").value = state.e2; document.getElementById("v-e2").textContent = state.e2.toFixed(2);
+      document.getElementById("s-taper").value = state.taper; document.getElementById("v-taper").textContent = (state.taper >= 0 ? "+" : "") + state.taper.toFixed(2);
+      document.getElementById("s-bend").value = state.bend; document.getElementById("v-bend").textContent = state.bend.toFixed(1);
+      document.getElementById("s-fy").value = state.fy; document.getElementById("v-fy").textContent = `${state.fy} N`;
+      document.getElementById("s-com").value = state.com; document.getElementById("v-com").textContent = `${state.com} mm`;
+      document.getElementById("c-hollow").checked = state.hollow;
+      updateDiffAndToken();
+    }
+    ["e1", "e2", "taper", "bend", "fy", "com"].forEach(k => {
+      document.getElementById("s-" + k).addEventListener("input", e => {
+        state[k] = parseFloat(e.target.value);
+        syncSlidersFromState();
+      });
+    });
+    document.getElementById("c-hollow").addEventListener("change", e => { state.hollow = e.target.checked; updateDiffAndToken(); });
+    document.getElementById("c-spin").addEventListener("change", e => { state.spin = e.target.checked; });
+    document.querySelectorAll("#lab-modes .mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#lab-modes .mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.mode = btn.dataset.mode;
+        updateDiffAndToken();
+      });
+    });
+    document.querySelectorAll("#preset-row .mini-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#preset-row .mini-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        Object.assign(state, PRESETS[btn.dataset.preset]);
+        syncSlidersFromState();
+      });
+    });
+    wrapEl.addEventListener("mousedown", e => { state.dragging = true; state.lx = e.clientX; state.ly = e.clientY; });
+    window.addEventListener("mousemove", e => {
+      if (!state.dragging) return;
+      state.yaw += (e.clientX - state.lx) * 0.012;
+      state.pitch = Math.max(-1.1, Math.min(1.2, state.pitch + (e.clientY - state.ly) * 0.010));
+      state.lx = e.clientX; state.ly = e.clientY;
+    });
+    window.addEventListener("mouseup", () => { state.dragging = false; });
+    wrapEl.addEventListener("touchstart", e => { state.dragging = true; state.lx = e.touches[0].clientX; state.ly = e.touches[0].clientY; }, { passive: true });
+    window.addEventListener("touchmove", e => {
+      if (!state.dragging) return;
+      state.yaw += (e.touches[0].clientX - state.lx) * 0.012;
+      state.pitch = Math.max(-1.1, Math.min(1.2, state.pitch + (e.touches[0].clientY - state.ly) * 0.010));
+      state.lx = e.touches[0].clientX; state.ly = e.touches[0].clientY;
+    }, { passive: true });
+    window.addEventListener("touchend", () => { state.dragging = false; });
+    syncSlidersFromState();
+    requestAnimationFrame(renderLab);
+
+    // =========================================================================
+    // 3. VIDEO TAB SWITCHER
+    // =========================================================================
     document.querySelectorAll("#demo-tabs .tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("#demo-tabs .tab-btn").forEach(b => b.classList.remove("active"));
@@ -481,17 +1122,91 @@ res = lunar.simulate(duration_s=0.8, video_path="rollout.mp4") # real MuJoCo 4.1
       });
     });
 
-    document.querySelectorAll("#tok-list .tok-line").forEach(el => {
-      el.addEventListener("click", () => {
-        document.querySelectorAll("#tok-list .tok-line").forEach(x => x.classList.remove("active"));
-        el.classList.add("active");
-        const info = EXPLAINS[el.dataset.key];
-        if (!info) return;
-        document.getElementById("tok-explain").innerHTML =
-          `<h3>${info.title}</h3><p>${info.body}</p><div>` +
-          info.badges.map(b => `<span class="slot-badge">${b}</span>`).join("") + `</div>`;
+    // =========================================================================
+    // 4. INTERACTIVE TOKENPATCH DIFF EXPLORER (Real Stage 3 Bench-V2-VLM Data)
+    // =========================================================================
+    const PATCHES = {
+      A1: {
+        diff: [
+          { t: "hdr", s: "--- before (VLM C0 Vision Prior · Uncertain Fragility)" },
+          { t: "hdr", s: "+++ after  (CBF Micro-Squeeze Probe -> TokenPatch)" },
+          { t: "ctx", s: " B elastoplastic - 0" },
+          { t: "del", s: "-P 0 0 -0.0520 0.0810 0.0490 ... 0.34 0.52 22000 180.0 0.25 0.12 0.82" },
+          { t: "add", s: "+P 0 0 -0.0520 0.0810 0.0490 ... 0.34 0.52 5751 11.4 0.25 0.12 0.10" },
+          { t: "ctx", s: " D 0.24 0.24 0 0" },
+          { t: "del", s: "-M 0.10 0 0.90" },
+          { t: "add", s: "+M 0.10 0 0.10" },
+          { t: "ctx", s: " /B" }
+        ],
+        title: "A1: Tapered Fragile Hollow Vessel (Real-VLM N=2,400)",
+        desc: "From RGB alone, a fragile thin-walled cup (Fy ~ 11 N) and stiff thick cup look identical. A CBF-capped gentle micro-squeeze measures compliance without crushing, slashing stiffness relative error from 176.2% to 5.4%.",
+        stats: [["40.0% → 70.0%", "Real-VLM Manip (p=3.9e-3)"], ["100% (30/30)", "Zero-Crush Probe Safety"], ["1.76 → 0.054", "Stiffness Rel. Error"]]
+      },
+      A2: {
+        diff: [
+          { t: "hdr", s: "--- before (VLM C0 Vision Prior · Symmetric CoM)" },
+          { t: "hdr", s: "+++ after  (Eccentric Micro-Push -> Ballast TokenPatch)" },
+          { t: "ctx", s: " B rigid - 0" },
+          { t: "del", s: "-P 0 0 0.0410 -0.0220 0.0420 ... 0.68 0.50 28000 480.0 0.35 0.10 0.15" },
+          { t: "add", s: "+P 0 0 0.0410 -0.0220 0.0420 ... 0.31 0.50 28000 480.0 0.10 0.10 0.15" },
+          { t: "add", s: "+P 8 1 0.0980 -0.0210 0.0420 ... 0.42 0.50 28000 480.0 0.12 0.10 0.15" },
+          { t: "ctx", s: " D 0 0 -18.00 0" },
+          { t: "ctx", s: " /B" }
+        ],
+        title: "A2: Bent-Handle Eccentric CoM Body (Real-VLM N=2,400)",
+        desc: "An off-center micro-push induces yaw rotation proportional to the hidden ballast moment arm, inserting a child ballast Nuxel P (level=1) that reduces CoM error from 29.3 mm to 17.8 mm for balanced wrist-limited lifting.",
+        stats: [["63.3% → 96.7%", "Real-VLM Manip (p=6.3e-3)"], ["100% (30/30)", "Probe Safety"], ["29.3 → 17.8 mm", "CoM MAE Reduction"]]
+      },
+      A3: {
+        diff: [
+          { t: "hdr", s: "--- before (Cue-Free Neutral RGB · Locked Prior)" },
+          { t: "hdr", s: "+++ after  (Gentle Joint Tug -> J + JP TokenPatch)" },
+          { t: "ctx", s: " B articulated - 0" },
+          { t: "ctx", s: " P 0 0 0.0120 0.0640 0.0920 ... 0.32 0.50 26000 360.0 ..." },
+          { t: "del", s: "-J 2 0.0120 0.0640 0.0440 0 0 0.5 0.5" },
+          { t: "add", s: "+J 1 0.0120 0.0640 0.0440 3 1.4200 0.12 0.20" },
+          { t: "add", s: "+JP 0.0120 0.1320 0.0880" },
+          { t: "ctx", s: " /B" }
+        ],
+        title: "A3: Visually Cue-Free Articulated Chest (Real-VLM N=2,400)",
+        desc: "With all external hinge/rail cues removed from RGB, open-loop guessing fails whenever the kinematic type is wrong. A single gentle tug resolves revolute vs prismatic vs locked with 100.0% accuracy and recovers the offset pivot JP.",
+        stats: [["73.3% → 100.0%", "Real-VLM Manip (p=7.8e-3)"], ["100% (30/30)", "Probe Safety"], ["0% → 100%", "Joint Type ID"]]
+      },
+      A4: {
+        diff: [
+          { t: "hdr", s: "--- before (Midpoint C0 Prior: e=0.32±0.22, mu_sp=0.34±0.14)" },
+          { t: "hdr", s: "+++ after  (Gentle Drop + SP Push -> M + SP TokenPatch)" },
+          { t: "del", s: "-SP 0.1120 -0.0740 0 0.3400 0.125 0.41" },
+          { t: "add", s: "+SP 0.1120 -0.0740 0 0.0740 0.125 0.12" },
+          { t: "ctx", s: " B rigid - 0" },
+          { t: "del", s: "-M 0.32 0.69 0.10" },
+          { t: "add", s: "+M 0.68 0.12 0.10" },
+          { t: "ctx", s: " /B" }
+        ],
+        title: "A4: Oil Patch & Bouncy Puck — Honest Localization Boundary",
+        desc: "Probing cuts restitution error 0.233 → 0.068 and lifts pure downstream manipulation from 0.0% → 60.0% (vs 43.3% post-hoc Best Fixed-Prior). However, under 18.03 mm C0 executed PosMAE, 19/75 probes toppled (74.7% per-probe / 30.0% world safety), capping Strict Closed-Loop at 26.7% (p=7.8e-3 vs Open; n.s. vs Best Fixed).",
+        stats: [["0% → 26.7%", "Strict Closed (60% Manip)"], ["56/75 (74.7%)", "Exec Probe Safety (9/30 Wld)"], ["0.233 → 0.068", "Restitution e MAE"]]
+      }
+    };
+
+    function renderPatch(key) {
+      const p = PATCHES[key];
+      document.getElementById("patch-code").innerHTML = p.diff.map(l => `<span class="d-${l.t}">${l.s}</span>`).join("");
+      document.getElementById("patch-info").innerHTML =
+        `<h3 style="color:#fff;font-size:1.08rem;">${p.title}</h3>` +
+        `<p style="color:var(--muted);font-size:0.88rem;">${p.desc}</p>` +
+        `<div class="stat-row">` +
+        p.stats.map(([v, l]) => `<div class="stat-box"><div class="sv">${v}</div><div class="sl">${l}</div></div>`).join("") +
+        `</div>`;
+    }
+    document.querySelectorAll("#patch-tabs .tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#patch-tabs .tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderPatch(btn.dataset.arch);
       });
     });
+    renderPatch("A1");
 
     function copyCode(btn) {
       const text = btn.parentElement.innerText.replace(/^Copy\s*/, "");
