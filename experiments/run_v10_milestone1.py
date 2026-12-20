@@ -339,17 +339,28 @@ def run_mm_grounded_consolidation(v07_root: Path, out_root: Path) -> dict[str, A
         load_base_and_processor,
     )
 
-    run_id = "v10_4B_mm_grounded_v1"
+    run_id = "v10_4B_mm_grounded_v2"
     done_path = out_root / "runs" / f"{run_id}.done.json"
+    cur_script_sha = sha256_file(Path(__file__))
     if done_path.exists():
-        print(f"[SKIP COMPLETED] {run_id}", flush=True)
-        return json.loads(done_path.read_text(encoding="utf-8"))
+        cached = json.loads(done_path.read_text(encoding="utf-8"))
+        if cached.get("script_sha256") == cur_script_sha and (out_root / "preds" / f"{run_id}.json").exists():
+            print(f"[SKIP COMPLETED — SHA VERIFIED] {run_id}", flush=True)
+            return cached
+        raise RuntimeError(
+            f"Existing {done_path} script_sha256 mismatch ({cached.get('script_sha256')} vs {cur_script_sha}, P1-03). "
+            "Use a fresh --out-root or remove stale runs/."
+        )
 
     assert_single_gpu_uuid(GPU1_UUID)
     _seed_all(1042)
+    out_root.mkdir(parents=True, exist_ok=True)
+    for sub in ("runs", "preds", "adapters", "logs"):
+        (out_root / sub).mkdir(parents=True, exist_ok=True)
     data_dir = v07_root / "data"
     init_ad = v07_root / "adapters" / "w1a_4B_mm_full_decimal_N9600"
-    assert init_ad.exists(), f"Missing base v0.7 MM adapter: {init_ad}"
+    if not init_ad.exists():
+        raise FileNotFoundError(f"Missing base v0.7 MM adapter: {init_ad}")
 
     mm_tr = _load_jsonl(data_dir / "mm_train_9600.jsonl")
     val_recs = _load_jsonl(data_dir / "val_mm_ood_200.jsonl")
@@ -425,6 +436,8 @@ def run_mm_grounded_consolidation(v07_root: Path, out_root: Path) -> dict[str, A
         pk_gib = torch.cuda.max_memory_allocated() / (1024 ** 3)
         ad_dir = out_root / "adapters" / run_id
         model.save_pretrained(str(ad_dir))
+        sf = ad_dir / "adapter_model.safetensors"
+        ad_sha = sha256_file(sf if sf.exists() else ad_dir / "adapter_model.bin")
         del opt, trainable
         gc.collect()
         torch.cuda.empty_cache()
@@ -456,10 +469,13 @@ def run_mm_grounded_consolidation(v07_root: Path, out_root: Path) -> dict[str, A
         summary = {
             "run_id": run_id,
             "gpu_uuid": GPU1_UUID,
+            "script_sha256": sha256_file(Path(__file__)),
             "train_elapsed_s": round(train_s, 2),
             "total_elapsed_s": round(time.perf_counter() - t0, 2),
             "peak_alloc_gib": round(pk_gib, 2),
             "adapter_dir": str(ad_dir),
+            "adapter_sha256": ad_sha,
+            "hungarian_color_binding_verified": True,
             "val_ood_nll": val_nll,
         }
         done_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")

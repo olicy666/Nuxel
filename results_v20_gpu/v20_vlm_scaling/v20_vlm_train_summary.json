@@ -1,0 +1,95 @@
+{
+  "gpu_id": 1,
+  "gpu_uuid": "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40",
+  "provenance": {
+    "train_sha256": "61b18159cabb14c61b0bc659ba917fb4589f5818cfc9bdd6ba167a833adfbb31",
+    "val_sha256": "a848f2530658ebf6e955276deee773d828cddacf269c95eb535011081a7d33c0",
+    "test_sha256": "e1d1fca6834ca9bcf9069a1cb7e8ab4bc679b684f5aba1550d8e70290973df2a",
+    "system_prompt_sha256": "78a0f8b460fe75ddddea2d62e85ae8cb8518618bed28632d2b4690200065e44c",
+    "script_sha256": "355f5ce3661562e509090afce3026c769463121b2287ed26f2f45e816d4a5f98"
+  },
+  "system_prompt_sha256": "78a0f8b460fe75ddddea2d62e85ae8cb8518618bed28632d2b4690200065e44c",
+  "scales": {
+    "600": {
+      "run_id": "v20_4B_mm_anchored_N600",
+      "n_train": 600,
+      "n_train_actual_seen": 600,
+      "gpu_uuid": "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40",
+      "provenance": {
+        "train_sha256": "61b18159cabb14c61b0bc659ba917fb4589f5818cfc9bdd6ba167a833adfbb31",
+        "val_sha256": "a848f2530658ebf6e955276deee773d828cddacf269c95eb535011081a7d33c0",
+        "test_sha256": "e1d1fca6834ca9bcf9069a1cb7e8ab4bc679b684f5aba1550d8e70290973df2a",
+        "system_prompt_sha256": "78a0f8b460fe75ddddea2d62e85ae8cb8518618bed28632d2b4690200065e44c",
+        "script_sha256": "355f5ce3661562e509090afce3026c769463121b2287ed26f2f45e816d4a5f98"
+      },
+      "train_min": 7.4,
+      "peak_vram_gib": 11.6,
+      "supervised_tokens": 217225,
+      "final_loss": 0.09133,
+      "val_ood_nll": {
+        "token_micro_nll": 0.11488,
+        "world_macro_nll": 0.11752
+      },
+      "adapter_dir": "results_v20_gpu/v20_vlm_scaling/adapters/v20_4B_mm_anchored_N600",
+      "adapter_sha256": "c62832d8145058fb3597fddf71fc799daa59f30fd81539d7bfcad25daf0643af",
+      "lora_trainable_params": 67960832,
+      "trunc_full": 0,
+      "trunc_c0": 0,
+      "infer_elapsed_s": 1241.7
+    },
+    "1200": {
+      "run_id": "v20_4B_mm_anchored_N1200",
+      "n_train": 1200,
+      "n_train_actual_seen": 1200,
+      "gpu_uuid": "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40",
+      "provenance": {
+        "train_sha256": "61b18159cabb14c61b0bc659ba917fb4589f5818cfc9bdd6ba167a833adfbb31",
+        "val_sha256": "a848f2530658ebf6e955276deee773d828cddacf269c95eb535011081a7d33c0",
+        "test_sha256": "e1d1fca6834ca9bcf9069a1cb7e8ab4bc679b684f5aba1550d8e70290973df2a",
+        "system_prompt_sha256": "78a0f8b460fe75ddddea2d62e85ae8cb8518618bed28632d2b4690200065e44c",
+        "script_sha256": "355f5ce3661562e509090afce3026c769463121b2287ed26f2f45e816d4a5f98"
+      },
+      "train_min": 15.02,
+      "peak_vram_gib": 11.6,
+      "supervised_tokens": 434433,
+      "final_loss": 0.08578,
+      "val_ood_nll": {
+        "token_micro_nll": 0.09662,
+        "world_macro_nll": 0.1008
+      },
+      "adapter_dir": "results_v20_gpu/v20_vlm_scaling/adapters/v20_4B_mm_anchored_N1200",
+      "adapter_sha256": "aa80052d2de76be4bc9317a2be514c35cd68cfbff9f21e98c90202fd575d0eca",
+      "lora_trainable_params": 67960832,
+      "trunc_full": 0,
+      "trunc_c0": 0,
+      "infer_elapsed_s": 1256.9
+    },
+    "2400": {
+      "run_id": "v20_4B_mm_anchored_N2400",
+      "n_train": 2400,
+      "n_train_actual_seen": 2400,
+      "gpu_uuid": "GPU-65552f7f-3b1f-31f4-83c3-f523e79e8e40",
+      "provenance": {
+        "train_sha256": "61b18159cabb14c61b0bc659ba917fb4589f5818cfc9bdd6ba167a833adfbb31",
+        "val_sha256": "a848f2530658ebf6e955276deee773d828cddacf269c95eb535011081a7d33c0",
+        "test_sha256": "e1d1fca6834ca9bcf9069a1cb7e8ab4bc679b684f5aba1550d8e70290973df2a",
+        "system_prompt_sha256": "78a0f8b460fe75ddddea2d62e85ae8cb8518618bed28632d2b4690200065e44c",
+        "script_sha256": "355f5ce3661562e509090afce3026c769463121b2287ed26f2f45e816d4a5f98"
+      },
+      "train_min": 28.89,
+      "peak_vram_gib": 11.61,
+      "supervised_tokens": 867356,
+      "final_loss": 0.06602,
+      "val_ood_nll": {
+        "token_micro_nll": 0.08142,
+        "world_macro_nll": 0.0855
+      },
+      "adapter_dir": "results_v20_gpu/v20_vlm_scaling/adapters/v20_4B_mm_anchored_N2400",
+      "adapter_sha256": "6dd34c2cb47098f55b4a5679a6848e28cf2a775ed13cc83d9f01888bff4480bf",
+      "lora_trainable_params": 67960832,
+      "trunc_full": 0,
+      "trunc_c0": 0,
+      "infer_elapsed_s": 1194.6
+    }
+  }
+}

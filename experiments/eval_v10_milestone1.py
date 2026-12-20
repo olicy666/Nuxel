@@ -117,8 +117,8 @@ def eval_mo_anchored(v07_root: Path, m1_root: Path, n_workers: int = 24) -> dict
     return out
 
 
-def eval_mm_grounded(m1_root: Path, n_workers: int = 24) -> dict[str, Any]:
-    pred_path = m1_root / "preds" / "v10_4B_mm_grounded_v1.json"
+def eval_mm_grounded(m1_root: Path, n_workers: int = 24, run_id: str = "v10_4B_mm_grounded_v2") -> dict[str, Any]:
+    pred_path = m1_root / "preds" / f"{run_id}.json"
     if not pred_path.exists():
         raise FileNotFoundError(f"Missing predictions: {pred_path}")
     pred_blob = json.loads(pred_path.read_text(encoding="utf-8"))
@@ -130,7 +130,7 @@ def eval_mm_grounded(m1_root: Path, n_workers: int = 24) -> dict[str, Any]:
     cperm48 = _load_jsonl(Path("results_v06_1_scale_eval/bench12/mm_gnd_color_perm_48_fixed_hashes.jsonl"))
     bswap48 = _load_jsonl(Path("results_v06_scale_eval/bench12/mm_gnd_binding_swap_48.jsonl"))
 
-    out: dict[str, Any] = {"run_id": "v10_4B_mm_grounded_v1", "codec": "full_decimal", "suites": {}}
+    out: dict[str, Any] = {"run_id": run_id, "codec": "full_decimal", "suites": {}}
     for sname in ("mm_test_100_hard", "mm_test_100_si"):
         if sname in suites:
             rows = _eval_suite_parallel(
@@ -140,7 +140,6 @@ def eval_mm_grounded(m1_root: Path, n_workers: int = 24) -> dict[str, Any]:
     if "vis_cf60" in suites:
         out["suites"]["vis_cf60"] = evaluate_vcf_v07(suites["vis_cf60"], vcf60, codec="full_decimal")
     if "gnd_rgb_shuffle_100_bijective" in suites and "gnd_binding_swap_48" in suites:
-        # Evaluate RGB-Shuffle and Binding-Swap grounding directly (color_perm not re-inferred -> pass empty dummy handled below)
         gnd = evaluate_grounding_v07(
             orig_si_preds=suites["mm_test_100_si"],
             shuf_preds=suites["gnd_rgb_shuffle_100_bijective"],
@@ -153,9 +152,9 @@ def eval_mm_grounded(m1_root: Path, n_workers: int = 24) -> dict[str, Any]:
         )
         out["suites"]["grounding"] = gnd
 
-    eval_path = m1_root / "eval_v10_4B_mm_grounded_v1.json"
+    eval_path = m1_root / f"eval_{run_id}.json"
     eval_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    print("[EVAL MM GROUNDED DONE]", json.dumps(out, indent=2))
+    print(f"[EVAL MM GROUNDED DONE: {run_id}]", json.dumps(out, indent=2))
     return out
 
 
@@ -170,8 +169,9 @@ def main() -> None:
     t0 = time.perf_counter()
     if (args.m1_root / "preds" / "v10_4B_mo_anchored_N4000.json").exists():
         eval_mo_anchored(args.v07_root, args.m1_root, n_workers=args.n_workers)
-    if (args.m1_root / "preds" / "v10_4B_mm_grounded_v1.json").exists():
-        eval_mm_grounded(args.m1_root, n_workers=args.n_workers)
+    for mm_rid in ("v10_4B_mm_grounded_v2", "v10_4B_mm_grounded_v1"):
+        if (args.m1_root / "preds" / f"{mm_rid}.json").exists():
+            eval_mm_grounded(args.m1_root, n_workers=args.n_workers, run_id=mm_rid)
     print(f"[Milestone 1 Eval] Total elapsed: {time.perf_counter() - t0:.1f}s")
 
 

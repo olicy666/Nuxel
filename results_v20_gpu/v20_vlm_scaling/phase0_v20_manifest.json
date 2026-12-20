@@ -1,0 +1,100 @@
+{
+  "phase0_audit": {
+    "counts": {
+      "train": 2400,
+      "val": 80,
+      "test": 120
+    },
+    "sha_overlap_train_test": 0,
+    "sha_overlap_train_val": 0,
+    "sha_overlap_val_test": 0,
+    "disjoint_band_overlaps_train_vs_test": {
+      "nuxel_mass": 0,
+      "body_total_mass": 0,
+      "friction": 0,
+      "stiffness": 0,
+      "yield_force": 0,
+      "restitution": 0,
+      "taper": 0,
+      "bend": 0,
+      "sp_mu": 0,
+      "sp_r": 0,
+      "rev_lim": 0,
+      "prism_lim": 0,
+      "global_mass_union": 0
+    },
+    "disjoint_band_overlaps_train_vs_val": {
+      "nuxel_mass": 0,
+      "body_total_mass": 0,
+      "friction": 0,
+      "stiffness": 0,
+      "yield_force": 0,
+      "restitution": 0,
+      "taper": 0,
+      "bend": 0,
+      "sp_mu": 0,
+      "sp_r": 0,
+      "rev_lim": 0,
+      "prism_lim": 0,
+      "global_mass_union": 0
+    },
+    "idempotence_failures": 0,
+    "forbidden_geom_term_leaks": 0,
+    "field_damp_mismatches": 0,
+    "all_zero_leakage_ok": true
+  },
+  "render_config": {
+    "samples": 12,
+    "u_res": 28,
+    "v_res": 18,
+    "corpus_code_sha256": "a0753c1338744c4ad0575d4c2fd539a84f4dc064e8d43605f28da147f36bbc8f"
+  },
+  "render_stats": [
+    {
+      "label": "train",
+      "n_worlds": 2400,
+      "reused": 0,
+      "elapsed_s": 2341.76
+    },
+    {
+      "label": "val",
+      "n_worlds": 80,
+      "reused": 0,
+      "elapsed_s": 86.53
+    },
+    {
+      "label": "test",
+      "n_worlds": 120,
+      "reused": 0,
+      "elapsed_s": 115.71
+    },
+    {
+      "label": "train_a3_neutral",
+      "n_worlds": 600,
+      "reused": 0,
+      "elapsed_s": 553.5
+    },
+    {
+      "label": "val_a3_neutral",
+      "n_worlds": 20,
+      "reused": 0,
+      "elapsed_s": 24.81
+    },
+    {
+      "label": "test_a3_neutral",
+      "n_worlds": 30,
+      "reused": 0,
+      "elapsed_s": 29.7
+    }
+  ],
+  "corpus_sha256": {
+    "train": "61b18159cabb14c61b0bc659ba917fb4589f5818cfc9bdd6ba167a833adfbb31",
+    "val": "a848f2530658ebf6e955276deee773d828cddacf269c95eb535011081a7d33c0",
+    "test": "e1d1fca6834ca9bcf9069a1cb7e8ab4bc679b684f5aba1550d8e70290973df2a"
+  },
+  "paths": {
+    "train": "results_v20_gpu/v20_vlm_scaling/data/v20_train_2400.jsonl",
+    "val": "results_v20_gpu/v20_vlm_scaling/data/v20_val_80.jsonl",
+    "test": "results_v20_gpu/v20_vlm_scaling/data/v20_test_120.jsonl"
+  }
+}

@@ -1,0 +1,717 @@
+{
+  "run_id": "v10_4B_mm_grounded_v2",
+  "codec": "full_decimal",
+  "suites": {
+    "mm_test_100_hard": {
+      "n_eval": 100,
+      "grammar_valid_pct": 100.0,
+      "precision_grid_valid_pct": 100.0,
+      "opaque_quat_domain_valid_pct": 100.0,
+      "opaque_quat_repair_attempts_total": 0,
+      "acc_material_5pct": 100.0,
+      "codec_optimal_exact_pct": null,
+      "codec_optimal_exact_wilson95": null,
+      "div_err_2pct": null,
+      "div_err_5pct": null,
+      "mujoco_stable_pct": 100.0,
+      "gt_controlled_rollout_ok_pct": 98.0,
+      "s_joint_dyn_pct": 83.0,
+      "s_joint_full_pct": 71.0,
+      "s_joint_full_wilson95": [
+        61.46,
+        78.99
+      ],
+      "seen_snap_rate_pct": 0.0,
+      "e_arithmetic": null,
+      "e_quant_reference_mean_pct": null,
+      "p_obj_pct": 79.73,
+      "unmatched_object_pct": 0.0,
+      "hollow_f1_pct": 100.0,
+      "s_joint_dyn_vis_pct": 100.0,
+      "s_joint_full_vis_pct": 100.0,
+      "s_joint_full_vis_wilson95": [
+        96.3,
+        100.0
+      ],
+      "vis_pos_mm": {
+        "n_eligible": 100,
+        "n_valid": 100,
+        "valid_coverage_pct": 100.0,
+        "uncapped_valid_mean": 2.426110380546844,
+        "uncapped_valid_median": 1.9999999999999898,
+        "cap": 250.0,
+        "capped_unconditional_mean": 2.426110380546844
+      },
+      "vis_ext_mm": {
+        "n_eligible": 100,
+        "n_valid": 100,
+        "valid_coverage_pct": 100.0,
+        "uncapped_valid_mean": 2.9061909345202137,
+        "uncapped_valid_median": 2.787271647735581,
+        "cap": 100.0,
+        "capped_unconditional_mean": 2.9061909345202137
+      },
+      "wall_mm": {
+        "n_eligible": 44,
+        "n_valid": 44,
+        "valid_coverage_pct": 100.0,
+        "uncapped_valid_mean": 1.3181818181818181,
+        "uncapped_valid_median": 1.0,
+        "cap": 20.0,
+        "capped_unconditional_mean": 1.3181818181818181
+      }
+    },
+    "mm_test_100_si": {
+      "n_eval": 100,
+      "grammar_valid_pct": 100.0,
+      "precision_grid_valid_pct": 100.0,
+      "opaque_quat_domain_valid_pct": 100.0,
+      "opaque_quat_repair_attempts_total": 0,
+      "acc_material_5pct": 100.0,
+      "codec_optimal_exact_pct": null,
+      "codec_optimal_exact_wilson95": null,
+      "div_err_2pct": null,
+      "div_err_5pct": null,
+      "mujoco_stable_pct": 100.0,
+      "gt_controlled_rollout_ok_pct": 97.0,
+      "s_joint_dyn_pct": 78.0,
+      "s_joint_full_pct": 63.0,
+      "s_joint_full_wilson95": [
+        53.22,
+        71.82
+      ],
+      "seen_snap_rate_pct": 0.0,
+      "e_arithmetic": null,
+      "e_quant_reference_mean_pct": null,
+      "p_obj_pct": 75.0,
+      "unmatched_object_pct": 0.0,
+      "hollow_f1_pct": 100.0,
+      "s_joint_dyn_vis_pct": 100.0,
+      "s_joint_full_vis_pct": 100.0,
+      "s_joint_full_vis_wilson95": [
+        96.3,
+        100.0
+      ],
+      "vis_pos_mm": {
+        "n_eligible": 100,
+        "n_valid": 100,
+        "valid_coverage_pct": 100.0,
+        "uncapped_valid_mean": 2.444830880641875,
+        "uncapped_valid_median": 1.7499999999999982,
+        "cap": 250.0,
+        "capped_unconditional_mean": 2.444830880641875
+      },
+      "vis_ext_mm": {
+        "n_eligible": 100,
+        "n_valid": 100,
+        "valid_coverage_pct": 100.0,
+        "uncapped_valid_mean": 2.919620096327992,
+        "uncapped_valid_median": 2.817155413110987,
+        "cap": 100.0,
+        "capped_unconditional_mean": 2.919620096327992
+      },
+      "wall_mm": {
+        "n_eligible": 44,
+        "n_valid": 44,
+        "valid_coverage_pct": 100.0,
+        "uncapped_valid_mean": 1.4318181818181819,
+        "uncapped_valid_median": 1.0,
+        "cap": 20.0,
+        "capped_unconditional_mean": 1.4318181818181819
+      }
+    },
+    "vis_cf60": {
+      "n_pairs": 60,
+      "overall_strict_pct": 66.66666666666666,
+      "by_type_strict_pct": {
+        "vis_cf_hollow_vs_solid": 100.0,
+        "vis_cf_stacked_vs_side": 100.0,
+        "vis_cf_thin_vs_thick_wall": 0.0
+      },
+      "wall_strict_abs_diff_pct": 0.0,
+      "wall_legacy_diff_only_pct": 0.0,
+      "wall_directional_05mm_pct": 40.0,
+      "details": [
+        {
+          "pair_id": "vcf6_hol_00",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_01",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_02",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_03",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_04",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_05",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_06",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_07",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_08",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_09",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_10",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_11",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_12",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_13",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_14",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_15",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_16",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_17",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_18",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_hol_19",
+          "cf_type": "vis_cf_hollow_vs_solid",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_00",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_01",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_02",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_03",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_04",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_05",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_06",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_07",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_08",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_09",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_10",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_11",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_12",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_13",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_14",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_15",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_16",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_17",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_18",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_stk_19",
+          "cf_type": "vis_cf_stacked_vs_side",
+          "passed": true,
+          "wall_legacy_passed": null,
+          "wall_dir05_passed": null
+        },
+        {
+          "pair_id": "vcf6_wal_00",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 15.0,
+          "pred_thin_mm": 9.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 2.0,
+          "err_thick_mm": 4.0,
+          "pred_diff_mm": 2.0
+        },
+        {
+          "pair_id": "vcf6_wal_01",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 5.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_02",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 10.0,
+          "pred_thick_mm": 12.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 4.0,
+          "pred_diff_mm": 2.0
+        },
+        {
+          "pair_id": "vcf6_wal_03",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 17.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 6.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_04",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 15.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 4.0,
+          "err_thick_mm": 4.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_05",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 9.0,
+          "pred_thick_mm": 9.0,
+          "err_thin_mm": 1.0,
+          "err_thick_mm": 7.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_06",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 10.0,
+          "pred_thick_mm": 10.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 6.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_07",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 17.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 6.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_08",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 15.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 4.0,
+          "err_thick_mm": 4.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_09",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 9.0,
+          "pred_thick_mm": 9.0,
+          "err_thin_mm": 1.0,
+          "err_thick_mm": 7.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_10",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 12.0,
+          "err_thin_mm": 4.0,
+          "err_thick_mm": 4.0,
+          "pred_diff_mm": 1.0
+        },
+        {
+          "pair_id": "vcf6_wal_11",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 17.0,
+          "pred_thin_mm": 10.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 2.0,
+          "err_thick_mm": 6.0,
+          "pred_diff_mm": 1.0
+        },
+        {
+          "pair_id": "vcf6_wal_12",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 15.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 4.0,
+          "err_thick_mm": 4.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_13",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 9.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 1.0,
+          "err_thick_mm": 5.0,
+          "pred_diff_mm": 2.0
+        },
+        {
+          "pair_id": "vcf6_wal_14",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 4.0,
+          "err_thick_mm": 5.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_15",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 17.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 6.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_16",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 15.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 12.0,
+          "err_thin_mm": 4.0,
+          "err_thick_mm": 3.0,
+          "pred_diff_mm": 1.0
+        },
+        {
+          "pair_id": "vcf6_wal_17",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": false,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 5.0,
+          "pred_diff_mm": 0.0
+        },
+        {
+          "pair_id": "vcf6_wal_18",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 7.0,
+          "gt_thick_mm": 16.0,
+          "pred_thin_mm": 9.0,
+          "pred_thick_mm": 11.0,
+          "err_thin_mm": 2.0,
+          "err_thick_mm": 5.0,
+          "pred_diff_mm": 2.0
+        },
+        {
+          "pair_id": "vcf6_wal_19",
+          "cf_type": "vis_cf_thin_vs_thick_wall",
+          "passed": false,
+          "wall_legacy_passed": false,
+          "wall_dir05_passed": true,
+          "gt_thin_mm": 8.0,
+          "gt_thick_mm": 17.0,
+          "pred_thin_mm": 11.0,
+          "pred_thick_mm": 12.0,
+          "err_thin_mm": 3.0,
+          "err_thick_mm": 5.0,
+          "pred_diff_mm": 1.0
+        }
+      ]
+    },
+    "grounding": {
+      "rgb_shuffle_valid_n": 100,
+      "rgb_shuffle_total_n": 100,
+      "rgb_shuffle_closer_n": 100,
+      "rgb_shuffle_unconditional_tracks_image_pct": 100.0,
+      "rgb_shuffle_count_match_pct": 100.0,
+      "rgb_shuffle_strict_25mm_pct": 97.0,
+      "rgb_shuffle_matched_count_tracks_pct": 100.0,
+      "rgb_shuffle_mismatched_count_tracks_pct": 100.0,
+      "color_perm_pos_drift_mm": 1.83,
+      "color_perm_hollow_invariant_pct": 100.0,
+      "color_perm_exact_str_same_n": 2,
+      "color_perm_total_n": 48,
+      "binding_swap_ok_n": 48,
+      "binding_swap_strict_all4_n": 48,
+      "binding_swap_total_n": 48,
+      "binding_swap_correct_pct": 100.0,
+      "binding_swap_strict_all4_pct": 100.0
+    }
+  }
+}
