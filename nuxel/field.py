@@ -13,6 +13,15 @@ class PhysicsField:
     env_damping: float = 0.01
     time_ref_s: float | None = None
 
+    def clone(self) -> "PhysicsField":
+        obj = object.__new__(PhysicsField)
+        obj.scale_ref_m = self.scale_ref_m
+        obj.mass_ref_kg = self.mass_ref_kg
+        obj.gravity_mps2 = tuple(self.gravity_mps2)
+        obj.env_damping = self.env_damping
+        obj.time_ref_s = self.time_ref_s
+        return obj
+
     @property
     def characteristic_time_s(self):
         if self.time_ref_s is not None:

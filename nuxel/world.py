@@ -22,6 +22,16 @@ class NuxelWorld:
     interactions: list = dc_field(default_factory=list)
     diagnostics: dict = dc_field(default_factory=dict)
 
+    def clone(self) -> "NuxelWorld":
+        obj = object.__new__(NuxelWorld)
+        obj.nuxir_version = self.nuxir_version
+        obj.frame = self.frame
+        obj.field = self.field.clone()
+        obj.bodies = [b.clone() for b in self.bodies]
+        obj.interactions = [e.clone() for e in self.interactions]
+        obj.diagnostics = dict(self.diagnostics) if self.diagnostics else {}
+        return obj
+
     def get_body(self, body_id):
         for body in self.bodies:
             if body.id == body_id:

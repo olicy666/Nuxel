@@ -9,7 +9,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-38bdf8.svg)](pyproject.toml)
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
 [![Bench-Interact v2.13](https://img.shields.io/badge/Bench--Interact-100%25%20%E5%AE%89%E5%85%A8%20%7C%20334%20B%20%7C%200%20%E5%A4%96%E6%8C%82-059669.svg)](experiments/run_v20_bench_interact.py)
-[![Audit](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%8E%E5%AE%A1%E8%AE%A1-93%2F93%20Linux%20%E9%80%9A%E8%BF%87%20%7C%20Astra%20R17%20APPROVE-10b981.svg)](tests/test_v20_interaction_native.py)
+[![Audit](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%8E%E5%AE%A1%E8%AE%A1-99%2F99%20Linux%20%E9%80%9A%E8%BF%87%20%7C%20v2.1%20RL%20%E5%BC%95%E6%93%8E-10b981.svg)](tests/test_v21_rl_performance.py)
 [![Project Page](https://img.shields.io/badge/%E4%BA%A4%E4%BA%92%E9%A1%B9%E7%9B%AE%E4%B8%BB%E9%A1%B5-olicy666.github.io%2FNuxel-f472b6.svg)](https://olicy666.github.io/Nuxel/)
 [![English README](https://img.shields.io/badge/Docs-English-fbbf24.svg)](README.md)
 
@@ -31,6 +31,23 @@
 
 <div align="center">
   <img src="docs/assets/fig27_nuxel_v20_scene_workbench.png" width="96%" alt="场景级写实 PBR 外观与像素级对齐的 Nuxel v2.0 物理大脑 X 光并排展示" />
+</div>
+
+### 真实 MuJoCo 4.1.0 全 8 项物理现象实景展示 &amp; v2.1 极致 RL 性能引擎
+
+<div align="center">
+  <img src="docs/assets/nuxel_mujoco_physics_zoo.gif" width="96%" alt="真实 MuJoCo 4.1.0 全 8 项物理现象同步动图（含原生 3D 接触力矢量、质心球与关节轴）" />
+  <br/>
+  <em><strong>100% 真实 MuJoCo 4.1.0 物理现象全景（原生 3D 接触力箭头 / 质心球 / 关节轴直拍）：</strong>全部 8 宫格均从规范 Nuxel Token（293&ndash;994 B，8/8 无损往返）直接编译运行——多米诺碰撞（<code>106.1 N</code>，4/4 倾倒）、弹性恢复系数反弹（<code>7.1 / 133.4 / 311.8 mm</code>）、干摩擦 vs 局部油斑（<code>138.3 vs 667.1 mm</code>）、空心 CSG 封闭包络 vs 真多壁面（<code>0/3 vs 3/3</code>）、偏心质心悬崖平衡（<code>-54.9 mm</code>）、铰链/滑轨/锁止关节（<code>79.3&deg; / 145.2 mm / 0.00 mm</code>）、屈服压溃实时告警（<code>61.2 N &gt; 18 N</code>）与跨重力月球/地球/2G（<code>373.4 / 126.0 / 101.5 mm</code>）。</em>
+</div>
+
+- **Nuxel v2.1 极致 RL 引擎升级（`99/99` Linux 零警告 `pytest` 全绿 · 零精度损失 · 零 GPU 占用）**：
+  - **`NuxelMuJoCoSession` 原地热更新**：质量、惯量、偏心质心、几何尺寸、摩擦、恢复系数、刚度、关节阻尼/限位、油斑 `SP` 与重力免重编译直接写入 `MjModel`（配合几何键空心惯量缓存），域随机化更新提速 **`36.8×`（`35.24 → 0.96 ms` · `1,044 次 reset/秒`，双精度轨迹误差 `<1e-11 m`）**，拓扑变化时自动无缝重编译。
+  - **`NuxelBatchSimulator` &amp; `NuxelVecEnv`（无 GIL 多核并行 RL 池）**：结合 MuJoCo 4.1 C 级 `mj_step(m, d, nstep)` 与多线程槽位，32 核 CPU 跑出 **`3,751 次/秒`（`937,693 mj_steps/s`，`1,875×` 实时，0 GPU）**；32 路域随机化 Gymnasium 风格并行环境实测 **`2,352 env_steps/s`**（内置实时 `F_yield` 压溃监测）。
+  - **去冗余规范编码器 + 零依赖单文件 C99 SDF 内核（`nuxel/_native/nuxel_fast.c`，仅 `24.7 KB`）**：规范编码提速 **`4.0×`（`19.80 → 4.89 ms` 热态 / `5.55 ms` 冷态 / `0.37 ms` 无规范化，`254/254` SHA-256 逐字节一致）**；Barr 弯柄空心杯 SDF 提速 **`4.2×`（`12.12 → 2.86 ms`）**、空心杯提速 **`1.9×`（`2.87 → 1.49 ms`）**，严格 IEEE-754 误差 **`< 1e-16 m`**（未编译时自动静默回退纯 NumPy）。
+
+<div align="center">
+  <img src="docs/assets/fig29_nuxel_v21_rl_speedup.png" width="96%" alt="Nuxel v2.1 极致 RL 性能引擎加速实测图" />
 </div>
 
 ### 一个 Nuxel 基元到底和点云、3DGS 高斯、Mesh、URDF 有什么本质区别？

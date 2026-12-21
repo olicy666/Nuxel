@@ -9,7 +9,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-38bdf8.svg)](pyproject.toml)
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
 [![Bench-Interact v2.13](https://img.shields.io/badge/Bench--Interact-100%25%20Safe%20%7C%20334%20B%20%7C%200%20Sidecars-059669.svg)](experiments/run_v20_bench_interact.py)
-[![Audit](https://img.shields.io/badge/Tests-93%2F93%20Linux%20Pass%20%7C%20Astra%20R17%20APPROVE-10b981.svg)](tests/test_v20_interaction_native.py)
+[![Audit](https://img.shields.io/badge/Tests-99%2F99%20Linux%20Pass%20%7C%20v2.1%20RL%20Engine-10b981.svg)](tests/test_v21_rl_performance.py)
 [![Project Page](https://img.shields.io/badge/Interactive%20Project%20Page-olicy666.github.io%2FNuxel-f472b6.svg)](https://olicy666.github.io/Nuxel/)
 [![中文文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-fbbf24.svg)](README_CN.md)
 
@@ -31,6 +31,23 @@
 
 <div align="center">
   <img src="docs/assets/fig27_nuxel_v20_scene_workbench.png" width="96%" alt="Side-by-Side Scene-Level PBR vs Pixel-Aligned Nuxel v2.0 Physical Brain X-Ray" />
+</div>
+
+### Real MuJoCo 4.1.0 8-Phenomenon Physics Zoo &amp; v2.1 RL-Ready Engine
+
+<div align="center">
+  <img src="docs/assets/nuxel_mujoco_physics_zoo.gif" width="96%" alt="Real MuJoCo 4.1.0 8-Phenomenon Physics Zoo rendered directly by MuJoCo native 3D renderer" />
+  <br/>
+  <em><strong>100% Real MuJoCo 4.1.0 Physics Zoo (Native Contact Force Vectors, CoM Spheres &amp; Joint Axes):</strong> Every panel compiles directly from canonical Nuxel tokens (293&ndash;994 B, 8/8 lossless round-trip): rigid domino cascade (<code>106.1 N</code>, 4/4 toppled), restitution bounce (<code>7.1 / 133.4 / 311.8 mm</code>), dry friction vs. <code>SP</code> oil patch (<code>138.3 vs 667.1 mm</code>), hollow CSG envelope vs. true multi-wall capture (<code>0/3 vs 3/3</code>), eccentric CoM overhang (<code>-54.9 mm</code>), revolute/prismatic/locked joints (<code>79.3&deg; / 145.2 mm / 0.00 mm</code>), yield crush guard (<code>61.2 N &gt; 18 N</code>), and Moon/Earth/2G cross-gravity (<code>373.4 / 126.0 / 101.5 mm</code>).</em>
+</div>
+
+- **New in Nuxel v2.1 — Zero-Precision-Loss RL Performance Engine (`99/99` Linux `pytest -W error::RuntimeWarning` PASS, Zero GPU)**:
+  - **`NuxelMuJoCoSession.update_in_place`**: Hot-updates mass, inertia, shifted CoM, geom size/pose, friction, restitution, stiffness, joint damping/limits, `SP` oil patches, and gravity directly in `MjModel` (`+` geometry-keyed hollow-cavity inertia cache), cutting DR reset latency **`36.8×` (`35.24 ms → 0.96 ms`, `1,044 resets/s`, `<1e-11 m` float64 parity)** with automatic topology-change fallback.
+  - **`NuxelBatchSimulator` &amp; `NuxelVecEnv` (GIL-Free Multi-Core RL)**: Uses MuJoCo 4.1 C-level `mj_step(m, d, nstep)` across `ThreadPoolExecutor` workers to hit **`3,751 rollouts/s` (`937,693 mj_steps/s`, `1,875×` real-time on 32 CPU threads, 0 GPU)** and **`2,352 env_steps/s`** on 32 domain-randomized Gymnasium-style RL environments with live `mj_contactForce > F_yield` crush guards.
+  - **Zero-Redundancy Canonicalizer + Optional ANSI C99 SDF Kernel (`nuxel/_native/nuxel_fast.c`, `24.7 KB`)**: **`4.0×` faster** canonical encoding (`19.80 → 4.89 ms` warm / `5.55 ms` cold / `0.37 ms` no-canon, **`254/254` SHA-256 byte-exact**), plus **`4.2×` faster** Barr taper+bent CSG SDF (`12.12 → 2.86 ms`) and **`1.9×` faster** hollow-cup SDF (`2.87 → 1.49 ms`) at **`max |Δd| < 1e-16 m`** IEEE-754 parity (auto-fallback to pure NumPy when unbuilt).
+
+<div align="center">
+  <img src="docs/assets/fig29_nuxel_v21_rl_speedup.png" width="96%" alt="Nuxel v2.1 RL-Ready Performance Engine Benchmark Results" />
 </div>
 
 ### How a Nuxel Primitive Differs from Points, 3DGS Splats, Meshes &amp; URDF

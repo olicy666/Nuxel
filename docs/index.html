@@ -562,13 +562,14 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
     <p class="sec-sub">Start with the <strong>11-body Scene-Level Workbench</strong> live MuJoCo rollout with real-time X-Ray sweep, then switch across 7-DoF anti-collapse planning, real 4B VLM perception, and one-token physics editing.</p>
     <div class="tabs" id="demo-tabs">
       <button class="tab-btn active" data-src="assets/hero4_scene_workbench.mp4" data-cap="<strong>Scene-Level 11-Body Workbench (2,361 B / 2,228 BPE):</strong> Real MuJoCo 4.1.0 multi-object rollout (marbles settling into tapered mug, brass orb in hollow bowl, walnut chest opening 42.4&deg;, hollow drawer sliding 120 mm, bouncy puck rebounding 43 mm onto wet oil SP) with live holographic X-Ray wipe.">1. Scene-Level 11-Body X-Ray Wipe</button>
-      <button class="tab-btn" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield).">2. 7-DoF Cycles X-Ray Anti-Collapse</button>
-      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">3. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
-      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth gravity &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">4. One-Token Physics Edit</button>
-      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked cup (30%), Nuxel mental rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">5. 7-DoF Stack Pick</button>
-      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin hollow vessels (16.7%), Nuxel yield-capped grip adapts (93.3% / 96.7%).">6. 7-DoF Hollow Grasp</button>
-      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), Nuxel JointEdge guides compliant pulling (93.3% / 96.7%).">7. 7-DoF Drawer Pull</button>
-      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only 10%, Nuxel zero-shot adaptation 73.3% / 80.0%.">8. 7-DoF Lunar &amp; Ice</button>
+      <button class="tab-btn" data-src="assets/nuxel_mujoco_physics_zoo.mp4" data-cap="<strong>Real MuJoCo 4.1.0 8-Phenomenon Physics Zoo (100% Native MuJoCo Renderer + Overlays):</strong> Rigid domino collision (106 N), restitution bounce (7/133/312 mm), friction vs. SP oil patch (138 vs 667 mm), hollow CSG capture (0/3 vs 3/3), eccentric CoM overhang (-55 mm), hinge/slider/locked joints (79.3&deg; / 145 mm / 0.00 mm), yield crush guard (61 N &gt; 18 N), and Moon/Earth/2G gravity.">2. Real MuJoCo 8-Phenomenon Physics Zoo</button>
+      <button class="tab-btn" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield).">3. 7-DoF Cycles X-Ray Anti-Collapse</button>
+      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">4. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
+      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth gravity &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">5. One-Token Physics Edit</button>
+      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked cup (30%), Nuxel mental rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">6. 7-DoF Stack Pick</button>
+      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin hollow vessels (16.7%), Nuxel yield-capped grip adapts (93.3% / 96.7%).">7. 7-DoF Hollow Grasp</button>
+      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), Nuxel JointEdge guides compliant pulling (93.3% / 96.7%).">8. 7-DoF Drawer Pull</button>
+      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only 10%, Nuxel zero-shot adaptation 73.3% / 80.0%.">9. 7-DoF Lunar &amp; Ice</button>
     </div>
     <div class="video-stage">
       <video id="hero-video" controls autoplay loop muted playsinline poster="assets/scene_workbench_beauty.png" src="assets/hero4_scene_workbench.mp4"></video>
@@ -628,6 +629,25 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
     <h2>Verified v2.0.1 Benchmarks (Single-GPU Real-VLM Suite + Bench-Interact + Speed + Scaling)</h2>
     <p class="sec-sub">All GPU runs executed strictly on <strong>1 RTX 4090 per stage</strong> (<code>GPU 2 &rarr; 1 &rarr; 1</code>, <code>0</code> truncations, Linux x86_64 MuJoCo 4.1.0 evaluation), audited to formal <strong>Astra High R4 APPROVE (0 P0 / 0 P1 / 0 P2)</strong>.</p>
 
+    <div class="fig-card" style="margin-bottom:24px;">
+      <img src="assets/fig29_nuxel_v21_rl_speedup.png" alt="Nuxel v2.1 RL-Ready Performance Engine: In-Place MuJoCo DR Hot-Update, Canonical Encoder, Native C99 SDF, and Multi-Core RL Batch Rollouts" />
+      <div class="fig-cap">
+        <strong>Figure 29 &mdash; Nuxel v2.1 RL-Ready Extreme Performance Engine (Zero Precision Loss, 99/99 Linux Pytest PASS, Zero GPU):</strong>
+        (A) <code>NuxelMuJoCoSession.update_in_place</code> skips XML recompilation: <strong>35.24 &rarr; 0.96 ms (36.8&times; faster, 1,044 DR resets/s)</strong> with &lt;1e-11 m float64 parity;
+        (B) Zero-redundancy canonicalizer + fast <code>.clone()</code>: <strong>19.80 &rarr; 4.89 ms warm / 5.55 ms cold (3.6&ndash;4.0&times; faster)</strong>, <code>canon=False</code> <strong>0.37 ms</strong> (254/254 SHA-256 byte-exact);
+        (C) Zero-dependency ANSI C99 SDF kernel (<code>nuxel/_native/nuxel_fast.c</code>, 24.7 KB, auto-fallback to NumPy): Barr taper+bent mug <strong>12.12 &rarr; 2.86 ms (4.2&times;)</strong>, hollow cup <strong>2.87 &rarr; 1.49 ms (1.9&times;)</strong> at <code>max |&Delta;d| &lt; 1e-16 m</code>;
+        (D) GIL-free <code>NuxelBatchSimulator</code> + <code>NuxelVecEnv</code>: scales to <strong>3,751 rollouts/s (937,693 mj_steps/s, 1,875&times; real-time)</strong> on 32 CPU threads (0 GPU) and <strong>2,352 env_steps/s</strong> across 32 domain-randomized RL envs.
+      </div>
+    </div>
+
+    <div class="fig-card" style="margin-bottom:24px;">
+      <img src="assets/fig28_nuxel_mujoco_physics_zoo.png" alt="Nuxel v2.0 x Real MuJoCo 4.1.0 Full 8-Phenomenon Physics Zoo Contact Sheet" />
+      <div class="fig-cap">
+        <strong>Figure 28 &mdash; Real MuJoCo 4.1.0 8-Phenomenon Physics Zoo (Native 3D Contact Force Vectors, CoM Markers &amp; Joint Axes):</strong>
+        Every panel compiled directly from canonical Nuxel tokens (293&ndash;994 B, 8/8 lossless round-trip) into MuJoCo 4.1.0: (1) Rigid domino collision (106.1 N peak, 4/4 toppled); (2) Restitution bounce (7.1 / 133.4 / 311.8 mm); (3) Dry friction vs. SP oil patch (138.3 vs 667.1 mm); (4) Hollow CSG envelope vs. true multi-wall capture (0/3 vs 3/3); (5) Eccentric CoM cliff balance (-54.9 mm); (6) Revolute / Prismatic / Locked joints (79.3&deg; / 145.2 mm / 0.00 mm); (7) Yield crush detection (61.2 N &gt; 18 N CRUSH vs 65.9 N &lt; 350 N SAFE); (8) Cross-gravity Moon / Earth / 2G (373.4 / 126.0 / 101.5 mm apex).
+      </div>
+    </div>
+
     <div class="fig-card">
       <img src="assets/fig26_nuxel_v20_gpu_scaling_closedloop.png" alt="Nuxel v2.0.1 Single-GPU Real-VLM Evaluation: Neutral-Prefix URDF H2H, 3D-Hungarian Grounding, Bench-V2-VLM Scaling, and E2E Closed-Loop Probing" />
       <div class="fig-cap">
@@ -665,19 +685,19 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
     <p class="sec-sub">Install locally, edit physical laws like code, compile directly to MuJoCo / URDF / GLB / Blender, or launch the interactive Gradio Playground.</p>
     <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>git clone https://github.com/olicy666/Nuxel.git &amp;&amp; cd Nuxel
 pip install -e ".[sim,playground]"
+python -m nuxel.native build   # optional 0.2 s zero-dependency C99 SDF accelerator
 
 nuxel demo --scene taper_mug --sim --export-glb mug.glb --export-urdf mug.urdf
 nuxel playground --port 7860</pre>
     <br/>
-    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>from pathlib import Path
-import nuxel
+    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>import numpy as np, nuxel
 
-world = nuxel.demo_world("taper_mug")                          # or world, raw = nuxel.from_images("v1.png", "v2.png", adapter_path="...")
-lunar = world.edit("taper_mug", friction=0.08).edit(gravity=1.62)
-print(lunar.to_tokens(codec="full_decimal_anchored"))          # canonical v2.0 decimal tokens (P / D / M / SP / J / JP)
-lunar.export_mesh("lunar_mug.glb")                             # export to .glb / .obj / .stl
-Path("lunar_mug.urdf").write_text(lunar.to_urdf())             # export to ROS / Isaac / PyBullet URDF
-res = lunar.simulate(duration_s=0.8, video_path="rollout.mp4") # real MuJoCo 4.1.0 rollout</pre>
+# RL-ready zero-recompile hot-updates + multi-threaded Gymnasium-style VecEnv (0 GPU!)
+world = nuxel.demo_world("stack")
+dr_worlds = [world.clone() for _ in range(32)]
+with nuxel.NuxelVecEnv(world, action_body_id="base_block", n_envs=32, n_workers=16) as env:
+    obs, info = env.reset(worlds=dr_worlds)                 # in-place hot-update (0.96 ms/env, 36.8x faster!)
+    obs, rew, term, trunc, info = env.step(np.zeros((32, 6)))  # 2,352 env_steps/s with live F_yield crush guard</pre>
   </section>
 
   <section id="limitations" class="wrap">

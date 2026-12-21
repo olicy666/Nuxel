@@ -18,6 +18,20 @@ class ContactEdge:
     tangential_force_n: float = 0.0
     friction_cone_mu: float = 0.5
 
+    def clone(self) -> "ContactEdge":
+        obj = object.__new__(ContactEdge)
+        obj.eid = self.eid
+        obj.pair = (self.pair[0], self.pair[1])
+        obj.mode = self.mode
+        obj.point = self.point.copy()
+        obj.normal = self.normal.copy()
+        obj.penetration_m = self.penetration_m
+        obj.gap_m = self.gap_m
+        obj.normal_force_n = self.normal_force_n
+        obj.tangential_force_n = self.tangential_force_n
+        obj.friction_cone_mu = self.friction_cone_mu
+        return obj
+
     def to_dict(self):
         return {
             "eid": self.eid, "kind": "contact", "pair": list(self.pair),
@@ -51,6 +65,18 @@ class JointEdge:
     damping_belief: GaussianParam
     static_friction_belief: GaussianParam
 
+    def clone(self) -> "JointEdge":
+        obj = object.__new__(JointEdge)
+        obj.eid = self.eid
+        obj.pair = (self.pair[0], self.pair[1])
+        obj.joint_type = self.joint_type
+        obj.axis = self.axis.copy()
+        obj.anchor = self.anchor.copy()
+        obj.limits = (self.limits[0], self.limits[1])
+        obj.damping_belief = self.damping_belief.clone()
+        obj.static_friction_belief = self.static_friction_belief.clone()
+        return obj
+
     def to_dict(self):
         return {
             "eid": self.eid, "kind": "joint", "pair": list(self.pair),
@@ -81,6 +107,16 @@ class BondEdge:
     yield_strain: float
     fractured: bool = False
 
+    def clone(self) -> "BondEdge":
+        obj = object.__new__(BondEdge)
+        obj.eid = self.eid
+        obj.pair = (self.pair[0], self.pair[1])
+        obj.rest_rel_pos = self.rest_rel_pos.copy()
+        obj.stiffness_npm = self.stiffness_npm
+        obj.yield_strain = self.yield_strain
+        obj.fractured = self.fractured
+        return obj
+
     def to_dict(self):
         return {
             "eid": self.eid, "kind": "bond", "pair": list(self.pair),
@@ -109,6 +145,16 @@ class SurfacePatchEdge:
     def __post_init__(self):
         self.pos = np.asarray(self.pos, dtype=float).reshape(3)
         self.radius_m = max(1e-3, float(self.radius_m))
+
+    def clone(self) -> "SurfacePatchEdge":
+        obj = object.__new__(SurfacePatchEdge)
+        obj.eid = self.eid
+        obj.pair = (self.pair[0], self.pair[1])
+        obj.pos = self.pos.copy()
+        obj.radius_m = self.radius_m
+        obj.friction_belief = self.friction_belief.clone()
+        obj.patch_kind = self.patch_kind
+        return obj
 
     def to_dict(self):
         return {

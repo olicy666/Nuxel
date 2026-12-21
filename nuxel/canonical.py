@@ -12,6 +12,7 @@ Guarantees:
 from __future__ import annotations
 
 import copy
+import math
 from itertools import permutations, product
 
 import numpy as np
@@ -47,19 +48,39 @@ def _generate_chiral_octahedral_group() -> list[tuple[np.ndarray, tuple[int, int
 OCTAHEDRAL_GROUP = _generate_chiral_octahedral_group()
 # 8-element D4 subgroup preserving local Z axis (allows 90 deg XY swaps and 180 deg Z flips)
 D4_Z_GROUP = [(P, perm) for P, perm in OCTAHEDRAL_GROUP if perm[2] == 2]
+_OCT_MATS = np.stack([P for P, _ in OCTAHEDRAL_GROUP], axis=0)
+_OCT_PERMS = [perm for _, perm in OCTAHEDRAL_GROUP]
+_D4_MATS = np.stack([P for P, _ in D4_Z_GROUP], axis=0)
+_D4_PERMS = [perm for _, perm in D4_Z_GROUP]
 
 
 def canonicalize_quat(q: np.ndarray, tol: float = 1e-6) -> np.ndarray:
     """Return unique hemisphere representative of unit quaternion q."""
-    qn = quat_normalize(q)
-    for c in qn:
+    w, x, y, z = float(q[0]), float(q[1]), float(q[2]), float(q[3])
+    norm = math.sqrt(w * w + x * x + y * y + z * z)
+    if norm < 1e-15:
+        raise ValueError("zero quaternion")
+    inv = 1.0 / norm
+    w *= inv
+    x *= inv
+    y *= inv
+    z *= inv
+    for c in (w, x, y, z):
         if abs(c) > tol:
             if c < 0.0:
-                qn = -qn
+                w, x, y, z = -w, -x, -y, -z
             break
-    # Clean near-zero negative zeros for deterministic JSON/YAML serialization
-    qn = np.where(np.abs(qn) < 1e-12, 0.0, qn)
-    return quat_normalize(qn)
+    if abs(w) < 1e-12:
+        w = 0.0
+    if abs(x) < 1e-12:
+        x = 0.0
+    if abs(y) < 1e-12:
+        y = 0.0
+    if abs(z) < 1e-12:
+        z = 0.0
+    norm2 = math.sqrt(w * w + x * x + y * y + z * z)
+    inv2 = 1.0 / norm2
+    return np.array((w * inv2, x * inv2, y * inv2, z * inv2), dtype=float)
 
 
 def _matrix_key(R: np.ndarray, decimals: int = 4) -> tuple:
@@ -95,7 +116,7 @@ def _canonicalize_axisymmetric_rot(R: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return R_canon, P_rel
 
 
-def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
+def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity", _copy: bool = True) -> Nuxel:
     """Canonicalize a single Nuxel's local orientation and axis ordering without changing its SDF.
 
     Modes:
@@ -104,7 +125,7 @@ def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
         Preserves upright world-aligned boxes/tables at q=[1,0,0,0] while maintaining exact O_24/D4 invariance.
       - 'size_sorted' (v0.3 legacy): sorts semi-axes sx >= sy >= sz (retained for controlled ablation).
     """
-    p = copy.deepcopy(nuxel)
+    p = nuxel.clone() if _copy else nuxel
     if p.is_deformed():
         # Barr taper/bend distinguishes local +Z and bend azimuth alpha; preserve exact frame & canonicalize q hemisphere.
         p.quat = canonicalize_quat(p.quat)
@@ -134,21 +155,20 @@ def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
         elif abs(size[0] - size[2]) / max_all < 1e-9:
             spheroid_unique_ax = 1
 
-    def _select_closest_identity(group):
-        # Distinct R @ P in a finite symmetry group satisfy ||R_i - R_j||_F >= 2.0, so an explicit
-        # trace-tolerance tie-set followed by _matrix_key is 100% size-independent and free of round() cliffs.
-        cands = []
-        max_tr = -1e9
-        for P, perm in group:
-            R_new = R @ P
-            tr = float(np.trace(R_new))
-            if tr > max_tr:
-                max_tr = tr
-            cands.append((tr, R_new, P, size[list(perm)]))
-        top = [c for c in cands if c[0] >= max_tr - 1e-6]
-        top.sort(key=lambda item: _matrix_key(item[1], decimals=6), reverse=True)
-        _, R_b, P_b, s_b = top[0]
-        return R_b, P_b, s_b
+    def _select_closest_identity(mats, perms):
+        # Vectorized O_24 / D4 geodesic selection: exact bit-identical trace + _matrix_key tie-breaking.
+        R_all = np.einsum("ij,njk->nik", R, mats)
+        traces = R_all[:, 0, 0] + R_all[:, 1, 1] + R_all[:, 2, 2]
+        max_tr = float(np.max(traces))
+        top_idxs = np.flatnonzero(traces >= max_tr - 1e-6)
+        if top_idxs.size == 1:
+            idx = int(top_idxs[0])
+            perm = perms[idx]
+            return R_all[idx], mats[idx], np.array([size[perm[0]], size[perm[1]], size[perm[2]]], dtype=float)
+        best_idx = max(top_idxs, key=lambda idx: _matrix_key(R_all[int(idx)], decimals=6))
+        idx = int(best_idx)
+        perm = perms[idx]
+        return R_all[idx], mats[idx], np.array([size[perm[0]], size[perm[1]], size[perm[2]]], dtype=float)
 
     if is_sphere_like:
         # Exact sphere -> canonical identity frame without distorting radii
@@ -177,7 +197,7 @@ def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
             candidates.sort(key=lambda item: item[0], reverse=True)
             _, R_best, P_best, size_best = candidates[0]
         else:
-            R_best, P_best, size_best = _select_closest_identity(OCTAHEDRAL_GROUP)
+            R_best, P_best, size_best = _select_closest_identity(_OCT_MATS, _OCT_PERMS)
     else:
         if mode == "size_sorted":
             candidates = []
@@ -189,21 +209,22 @@ def canonicalize_nuxel(nuxel: Nuxel, mode: str = "closest_identity") -> Nuxel:
             candidates.sort(key=lambda item: item[0], reverse=True)
             _, R_best, P_best, size_best = candidates[0]
         else:
-            R_best, P_best, size_best = _select_closest_identity(D4_Z_GROUP)
+            R_best, P_best, size_best = _select_closest_identity(_D4_MATS, _D4_PERMS)
 
     p.size = size_best
     p.quat = canonicalize_quat(rotmat_to_quat(R_best))
     p.pos = np.where(np.abs(p.pos) < 1e-12, 0.0, p.pos)
     # Rotate custom tuple compliance axes into the canonical local frame
-    new_modes = []
-    for mode in p.compliance_modes:
-        if isinstance(mode.axis, tuple):
-            ax = np.asarray(mode.axis, dtype=float) @ P_best
-            ax /= max(np.linalg.norm(ax), 1e-12)
-            new_modes.append(ComplianceMode(tuple(float(v) for v in ax), copy.deepcopy(mode.gain_mpn)))
-        else:
-            new_modes.append(copy.deepcopy(mode))
-    p.compliance_modes = new_modes
+    if p.compliance_modes:
+        new_modes = []
+        for mode_item in p.compliance_modes:
+            if isinstance(mode_item.axis, tuple):
+                ax = np.asarray(mode_item.axis, dtype=float) @ P_best
+                ax /= max(np.linalg.norm(ax), 1e-12)
+                new_modes.append(ComplianceMode(tuple(float(v) for v in ax), mode_item.gain_mpn.clone()))
+            else:
+                new_modes.append(mode_item.clone())
+        p.compliance_modes = new_modes
     return p
 
 
@@ -218,10 +239,15 @@ def _expand_bits_10(v: int) -> int:
 
 def morton3d(pos: np.ndarray, scale_ref: float = 0.1, bound: float = 12.0) -> int:
     """Compute a deterministic 30-bit Morton Z-order index in dimensionless coordinates."""
-    normed = np.asarray(pos, dtype=float) / max(float(scale_ref), 1e-6)
-    u = np.clip((normed + bound) / (2.0 * bound), 0.0, 1.0)
-    q = np.floor(u * 1023.0 + 0.5).astype(int)
-    return (_expand_bits_10(q[0]) << 2) | (_expand_bits_10(q[1]) << 1) | _expand_bits_10(q[2])
+    inv_sr = 1.0 / max(float(scale_ref), 1e-6)
+    inv_span = 1.0 / (2.0 * bound)
+    u0 = (float(pos[0]) * inv_sr + bound) * inv_span
+    u1 = (float(pos[1]) * inv_sr + bound) * inv_span
+    u2 = (float(pos[2]) * inv_sr + bound) * inv_span
+    q0 = int(math.floor((0.0 if u0 < 0.0 else (1.0 if u0 > 1.0 else u0)) * 1023.0 + 0.5))
+    q1 = int(math.floor((0.0 if u1 < 0.0 else (1.0 if u1 > 1.0 else u1)) * 1023.0 + 0.5))
+    q2 = int(math.floor((0.0 if u2 < 0.0 else (1.0 if u2 > 1.0 else u2)) * 1023.0 + 0.5))
+    return (_expand_bits_10(q0) << 2) | (_expand_bits_10(q1) << 1) | _expand_bits_10(q2)
 
 
 def canonicalize_body(
@@ -229,10 +255,11 @@ def canonicalize_body(
     scale_ref: float = 0.1,
     rename_nuxels: bool = True,
     mode: str = "closest_identity",
+    _copy: bool = True,
 ) -> tuple[NuxelBody, dict[str, str]]:
     """Canonicalize all nuxels within a body and sort them deterministically (coarse-to-fine)."""
-    b = copy.deepcopy(body)
-    canon_nuxels = [canonicalize_nuxel(p, mode=mode) for p in b.nuxels]
+    b = body.clone() if _copy else body
+    canon_nuxels = [canonicalize_nuxel(p, mode=mode, _copy=False) for p in b.nuxels]
 
     pid_to_p = {p.pid: p for p in canon_nuxels}
 
@@ -373,7 +400,7 @@ def canonicalize_world(
       3. Deterministically sort SCCs (Kahn + tie-breaking by regime, Morton 3D, volume, size, full material/uncertainty).
       4. Centrally remap all (body_id, pid) references across container_id, parent_pid, interactions.
     """
-    w = copy.deepcopy(world)
+    w = world.clone()
     scale_ref = max(float(w.field.scale_ref_m), 1e-6)
     n_bodies = len(w.bodies)
     if n_bodies == 0:
@@ -382,7 +409,7 @@ def canonicalize_world(
     canon_bodies: list[NuxelBody] = []
     pid_maps: dict[str, dict[str, str]] = {}
     for body in w.bodies:
-        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_nuxels=rename_nuxels, mode=mode)
+        cb, pmap = canonicalize_body(body, scale_ref=scale_ref, rename_nuxels=rename_nuxels, mode=mode, _copy=False)
         canon_bodies.append(cb)
         pid_maps[cb.id] = pmap
 

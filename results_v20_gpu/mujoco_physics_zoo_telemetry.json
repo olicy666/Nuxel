@@ -1,0 +1,80 @@
+{
+  "mujoco_version": "4.1.0",
+  "total_elapsed_s": 65.65,
+  "phenomena": {
+    "P1": {
+      "name": "Rigid Collision & Momentum Cascade",
+      "token_bytes": 806,
+      "roundtrip_ok": true,
+      "peak_contact_force_n": 106.07,
+      "dominoes_toppled": 4,
+      "target_orb_travel_mm": 159.2
+    },
+    "P2": {
+      "name": "Elastic Restitution Bounce",
+      "token_bytes": 415,
+      "roundtrip_ok": true,
+      "rebound_mm": {
+        "ball_dead": 7.1,
+        "ball_mid": 133.4,
+        "ball_bouncy": 311.8
+      }
+    },
+    "P3": {
+      "name": "Coulomb Friction & Local Oil Patch",
+      "token_bytes": 478,
+      "roundtrip_ok": true,
+      "dry_glide_mm": 138.3,
+      "oil_glide_mm": 667.1
+    },
+    "P4": {
+      "name": "True Open-Top Hollow CSG Collision",
+      "token_bytes": 643,
+      "roundtrip_ok": true,
+      "marbles_inside_envelope": 0,
+      "marbles_inside_nuxel_walls": 3
+    },
+    "P5": {
+      "name": "Eccentric CoM & Overhang Tipping",
+      "token_bytes": 553,
+      "roundtrip_ok": true,
+      "ecc_com_shift_mm": -54.9,
+      "sym_final_z_mm": 30.0,
+      "ecc_final_z_mm": 210.0
+    },
+    "P6": {
+      "name": "Articulated Hinge, Slider & Locked Joints",
+      "token_bytes": 994,
+      "roundtrip_ok": true,
+      "hinge_open_deg": 79.3,
+      "drawer_slide_mm": 145.2,
+      "locked_drift_mm": 0.0
+    },
+    "P7": {
+      "name": "Contact Stiffness & Yield Crush Monitoring",
+      "token_bytes": 547,
+      "roundtrip_ok": true,
+      "fragile_peak_n": 61.2,
+      "fragile_yield_n": 18.0,
+      "fragile_crushed": true,
+      "steel_peak_n": 65.9,
+      "steel_yield_n": 350.0,
+      "steel_crushed": false
+    },
+    "P8": {
+      "name": "Cross-Gravity Planetary Field",
+      "token_bytes": 293,
+      "roundtrip_ok": true,
+      "apex_z_mm": {
+        "moon_1.62": 373.4,
+        "earth_9.81": 126.0,
+        "highg_19.62": 101.5
+      },
+      "first_landing_time_s": {
+        "moon_1.62": 1.24,
+        "earth_9.81": 0.57,
+        "highg_19.62": 0.588
+      }
+    }
+  }
+}

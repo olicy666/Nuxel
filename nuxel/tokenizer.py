@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Context, Decimal, InvalidOperation, ROUND_CEILING, ROUND_HALF_EVEN
 from fractions import Fraction
+from functools import lru_cache
 
 import numpy as np
 
@@ -73,6 +74,13 @@ _NONNEG_INT_RE = re.compile(r"^(?:0|[1-9]\d*)$", re.ASCII)
 # are 100% invariant to any caller-modified thread-local decimal.getcontext()!
 _CANON_DEC_CTX = Context(prec=28, rounding=ROUND_HALF_EVEN)
 _CANON_MUL_CTX = Context(prec=40, rounding=ROUND_HALF_EVEN)  # exact for any two <=17-sig-digit float64s
+_QUANT_DECIMALS = {d: (Decimal("1") if d <= 0 else Decimal(f"1e-{d}")) for d in range(9)}
+_DEC_ZERO = Decimal("0")
+_U_FRAC = Fraction(1, 1 << 53)
+_ETA_FRAC = Fraction(1, 1 << 1075)
+_ONE_MINUS_U_FRAC = Fraction(1, 1) - _U_FRAC
+_ONE_PLUS_U_FRAC = Fraction(1, 1) + _U_FRAC
+_CENT_FRAC = Fraction(1, 100)
 
 
 def _canon_dmul(a: float | str | Decimal, b: float | str | Decimal) -> Decimal:
@@ -87,26 +95,45 @@ def _canon_dmul_float(a: float | str | Decimal, b: float | str | Decimal) -> flo
     return max(0.0, float(_canon_dmul(a, b)))
 
 
-def _quant_decimal(val: float, decimals: int) -> Decimal:
-    v = float(val)
-    if not math.isfinite(v):
-        raise ValueError(f"non-finite value cannot be formatted canonically: {val!r}")
-    q = Decimal("1") if decimals <= 0 else Decimal(f"1e-{decimals}")
+@lru_cache(maxsize=16384)
+def _quant_decimal_cached(v: float, decimals: int) -> Decimal:
+    q = _QUANT_DECIMALS.get(decimals)
+    if q is None:
+        q = Decimal("1") if decimals <= 0 else Decimal(f"1e-{decimals}")
     # Use exact shortest IEEE-754 decimal representation under isolated prec=28 context
     d = Decimal(str(v)).quantize(q, rounding=ROUND_HALF_EVEN, context=_CANON_DEC_CTX)
     if d == 0:
-        return Decimal("0")
+        return _DEC_ZERO
     return d
 
 
-def _fmt_canon_dec(val: float, decimals: int) -> str:
-    """Format finite float canonically with ties-to-even; any zero prints strictly as '0'."""
-    d = _quant_decimal(val, decimals)
+def _quant_decimal(val: float, decimals: int) -> Decimal:
+    v = float(val)
+    if v == 0.0:
+        return _DEC_ZERO
+    if not math.isfinite(v):
+        raise ValueError(f"non-finite value cannot be formatted canonically: {val!r}")
+    return _quant_decimal_cached(v, decimals)
+
+
+@lru_cache(maxsize=16384)
+def _fmt_canon_dec_cached(v: float, decimals: int) -> str:
+    d = _quant_decimal_cached(v, decimals)
     if d == 0:
         return "0"
     if decimals <= 0:
         return str(int(d))
     return f"{d:.{decimals}f}"
+
+
+def _fmt_canon_dec(val: float, decimals: int) -> str:
+    """Format finite float canonically with ties-to-even; any zero prints strictly as '0'."""
+    v = float(val)
+    if v == 0.0:
+        return "0"
+    if not math.isfinite(v):
+        raise ValueError(f"non-finite value cannot be formatted canonically: {val!r}")
+    return _fmt_canon_dec_cached(v, decimals)
 
 
 def _fmt_canon_dec_1or2(val: float) -> str:
@@ -207,6 +234,7 @@ def _prev_canon_2dec(r_dec: float, tok: str) -> float | None:
     return None
 
 
+@lru_cache(maxsize=8192)
 def _conservative_rel_bound(
     mean: float,
     std: float,
@@ -252,10 +280,10 @@ def _conservative_rel_bound(
     fdq = Fraction(dq)
     lb_orig_dec = fdm - k_min * fds
 
-    u = Fraction(1, 1 << 53)
-    eta = Fraction(1, 1 << 1075)
-    one_minus_u = Fraction(1, 1) - u
-    one_plus_u = Fraction(1, 1) + u
+    u = _U_FRAC
+    eta = _ETA_FRAC
+    one_minus_u = _ONE_MINUS_U_FRAC
+    one_plus_u = _ONE_PLUS_U_FRAC
     upward = (q_f > m_f) or (dq > dm)
 
     if upward:
@@ -1406,6 +1434,8 @@ class NuxelTokenizer:
                     if not np.allclose(p.quat, q_dec, atol=1e-12):
                         p.quat = q_dec
                         changed = True
+            if not changed:
+                break
             w_next = canonicalize_world(w, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode)
             order_same = [
                 (b.regime, len(b.nuxels), tuple(tuple(np.round(p.pos, 6)) for p in b.nuxels), tuple(tuple(np.round(p.quat, 6)) for p in b.nuxels))
@@ -1415,7 +1445,7 @@ class NuxelTokenizer:
                 for b in w_next.bodies
             ]
             w = w_next
-            if not changed and order_same:
+            if order_same:
                 break
         return w
 
@@ -2670,30 +2700,32 @@ def encode_world_codec(
     canon_mode: str = "closest_identity",
 ) -> str:
     """Unified multi-codec encoder operating directly on continuous NuxelWorld instances."""
-    w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
     if codec in ("opaque_8bit", "opaque_10bit", "material_decimal", "compact_json"):
-        for edge in w.interactions:
+        for edge in world.interactions:
             if isinstance(edge, JointEdge) and edge.joint_type == "locked":
                 raise ValueError(
                     f"codec {codec!r} does not support joint_type='locked'; "
                     f"use 'full_decimal' or 'full_decimal_anchored'"
                 )
+    if codec == "full_decimal":
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(
+            world, canonicalize=canonicalize, canon_mode=canon_mode,
+        )
+    if codec == "full_decimal_anchored":
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(
+            world, canonicalize=canonicalize, canon_mode=canon_mode, anchored_joints=True,
+        )
+    if codec == "compact_json":
+        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(
+            world, canonicalize=canonicalize, canon_mode=canon_mode,
+        )
+    w = canonicalize_world(world, rename_bodies=True, rename_nuxels=True, compute_diag=False, mode=canon_mode) if canonicalize else world
     if codec == "opaque_8bit":
         return NuxelTokenizer(n_bins=256, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "opaque_10bit":
         return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_to_str(w, canonicalize=False)
     if codec == "material_decimal":
         return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_material_decimal_str(w, canonicalize=False)
-    if codec == "full_decimal":
-        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False) if not canonicalize else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode)
-    if codec == "full_decimal_anchored":
-        return (
-            NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(w, canonicalize=False, anchored_joints=True)
-            if not canonicalize
-            else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_decimal_str(world, canonicalize=True, canon_mode=canon_mode, anchored_joints=True)
-        )
-    if codec == "compact_json":
-        return NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(w, canonicalize=False) if not canonicalize else NuxelTokenizer(n_bins=1024, strict_bounds=strict_bounds).encode_compact_json(world, canonicalize=True, canon_mode=canon_mode)
     raise ValueError(f"unsupported codec {codec!r}; expected one of {SUPPORTED_CODECS}")
 
 

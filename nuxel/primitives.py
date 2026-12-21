@@ -2,50 +2,82 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal
 
 import numpy as np
 from scipy.special import beta
 
+from .native import eval_body_sdf_normal_c
+
+
+@lru_cache(maxsize=4096)
+def _sq_volume_factor(e1: float, e2: float) -> float:
+    return float(2.0 * e1 * e2 * beta(e1 / 2.0 + 1.0, e1) * beta(e2 / 2.0, e2 / 2.0))
+
+
+@lru_cache(maxsize=1024)
+def _sq_taper_kz(e1: float) -> float:
+    a1 = max(float(e1), 1e-4)
+    return 0.6 * float(beta(a1, 1.5 * a1) / beta(a1, 0.5 * a1))
+
 
 def quat_normalize(q):
-    q = np.asarray(q, dtype=float)
-    norm = np.linalg.norm(q)
+    w = float(q[0])
+    x = float(q[1])
+    y = float(q[2])
+    z = float(q[3])
+    norm = math.sqrt(w * w + x * x + y * y + z * z)
     if norm < 1e-15:
         raise ValueError("zero quaternion")
-    return q / norm
+    inv = 1.0 / norm
+    return np.array((w * inv, x * inv, y * inv, z * inv), dtype=float)
 
 
 def quat_to_rotmat(q):
-    w, x, y, z = quat_normalize(q)
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-    ])
+    w = float(q[0])
+    x = float(q[1])
+    y = float(q[2])
+    z = float(q[3])
+    norm = math.sqrt(w * w + x * x + y * y + z * z)
+    if norm < 1e-15:
+        raise ValueError("zero quaternion")
+    inv = 1.0 / norm
+    w *= inv
+    x *= inv
+    y *= inv
+    z *= inv
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    return np.array((
+        (1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)),
+        (2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)),
+        (2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)),
+    ), dtype=float)
 
 
 def rotmat_to_quat(rotation):
-    r = np.asarray(rotation, dtype=float)
-    trace = np.trace(r)
-    if trace > 0:
-        s = np.sqrt(trace + 1) * 2
-        q = np.array([0.25 * s, (r[2, 1] - r[1, 2]) / s,
-                      (r[0, 2] - r[2, 0]) / s, (r[1, 0] - r[0, 1]) / s])
+    r00, r01, r02 = float(rotation[0, 0]), float(rotation[0, 1]), float(rotation[0, 2])
+    r10, r11, r12 = float(rotation[1, 0]), float(rotation[1, 1]), float(rotation[1, 2])
+    r20, r21, r22 = float(rotation[2, 0]), float(rotation[2, 1]), float(rotation[2, 2])
+    trace = r00 + r11 + r22
+    if trace > 0.0:
+        s = math.sqrt(trace + 1.0) * 2.0
+        inv_s = 1.0 / s
+        q = (0.25 * s, (r21 - r12) * inv_s, (r02 - r20) * inv_s, (r10 - r01) * inv_s)
+    elif r00 >= r11 and r00 >= r22:
+        s = math.sqrt(1.0 + r00 - r11 - r22) * 2.0
+        inv_s = 1.0 / s
+        q = ((r21 - r12) * inv_s, 0.25 * s, (r01 + r10) * inv_s, (r02 + r20) * inv_s)
+    elif r11 >= r22:
+        s = math.sqrt(1.0 - r00 + r11 - r22) * 2.0
+        inv_s = 1.0 / s
+        q = ((r02 - r20) * inv_s, (r01 + r10) * inv_s, 0.25 * s, (r12 + r21) * inv_s)
     else:
-        index = int(np.argmax(np.diag(r)))
-        if index == 0:
-            s = np.sqrt(1 + r[0, 0] - r[1, 1] - r[2, 2]) * 2
-            q = np.array([(r[2, 1] - r[1, 2]) / s, 0.25 * s,
-                          (r[0, 1] + r[1, 0]) / s, (r[0, 2] + r[2, 0]) / s])
-        elif index == 1:
-            s = np.sqrt(1 - r[0, 0] + r[1, 1] - r[2, 2]) * 2
-            q = np.array([(r[0, 2] - r[2, 0]) / s, (r[0, 1] + r[1, 0]) / s,
-                          0.25 * s, (r[1, 2] + r[2, 1]) / s])
-        else:
-            s = np.sqrt(1 - r[0, 0] - r[1, 1] + r[2, 2]) * 2
-            q = np.array([(r[1, 0] - r[0, 1]) / s, (r[0, 2] + r[2, 0]) / s,
-                          (r[1, 2] + r[2, 1]) / s, 0.25 * s])
+        s = math.sqrt(1.0 - r00 - r11 + r22) * 2.0
+        inv_s = 1.0 / s
+        q = ((r10 - r01) * inv_s, (r02 + r20) * inv_s, (r12 + r21) * inv_s, 0.25 * s)
     return quat_normalize(q)
 
 
@@ -67,6 +99,12 @@ class GaussianParam:
         self.std = float(self.std)
         if self.std < 0:
             raise ValueError("std must be nonnegative")
+
+    def clone(self) -> "GaussianParam":
+        obj = object.__new__(GaussianParam)
+        obj.mean = self.mean
+        obj.std = self.std
+        return obj
 
     def relative_uncertainty(self):
         return self.std / max(abs(self.mean), 1e-9)
@@ -94,6 +132,16 @@ class MaterialBelief:
     yield_force_n: GaussianParam = field(default_factory=lambda: GaussianParam(100.0, 0.0))
     restitution: GaussianParam = field(default_factory=lambda: GaussianParam(0.1, 0.0))
 
+    def clone(self) -> "MaterialBelief":
+        obj = object.__new__(MaterialBelief)
+        obj.mass_kg = self.mass_kg.clone()
+        obj.friction = self.friction.clone()
+        obj.stiffness_npm = self.stiffness_npm.clone()
+        obj.damping_ratio = self.damping_ratio.clone()
+        obj.yield_force_n = self.yield_force_n.clone()
+        obj.restitution = self.restitution.clone()
+        return obj
+
     def has_nondefault_restitution(self) -> bool:
         return abs(self.restitution.mean - 0.1) > 1e-9 or self.restitution.std > 1e-9
 
@@ -118,6 +166,12 @@ class MaterialBelief:
 class ComplianceMode:
     axis: str | tuple[float, float, float]
     gain_mpn: GaussianParam
+
+    def clone(self) -> "ComplianceMode":
+        obj = object.__new__(ComplianceMode)
+        obj.axis = tuple(self.axis) if isinstance(self.axis, tuple) else self.axis
+        obj.gain_mpn = self.gain_mpn.clone()
+        return obj
 
     def to_dict(self):
         axis = list(self.axis) if isinstance(self.axis, tuple) else self.axis
@@ -231,6 +285,26 @@ class Nuxel:
                 raise ValueError(
                     f"Barr bend wraps beyond pi radians: |k|*a_z={abs(bend_k)*az:.3f} >= {math.pi - 0.05:.3f}"
                 )
+
+    def clone(self) -> "Nuxel":
+        obj = object.__new__(Nuxel)
+        obj.pid = self.pid
+        obj.pos = self.pos.copy()
+        obj.quat = self.quat.copy()
+        obj.size = self.size.copy()
+        obj.eps = self.eps.copy()
+        obj.shell = self.shell
+        obj.lin_vel = self.lin_vel.copy()
+        obj.ang_vel = self.ang_vel.copy()
+        obj.belief = self.belief.clone()
+        obj.compliance_modes = [m.clone() for m in self.compliance_modes] if self.compliance_modes else []
+        obj.sign = self.sign
+        obj.level = self.level
+        obj.parent_pid = self.parent_pid
+        obj.taper = self.taper.copy()
+        obj.bend = self.bend.copy()
+        obj.tentative = self.tentative
+        return obj
 
     def is_deformed(self) -> bool:
         return bool(
@@ -474,7 +548,12 @@ class Nuxel:
         return euclid_d, normal
 
     def sdf_and_normal(self, points):
-        local = world_to_local(points, self.pos, self.quat)
+        pts = np.asarray(points, dtype=float)
+        if pts.ndim >= 2 and pts.shape[0] >= 16:
+            c_res = eval_body_sdf_normal_c([self], [], pts, 40.0, quat_to_rotmat)
+            if c_res is not None:
+                return c_res
+        local = world_to_local(pts, self.pos, self.quat)
         distance, gradient, _ = self._sdf_local(local)
         rotation = quat_to_rotmat(self.quat)
         world_gradient = np.asarray(gradient) @ rotation.T
@@ -562,16 +641,12 @@ class Nuxel:
         return np.asarray(local_to_world(c_loc, self.pos, self.quat), dtype=float)
 
     def volume_estimate(self):
-        e1, e2 = self.eps
-        ax, ay, az = self.size
-        v0 = float(2.0 * ax * ay * az * e1 * e2
-                   * beta(e1 / 2.0 + 1.0, e1)
-                   * beta(e2 / 2.0, e2 / 2.0))
+        e1, e2 = float(self.eps[0]), float(self.eps[1])
+        ax, ay, az = float(self.size[0]), float(self.size[1]), float(self.size[2])
+        v0 = ax * ay * az * _sq_volume_factor(e1, e2)
         kx, ky = float(self.taper[0]), float(self.taper[1])
         if abs(kx * ky) > 1e-9:
-            a1 = max(float(e1), 1e-4)
-            k_z = 0.6 * float(beta(a1, 1.5 * a1) / beta(a1, 0.5 * a1))
-            v0 *= max(0.05, 1.0 + kx * ky * k_z)
+            v0 *= max(0.05, 1.0 + kx * ky * _sq_taper_kz(e1))
         return float(v0)
 
     def to_dict(self):
@@ -636,6 +711,18 @@ class NuxelBody:
             if p.parent_pid is not None and p.parent_pid not in pids:
                 raise ValueError(f"unknown parent_pid {p.parent_pid!r} in body {self.id!r}")
 
+    def clone(self) -> "NuxelBody":
+        obj = object.__new__(NuxelBody)
+        obj.id = self.id
+        obj.regime = self.regime
+        obj.nuxels = [p.clone() for p in self.nuxels]
+        obj.smooth_min_k = self.smooth_min_k
+        obj.container_id = self.container_id
+        obj.fill_ratio_belief = self.fill_ratio_belief.clone() if self.fill_ratio_belief is not None else None
+        obj.viscosity_pas = self.viscosity_pas.clone() if self.viscosity_pas is not None else None
+        obj.skin_ref = dict(self.skin_ref) if self.skin_ref is not None else None
+        return obj
+
     def _smin_group(self, group: list[Nuxel], points):
         distances, gradients = [], []
         for nuxel in group:
@@ -665,7 +752,13 @@ class NuxelBody:
             n_def = np.tile(np.array([0.0, 0.0, 1.0]), (n, 1))
             return (float(d_inf[0]), n_def[0]) if scalar else (d_inf, n_def)
 
-        d_plus, g_plus = self._smin_group(pos_group, points)
+        pts_arr = np.asarray(points, dtype=float)
+        if pts_arr.ndim >= 2 and pts_arr.shape[0] >= 16:
+            c_res = eval_body_sdf_normal_c(pos_group, neg_group, pts_arr, self.smooth_min_k, quat_to_rotmat)
+            if c_res is not None:
+                return c_res
+
+        d_plus, g_plus = self._smin_group(pos_group, pts_arr)
         if not neg_group:
             normal = g_plus / np.maximum(np.linalg.norm(g_plus, axis=-1, keepdims=True), 1e-12)
             return d_plus, normal
@@ -712,10 +805,31 @@ class NuxelBody:
 
     def com_world(self):
         solids = [p for p in self.nuxels if p.sign >= 0]
-        masses = np.array([p.belief.mass_kg.mean for p in solids])
-        if not len(masses) or float(np.sum(masses)) <= 1e-15:
-            return np.mean([p.centroid_world() for p in solids], axis=0) if solids else np.zeros(3)
-        return np.average(np.array([p.centroid_world() for p in solids]), axis=0, weights=masses)
+        n = len(solids)
+        if n == 0:
+            return np.zeros(3)
+        if n == 1:
+            return solids[0].centroid_world()
+        m_sum = 0.0
+        cx = cy = cz = 0.0
+        for p in solids:
+            m = p.belief.mass_kg.mean
+            c = p.centroid_world()
+            m_sum += m
+            cx += m * float(c[0])
+            cy += m * float(c[1])
+            cz += m * float(c[2])
+        if m_sum <= 1e-15:
+            inv = 1.0 / n
+            sx = sy = sz = 0.0
+            for p in solids:
+                c = p.centroid_world()
+                sx += float(c[0])
+                sy += float(c[1])
+                sz += float(c[2])
+            return np.array((sx * inv, sy * inv, sz * inv), dtype=float)
+        inv = 1.0 / m_sum
+        return np.array((cx * inv, cy * inv, cz * inv), dtype=float)
 
     def is_hollow(self) -> bool:
         return any(p.sign < 0 for p in self.nuxels)

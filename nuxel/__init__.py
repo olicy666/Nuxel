@@ -63,6 +63,7 @@ from .bridges import (
     BoundVisualSkin,
     LLMBackend,
     MuJoCoVerifier,
+    NuxelMuJoCoSession,
     OpenAICompatibleBackend,
     PhysicsCompilerLoop,
     ScriptedTestBackend,
@@ -91,8 +92,10 @@ from .sdk import (
     parse,
     simulate_world,
 )
+from .native import build_native, is_native_available
+from .rl import NuxelBatchSimulator, NuxelVecEnv
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 __all__ = [
     "__version__",

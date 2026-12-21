@@ -11,13 +11,14 @@ from .llm_loop import (
     parse_llm_json,
 )
 from .mesh_bridge import export_to_mesh, from_mesh, world_to_trimesh_scene
-from .mujoco_bridge import MuJoCoVerifier, compile_to_mujoco_xml, sync_back_to_world
+from .mujoco_bridge import MuJoCoVerifier, NuxelMuJoCoSession, compile_to_mujoco_xml, sync_back_to_world
 from .skin_bridge import BoundVisualSkin, bind_skin_to_body, transform_skin_world
 from .urdf_bridge import compile_to_urdf, load_from_urdf
 
 __all__ = [
     "compile_to_mujoco_xml",
     "MuJoCoVerifier",
+    "NuxelMuJoCoSession",
     "sync_back_to_world",
     "compile_to_urdf",
     "load_from_urdf",

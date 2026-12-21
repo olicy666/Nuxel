@@ -1,0 +1,68 @@
+{
+  "host": "x86_64",
+  "cpu_count": 48,
+  "mujoco_version": "4.1.0",
+  "omp_num_threads": "default",
+  "hot_update": {
+    "full_xml_recompile_ms": 35.235,
+    "in_place_hot_update_ms": 0.958,
+    "speedup_x": 36.8,
+    "resets_per_sec_before": 28.4,
+    "resets_per_sec_after": 1044.3
+  },
+  "tokenizer_v21": {
+    "v20_baseline_stack_ms": 19.801,
+    "v21_cold_dr_ms": 5.548,
+    "v21_warm_stack_ms": 4.893,
+    "v21_nocanon_ms": 0.366,
+    "speedup_warm_x": 4.0,
+    "speedup_cold_x": 3.6
+  },
+  "native_c99_sdf_4096": {
+    "hollow_cup_py_ms": 2.866,
+    "hollow_cup_c99_ms": 1.485,
+    "hollow_cup_speedup_x": 1.9,
+    "hollow_cup_max_abs_err_m": 5.551115123125783e-17,
+    "taper_mug_py_ms": 12.124,
+    "taper_mug_c99_ms": 2.855,
+    "taper_mug_speedup_x": 4.2,
+    "taper_mug_max_abs_err_m": 6.245004513516506e-17
+  },
+  "batch_rollout_scaling": {
+    "1": {
+      "batch_ms": 256.65,
+      "rollouts_per_sec": 249.4,
+      "steps_per_sec": 62341.0,
+      "realtime_factor": 124.7
+    },
+    "4": {
+      "batch_ms": 68.46,
+      "rollouts_per_sec": 934.9,
+      "steps_per_sec": 233729.0,
+      "realtime_factor": 467.5
+    },
+    "8": {
+      "batch_ms": 34.3,
+      "rollouts_per_sec": 1865.6,
+      "steps_per_sec": 466409.0,
+      "realtime_factor": 932.8
+    },
+    "16": {
+      "batch_ms": 27.61,
+      "rollouts_per_sec": 2318.0,
+      "steps_per_sec": 579499.0,
+      "realtime_factor": 1159.0
+    },
+    "32": {
+      "batch_ms": 17.06,
+      "rollouts_per_sec": 3750.8,
+      "steps_per_sec": 937693.0,
+      "realtime_factor": 1875.4
+    }
+  },
+  "vec_env_32x16w": {
+    "dr_hot_reset_32_envs_ms": 124.47,
+    "env_steps_per_sec": 2351.6,
+    "mujoco_steps_per_sec": 23516.0
+  }
+}

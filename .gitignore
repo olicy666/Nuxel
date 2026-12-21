@@ -33,3 +33,6 @@ outputs/
 *.blend
 *.blend1
 .DS_Store
+nuxel/_native/*.so
+nuxel/_native/*.dylib
+nuxel/_native/*.dll
