@@ -1098,104 +1098,179 @@ with nuxel.NuxelVecEnv(world, action_body_id="base_block", n_envs=32, n_workers=
           ctx.restore();
         }
       } else {
-        // Nuxel Analytical Surface OR Dense Triangle Mesh Wireframe
-        const nu = state.mode === "mesh" ? 20 : 18;
-        const nv = state.mode === "mesh" ? 32 : 28;
-        const quads = [];
-        const lightDir = [-0.55, -0.58, 0.60];
+        // Nuxel Analytical Surface (Strict Layered Fresnel X-Ray) OR Dense Triangle Mesh Wireframe
+        const nu = state.mode === "mesh" ? 20 : 20;
+        const nv = state.mode === "mesh" ? 32 : 32;
+        const lightDir = [-0.55, 0.58, 0.60];
         const lLen = Math.hypot(...lightDir);
         const L = lightDir.map(c => c / lLen);
+        const camD = 4.6;
 
-        function addShell(ax, ay, az, isCavity, cutFront, baseRGB, alpha) {
+        function buildShellQuads(ax, ay, az, isCavity, zOffset) {
           const grid = [];
-          const vStart = cutFront ? 0.35 : 0;
-          const vEnd = cutFront ? (Math.PI * 2 - 0.95) : (Math.PI * 2);
+          const uMax = isCavity ? Math.PI * 0.40 : Math.PI * 0.495;
           for (let i = 0; i <= nu; i++) {
-            const u = -Math.PI * 0.495 + (Math.PI * 0.99 * i) / nu;
+            const u = -Math.PI * 0.495 + ((uMax + Math.PI * 0.495) * i) / nu;
             const row = [];
             for (let j = 0; j <= nv; j++) {
-              const v = vStart + ((vEnd - vStart) * j) / nv;
+              const v = (Math.PI * 2 * j) / nv;
               let p = evalNuxelPoint(u, v, ax, ay, az, state.e1, state.e2, state.taper, state.bend);
-              if (isCavity) p[2] += 0.14 * state.az;
+              if (zOffset) p[2] += zOffset;
               row.push(rot3(p, state.yaw, state.pitch));
             }
             grid.push(row);
           }
+          const back = [], front = [];
           for (let i = 0; i < nu; i++) {
             for (let j = 0; j < nv; j++) {
               const p00 = grid[i][j], p10 = grid[i + 1][j], p11 = grid[i + 1][j + 1], p01 = grid[i][j + 1];
-              const e1x = p10[0] - p00[0], e1y = p10[1] - p00[1], e1z = p10[2] - p00[2];
-              const e2x = p01[0] - p00[0], e2y = p01[1] - p00[1], e2z = p01[2] - p00[2];
-              let nx = e1y * e2z - e1z * e2y;
-              let ny = e1z * e2x - e1x * e2z;
-              let nz = e1x * e2y - e1y * e2x;
-              const nl = Math.hypot(nx, ny, nz) || 1;
+              // Diagonal cross product d2 x d1 gives outward normal robustly even at polar caps
+              const d1x = p11[0] - p00[0], d1y = p11[1] - p00[1], d1z = p11[2] - p00[2];
+              const d2x = p01[0] - p10[0], d2y = p01[1] - p10[1], d2z = p01[2] - p10[2];
+              let nx = d2y * d1z - d2z * d1y;
+              let ny = d2z * d1x - d2x * d1z;
+              let nz = d2x * d1y - d2y * d1x;
+              const nl = Math.hypot(nx, ny, nz);
+              if (nl < 1e-8) continue;
               nx /= nl; ny /= nl; nz /= nl;
-              const diff = Math.abs(nx * L[0] + ny * L[1] + nz * L[2]);
-              const spec = Math.pow(Math.max(0, Math.abs(nz * 0.55 - ny * 0.83)), 10) * 0.35;
-              const depth = (p00[1] + p10[1] + p11[1] + p01[1]) * 0.25;
-              quads.push({ pts: [p00, p10, p11, p01], depth, diff, spec, baseRGB, alpha, isCavity });
+              const cx = (p00[0] + p10[0] + p11[0] + p01[0]) * 0.25;
+              const cy = (p00[1] + p10[1] + p11[1] + p01[1]) * 0.25;
+              const cz = (p00[2] + p10[2] + p11[2] + p01[2]) * 0.25;
+              // View vector from quad center to camera at (0, +camD, 0)
+              const vx = -cx, vy = camD - cy, vz = -cz;
+              const vl = Math.hypot(vx, vy, vz) || 1;
+              const ndotv = (nx * vx + ny * vy + nz * vz) / vl;
+              const isFront = ndotv > 0;
+              const sgn = isFront ? 1 : -1;
+              const diff = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) * sgn);
+              // Blinn-Phong half-vector specular highlight
+              let hx = L[0] + vx / vl, hy = L[1] + vy / vl, hz = L[2] + vz / vl;
+              const hl = Math.hypot(hx, hy, hz) || 1;
+              const ndoth = Math.max(0, (nx * hx + ny * hy + nz * hz) * sgn / hl);
+              const spec = Math.pow(ndoth, 18) * 0.36;
+              const q = { pts: [p00, p10, p11, p01], depth: cy, diff, spec, fresnel: 1 - Math.abs(ndotv), isCavity };
+              (isFront ? front : back).push(q);
+            }
+          }
+          back.sort((a, b) => a.depth - b.depth);
+          front.sort((a, b) => a.depth - b.depth);
+          return { back, front, topRim: isCavity ? grid[nu] : null };
+        }
+
+        function drawQuadList(list, baseRGB, alphaFn, strokeStyle) {
+          for (const q of list) {
+            const s = q.pts.map(pt => proj(pt, W, H, scale));
+            ctx.beginPath();
+            ctx.moveTo(s[0][0], s[0][1]);
+            ctx.lineTo(s[1][0], s[1][1]);
+            ctx.lineTo(s[2][0], s[2][1]);
+            ctx.lineTo(s[3][0], s[3][1]);
+            ctx.closePath();
+            const shade = 0.28 + 0.72 * q.diff;
+            const r = Math.min(255, Math.round(baseRGB[0] * shade + 255 * q.spec));
+            const g = Math.min(255, Math.round(baseRGB[1] * shade + 255 * q.spec));
+            const b = Math.min(255, Math.round(baseRGB[2] * shade + 255 * q.spec));
+            const a = alphaFn(q);
+            ctx.fillStyle = `rgba(${r},${g},${b},${a.toFixed(3)})`;
+            ctx.fill();
+            if (strokeStyle) {
+              ctx.strokeStyle = strokeStyle;
+              ctx.lineWidth = 0.55;
+              ctx.stroke();
             }
           }
         }
 
         const isMesh = state.mode === "mesh";
-        const cutOuter = !isMesh && (state.hollow || state.com > 0);
-        const outerRGB = isMesh ? [245, 158, 11] : (fragile ? [244, 63, 94] : [20, 184, 166]);
-        addShell(state.ax, state.ay, state.az, false, cutOuter, outerRGB, isMesh ? 0.15 : (state.com > 0 ? 0.42 : 0.86));
-        if (!isMesh && state.hollow) {
-          addShell(state.ax * 0.80, state.ay * 0.80, state.az * 0.86, true, false, [56, 224, 255], 0.52);
-        }
+        const outer = buildShellQuads(state.ax, state.ay, state.az, false, 0);
 
-        quads.sort((a, b) => a.depth - b.depth);
-        for (const q of quads) {
-          const s = q.pts.map(pt => proj(pt, W, H, scale));
-          ctx.beginPath();
-          ctx.moveTo(s[0][0], s[0][1]);
-          ctx.lineTo(s[1][0], s[1][1]);
-          ctx.lineTo(s[2][0], s[2][1]);
-          ctx.lineTo(s[3][0], s[3][1]);
-          ctx.closePath();
-          if (isMesh) {
+        if (isMesh) {
+          const allMesh = outer.back.concat(outer.front).sort((a, b) => a.depth - b.depth);
+          for (const q of allMesh) {
+            const s = q.pts.map(pt => proj(pt, W, H, scale));
+            ctx.beginPath();
+            ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[1][0], s[1][1]);
+            ctx.lineTo(s[2][0], s[2][1]); ctx.lineTo(s[3][0], s[3][1]);
+            ctx.closePath();
             ctx.fillStyle = "rgba(245, 158, 11, 0.08)";
             ctx.fill();
             ctx.strokeStyle = "rgba(251, 191, 36, 0.48)";
             ctx.lineWidth = 0.75;
             ctx.stroke();
             ctx.beginPath(); ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[2][0], s[2][1]); ctx.stroke();
-          } else {
-            const shade = 0.30 + 0.72 * q.diff;
-            const r = Math.min(255, Math.round(q.baseRGB[0] * shade + 255 * q.spec));
-            const g = Math.min(255, Math.round(q.baseRGB[1] * shade + 255 * q.spec));
-            const b = Math.min(255, Math.round(q.baseRGB[2] * shade + 255 * q.spec));
-            ctx.fillStyle = `rgba(${r},${g},${b},${q.alpha})`;
-            ctx.fill();
-            ctx.strokeStyle = q.isCavity ? "rgba(125,211,252,0.34)" : "rgba(255,255,255,0.08)";
-            ctx.lineWidth = 0.6;
-            ctx.stroke();
           }
-        }
+        } else {
+          const xrayMode = state.hollow || state.com > 0;
+          const outerRGB = fragile ? [244, 63, 94] : [20, 184, 166];
 
-        // Hidden ruby tungsten ballast & emerald ΔCoM shift indicator in Nuxel mode
-        if (!isMesh && state.com > 0) {
-          const shift = (state.com / 60.0) * state.ax * 0.66;
-          const bCtr = rot3([shift, 0, 0], state.yaw, state.pitch);
-          const gcP = proj(rot3([0, 0, state.az + 0.34], state.yaw, state.pitch), W, H, scale);
-          const cmP = proj(rot3([shift * 0.85, 0, state.az + 0.34], state.yaw, state.pitch), W, H, scale);
-          const bp = proj(bCtr, W, H, scale);
-          // Ruby ballast sphere
-          const bg = ctx.createRadialGradient(bp[0] - 4, bp[1] - 4, 2, bp[0], bp[1], 24);
-          bg.addColorStop(0, "#ff4d6d"); bg.addColorStop(1, "#881337");
-          ctx.fillStyle = bg;
-          ctx.beginPath(); ctx.arc(bp[0], bp[1], 22, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = "#fda4af"; ctx.lineWidth = 1.5; ctx.stroke();
-          // ΔCoM shift bar
-          ctx.strokeStyle = "#34d399"; ctx.lineWidth = 3.5;
-          ctx.beginPath(); ctx.moveTo(gcP[0], gcP[1]); ctx.lineTo(cmP[0], cmP[1]); ctx.stroke();
-          ctx.fillStyle = "#94a3b8"; ctx.beginPath(); ctx.arc(gcP[0], gcP[1], 5, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(cmP[0], cmP[1], 8, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = "#6ee7b7"; ctx.font = "bold 12px ui-monospace, monospace";
-          ctx.fillText(`+${state.com}mm ΔCoM`, cmP[0] + 10, cmP[1] + 4);
+          // Layer 1: Outer shell BACK faces (always strictly behind interior cavity & ballast)
+          if (xrayMode) {
+            drawQuadList(
+              outer.back,
+              outerRGB,
+              q => 0.18 + 0.30 * Math.pow(q.fresnel, 1.5),
+              "rgba(255,255,255,0.04)"
+            );
+          }
+
+          // Layer 2A: Subtractive open-top CSG cavity (strictly inside outer shell, never z-fights)
+          if (state.hollow) {
+            const cav = buildShellQuads(state.ax * 0.78, state.ay * 0.78, state.az * 0.80, true, 0.10 * state.az);
+            const cavRGB = [56, 224, 255];
+            drawQuadList(cav.back, cavRGB, q => 0.34 + 0.24 * q.fresnel, "rgba(125,211,252,0.22)");
+            drawQuadList(cav.front, cavRGB, q => 0.42 + 0.34 * q.fresnel, "rgba(186,230,253,0.30)");
+            // Crisp open-top cavity rim contour
+            if (cav.topRim) {
+              ctx.beginPath();
+              cav.topRim.forEach((pt, idx) => {
+                const sp = proj(pt, W, H, scale);
+                if (idx === 0) ctx.moveTo(sp[0], sp[1]);
+                else ctx.lineTo(sp[0], sp[1]);
+              });
+              ctx.strokeStyle = "rgba(186, 230, 253, 0.90)";
+              ctx.lineWidth = 2.0;
+              ctx.stroke();
+            }
+          }
+
+          // Layer 2B: Hidden ruby tungsten ballast sphere (strictly inside outer shell!)
+          let gcP = null, cmP = null;
+          if (state.com > 0) {
+            const shift = (state.com / 60.0) * state.ax * 0.66;
+            const bCtr = rot3([shift, 0, 0], state.yaw, state.pitch);
+            gcP = proj(rot3([0, 0, state.az + 0.34], state.yaw, state.pitch), W, H, scale);
+            cmP = proj(rot3([shift * 0.85, 0, state.az + 0.34], state.yaw, state.pitch), W, H, scale);
+            const bp = proj(bCtr, W, H, scale);
+            const rad = Math.max(13, bp[3] * 0.20);
+            const bg = ctx.createRadialGradient(bp[0] - rad * 0.22, bp[1] - rad * 0.22, 2, bp[0], bp[1], rad);
+            bg.addColorStop(0, "#ff4d6d"); bg.addColorStop(1, "#881337");
+            ctx.fillStyle = bg;
+            ctx.beginPath(); ctx.arc(bp[0], bp[1], rad, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#fda4af"; ctx.lineWidth = 1.5; ctx.stroke();
+          }
+
+          // Layer 3: Outer shell FRONT faces (solid opaque when no interior, Fresnel X-Ray glass when hollow/ballast)
+          if (xrayMode) {
+            drawQuadList(
+              outer.front,
+              outerRGB,
+              q => 0.14 + 0.68 * Math.pow(q.fresnel, 1.8),
+              fragile ? "rgba(253,164,175,0.10)" : "rgba(94,234,212,0.10)"
+            );
+          } else {
+            drawQuadList(outer.back, outerRGB, () => 0.92, null);
+            drawQuadList(outer.front, outerRGB, () => 0.96, "rgba(255,255,255,0.08)");
+          }
+
+          // Layer 4: Foreground ΔCoM shift annotation overlay
+          if (state.com > 0 && gcP && cmP) {
+            ctx.strokeStyle = "#34d399"; ctx.lineWidth = 3.5;
+            ctx.beginPath(); ctx.moveTo(gcP[0], gcP[1]); ctx.lineTo(cmP[0], cmP[1]); ctx.stroke();
+            ctx.fillStyle = "#94a3b8"; ctx.beginPath(); ctx.arc(gcP[0], gcP[1], 5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#34d399"; ctx.beginPath(); ctx.arc(cmP[0], cmP[1], 8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#6ee7b7"; ctx.font = "bold 12px ui-monospace, monospace";
+            ctx.fillText(`+${state.com}mm ΔCoM`, cmP[0] + 10, cmP[1] + 4);
+          }
         }
       }
 
