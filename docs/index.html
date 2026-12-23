@@ -52,66 +52,87 @@
       background: rgba(5, 9, 20, 0.84);
       border-bottom: 1px solid var(--border);
     }
-    .nav-in { display: flex; align-items: center; justify-content: space-between; height: 62px; gap: 16px; }
+    .nav-in { display: flex; align-items: center; justify-content: space-between; height: 56px; gap: 16px; }
     .brand {
-      font-weight: 850; font-size: 1.18rem; letter-spacing: 0.01em; color: #fff;
-      display: flex; align-items: center; gap: 10px; white-space: nowrap;
+      font-weight: 800; font-size: 1.12rem; letter-spacing: 0.01em; color: #fff;
+      display: flex; align-items: center; gap: 9px; white-space: nowrap;
     }
     .brand-dot {
-      width: 11px; height: 11px; border-radius: 50%;
+      width: 10px; height: 10px; border-radius: 50%;
       background: linear-gradient(135deg, var(--cyan), var(--emerald));
-      box-shadow: 0 0 14px var(--cyan);
+      box-shadow: 0 0 12px var(--cyan);
     }
     .ver-pill {
-      font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.70rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
       background: rgba(52, 211, 153, 0.14); border: 1px solid rgba(52, 211, 153, 0.35); color: var(--emerald);
     }
-    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 0.88rem; }
+    .nav-links { display: flex; align-items: center; gap: 18px; font-size: 0.85rem; }
     .nav-links a { color: var(--muted); transition: color 0.15s; }
     .nav-links a:hover { color: #fff; text-decoration: none; }
     .nav-gh {
-      padding: 6px 13px; border-radius: 8px; font-weight: 650;
+      padding: 5px 12px; border-radius: 999px; font-weight: 650;
       background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #fff !important;
     }
-    @media (max-width: 860px) { .nav-links a:not(.nav-gh) { display: none; } }
+    @media (max-width: 900px) { .nav-links a:not(.nav-gh) { display: none; } }
 
-    /* Hero */
-    header.hero { padding: 58px 0 38px; text-align: center; }
-    .eyebrow {
-      display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
-      padding: 6px 15px; border-radius: 999px;
-      background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.30);
-      color: var(--cyan); font-size: 0.80rem; font-weight: 650; margin-bottom: 18px;
-    }
+    /* Academic Paper Hero (Nerfies / 3DGS / PhysGaussian Standard Hierarchy) */
+    header.hero { padding: 30px 0 28px; text-align: center; }
     h1 {
-      font-size: clamp(2.15rem, 4.6vw, 3.65rem); font-weight: 860; line-height: 1.09;
-      letter-spacing: -0.03em; margin-bottom: 18px;
-      background: linear-gradient(120deg, #ffffff 8%, #bae6fd 52%, #5eead4 96%);
+      max-width: 900px; margin: 0 auto 10px;
+      font-size: clamp(1.68rem, 2.85vw, 2.48rem); font-weight: 800; line-height: 1.18;
+      letter-spacing: -0.025em; color: #f8fafc;
+    }
+    h1 .title-accent {
+      background: linear-gradient(120deg, #7dd3fc 0%, #34d399 100%);
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
-    .tagline {
-      max-width: 860px; margin: 0 auto 26px; font-size: 1.06rem; color: var(--muted);
+    .hero-motto {
+      max-width: 780px; margin: 0 auto 12px;
+      font-size: 1.00rem; font-weight: 500; color: #cbd5e1; line-height: 1.5;
     }
-    .tagline strong { color: #f1f5f9; }
-    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 11px; margin-bottom: 34px; }
+    .paper-authors {
+      font-size: 0.94rem; font-weight: 600; color: #e2e8f0; margin-bottom: 4px;
+    }
+    .paper-venue {
+      font-size: 0.82rem; color: var(--muted); margin-bottom: 18px;
+    }
+    .paper-venue span { color: var(--cyan); font-weight: 600; }
+    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin-bottom: 24px; }
     .btn {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 10px 18px; border-radius: 10px; font-weight: 650; font-size: 0.90rem;
-      border: 1px solid var(--border); background: var(--card); color: #fff; cursor: pointer;
-      transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 16px; border-radius: 999px; font-weight: 650; font-size: 0.84rem;
+      border: 1px solid var(--border); background: var(--card); color: #e2e8f0; cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s;
     }
-    .btn:hover { transform: translateY(-1px); border-color: var(--cyan); text-decoration: none; box-shadow: 0 8px 26px rgba(56, 189, 248, 0.15); }
+    .btn:hover { transform: translateY(-1px); border-color: var(--cyan); color: #fff; text-decoration: none; box-shadow: 0 6px 20px rgba(56, 189, 248, 0.15); }
     .btn-primary {
       background: linear-gradient(135deg, #0284c7, #0d9488);
-      border-color: rgba(56, 189, 248, 0.55);
+      border-color: rgba(56, 189, 248, 0.55); color: #fff;
     }
 
-    /* Scene Split-Screen Wipe Slider (3DGS-style Hero Showcase!) */
+    /* Scene Split-Screen Wipe Slider (Teaser Right Above the Fold) */
     .wipe-shell {
-      background: #020617; border: 1px solid rgba(56, 189, 248, 0.30); border-radius: 18px;
-      overflow: hidden; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.62);
-      margin-bottom: 24px; text-align: left;
+      max-width: 980px; margin: 0 auto;
+      background: #020617; border: 1px solid rgba(56, 189, 248, 0.30); border-radius: 16px;
+      overflow: hidden; box-shadow: 0 26px 80px rgba(0, 0, 0, 0.60);
+      text-align: left;
     }
+
+    /* Academic Abstract Band */
+    .abstract-band {
+      background: rgba(10, 17, 32, 0.72);
+      border-top: 1px solid var(--border);
+    }
+    .abstract-box {
+      max-width: 860px; margin: 0 auto 28px;
+    }
+    .abstract-box h2 { text-align: center; margin-bottom: 14px; }
+    .abstract-box p {
+      color: #cbd5e1; font-size: 0.96rem; line-height: 1.72;
+      text-align: justify; margin-bottom: 12px;
+    }
+    .abstract-box p:last-child { margin-bottom: 0; }
+    .abstract-box strong { color: #f8fafc; }
     .wipe-stage {
       position: relative; width: 100%; aspect-ratio: 16 / 9;
       overflow: hidden; user-select: none; touch-action: none; cursor: ew-resize;
@@ -149,6 +170,12 @@
     }
     .wipe-badge.left { left: 14px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(226, 232, 240, 0.25); color: #f8fafc; }
     .wipe-badge.right { right: 14px; background: rgba(7, 25, 48, 0.84); border: 1px solid rgba(56, 189, 248, 0.55); color: #7dd3fc; }
+    @media (max-width: 640px) {
+      .wipe-badge { top: 8px; padding: 3px 7px; font-size: 0.64rem; max-width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .wipe-badge.left { left: 8px; }
+      .wipe-badge.right { right: 8px; }
+      .wipe-hint { display: none; }
+    }
     .wipe-hint {
       position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
       padding: 5px 12px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
@@ -347,34 +374,38 @@
     <div class="wrap nav-in">
       <div class="brand"><span class="brand-dot"></span>Nuxel <span class="ver-pill">MIT Open-Source</span></div>
       <div class="nav-links">
-        <a href="#scene-xray">Scene X-Ray</a>
-        <a href="#primitive-lab">3D Primitive Lab</a>
+        <a href="#scene-xray">Teaser</a>
+        <a href="#abstract">Abstract</a>
+        <a href="#primitive-lab">3D Lab</a>
         <a href="#demos">Live Physics</a>
-        <a href="#tokenpatch">TokenPatch</a>
-        <a href="#compare">4-Camp Showdown</a>
-        <a href="#benchmarks">Benchmarks</a>
-        <a href="#limitations">Honest Limits</a>
+        <a href="#tokenpatch">Active Probing</a>
+        <a href="#compare">Comparison</a>
+        <a href="#benchmarks">Results</a>
+        <a href="#bibtex">BibTeX</a>
         <a class="nav-gh" href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">GitHub &nearr;</a>
       </div>
     </div>
   </nav>
 
   <header class="hero wrap" id="scene-xray">
-    <div class="eyebrow">
-      Interaction-Native &amp; Multi-Part 3D World Representation &middot; MuJoCo 4.1.0 &middot; Blender 5.0.1 Cycles &middot; Qwen3-VL-4B &middot; 137/137 Linux Tests
-    </div>
-    <h1>Appearance Belongs to 3DGS. Simulation Belongs to MuJoCo.<br/>Nuxel Is the Active-Probing Physical Brain in Between.</h1>
-    <p class="tagline">
-      Drag the slider below to peel back photorealistic Cycles PBR appearance on a <strong>real 11-body, 18-primitive MuJoCo 4.1.0 workbench</strong>&mdash;exposing true CSG hollow cavities, Barr taper/bend deformations, a 2-hop revolute hinge, a hollow sliding drawer, hidden eccentric tungsten ballast (<code>+48.5 mm &Delta;CoM</code>), and a wet oil patch (<code>SP</code>)&mdash;all encoded in <strong>one canonical 2,361-byte text stream</strong> (<code>2,228</code> exact Qwen3-VL BPE tokens).
+    <h1><span class="title-accent">Nuxel</span>: An Interaction-Native, Multi-Part 3D World Representation for Physical AI</h1>
+    <p class="hero-motto">
+      Appearance belongs to 3DGS. Simulation belongs to MuJoCo. Nuxel is the sub-kilobyte, active-probing physical brain in between.
     </p>
+    <div class="paper-authors">Nuxel Contributors</div>
+    <div class="paper-venue">
+      Unified Open-Source Release (MIT) &middot; MuJoCo 4.1.0 &middot; Blender 5.0.1 Cycles &middot; Qwen3-VL-4B &middot; <span>137/137 Linux Tests Pass</span>
+    </div>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#primitive-lab">Launch Interactive 3D Primitive Lab</a>
-      <a class="btn" href="#demos">Watch Live MuJoCo Physics</a>
-      <a class="btn" href="#benchmarks">Real-YCB Multi-Part &amp; VLM Benchmarks</a>
-      <a class="btn" href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">Star on GitHub &nearr;</a>
+      <a class="btn btn-primary" href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">Code (GitHub) &nearr;</a>
+      <a class="btn" href="#abstract">Abstract</a>
+      <a class="btn" href="#primitive-lab">3D Primitive Lab</a>
+      <a class="btn" href="#demos">Live Physics</a>
+      <a class="btn" href="#benchmarks">Benchmarks</a>
+      <a class="btn" href="#bibtex">BibTeX</a>
     </div>
 
-    <!-- WIDGET 1: 3DGS-style Split-Screen Scene-Level X-Ray Wipe Slider -->
+    <!-- TEASER: Interactive Split-Screen Scene-Level X-Ray Wipe Slider -->
     <div class="wipe-shell">
       <div class="wipe-stage" id="wipe-stage" style="--split: 50%;">
         <img src="assets/scene_workbench_beauty.png" alt="Photorealistic Cycles PBR 11-body multi-object workbench scene" draggable="false" />
@@ -386,7 +417,7 @@
         <div class="wipe-hint">Drag slider left / right to inspect hidden physical structure</div>
       </div>
       <div class="wipe-bar">
-        <span><strong>100% Real MuJoCo 4.1.0 Physics (432 steps in 43.1 ms = 10,035 steps/s):</strong> 2 marbles inside tapered hollow mug &middot; brass orb in matte bowl &middot; chest open 42.4&deg; &middot; hollow drawer +120 mm &middot; +48.5 mm &Delta;CoM &middot; 43 mm bounce onto wet oil <code>SP</code>.</span>
+        <span><strong>Teaser &mdash; 11-Body, 18-Primitive Real MuJoCo 4.1.0 Workbench in One <code>2,361 B</code> Stream (<code>10,035 steps/s</code>):</strong> Barr-tapered bent-handle hollow mug holding 2 marbles, brass orb in hollow bowl, 2-hop hinged chest (<code>42.4&deg;</code>), sliding hollow drawer (<code>+120 mm</code>), hidden tungsten ballast (<code>+48.5 mm &Delta;CoM</code>), and wet oil patch (<code>SP</code>).</span>
         <div class="wipe-controls">
           <button class="mini-btn" onclick="setWipe(100)">Pure PBR</button>
           <button class="mini-btn active" onclick="setWipe(50)">50/50 Split</button>
@@ -458,8 +489,22 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
 &lt;/W&gt;</pre>
       </details>
     </div>
+  </header>
 
-    <div class="kpi-grid">
+  <!-- SECTION 1: STANDARD ACADEMIC ABSTRACT + KEY HIGHLIGHTS -->
+  <section id="abstract" class="abstract-band">
+    <div class="wrap">
+      <div class="abstract-box">
+        <h2>Abstract</h2>
+        <p>
+          Modern 3D visual representations such as 3D Gaussian Splatting, point clouds, and triangle meshes capture photorealistic appearance, yet carry no physical brain&mdash;lacking mass, eccentric centers of mass, yield limits, restitution, friction patches, joints, or uncertainty beliefs&mdash;while exceeding vision-language model (VLM) context budgets by <strong>134&times;&ndash;1,526&times;</strong>. Conversely, hand-authored simulator formats (URDF/MJCF) are verbose, non-canonical, and ill-suited for real-depth perception or online physical belief updates.
+        </p>
+        <p>
+          We present <strong>Nuxel</strong>, a canonical, continuous-decimal, interaction-native 3D world intermediate representation that compiles directly into MuJoCo, URDF, GLB, and Blender. Each Nuxel primitive encodes a Barr-deformed superquadric with subtractive open CSG cavities, exact analytical SDFs, physical properties with conservative uncertainty bounds, articulated joint anchors, and local surface patches in <strong>~110 bytes</strong>, updated in place via CBF-guarded active probing (<code>TokenPatch</code>) or online gradients (<code>GeoWM</code>). Across noisy real-depth YCB and ScanObjectNN scans, zero-circularity MuJoCo 4.1.0 manipulation suites, and single-GPU Qwen3-VL-4B evaluations, Nuxel achieves <strong>4.40 mm</strong> overall 24-YCB Chamfer and <strong>62.2%</strong> 80 mm grasp-and-lift via self-twin verification (vs. 43.3% CoACD at 133.3&times; smaller size), <strong>89.4%</strong> Sim-Verified hollow-vessel manipulation (vs. 13.1% CoACD), <strong>96&ndash;97%</strong> VLM scene generation (vs. 54&ndash;57% URDF), and <strong>3,751 rollouts/s</strong> on CPU with zero GPU.
+        </p>
+      </div>
+
+      <div class="kpi-grid">
       <div class="kpi">
         <div class="kpi-val">4.40 mm <span>/ 62.2%</span></div>
         <div class="kpi-lbl">Adaptive Multi-Part Real2Nuxel: #1 Chamfer across 24 real YCB scans (13/13 simple bit-exact) &middot; TwinSelect 80 mm grasp-lift 62.2% vs CoACD 43.3% (p=9.11e-4, 133.3&times; smaller, 1.65&times; faster)</div>
@@ -485,7 +530,8 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
         <div class="kpi-lbl">GIL-free MuJoCo RL Engine (32 CPU threads, 0 GPU) &middot; 36.8&times; in-place DR reset (0.96 ms) &middot; C99 SDF up to 4.2&times; faster (&lt;1e-16 m parity)</div>
       </div>
     </div>
-  </header>
+    </div>
+  </section>
 
   <!-- WIDGET 2: INTERACTIVE 3D PRIMITIVE LAB -->
   <section id="primitive-lab" class="wrap">
@@ -792,6 +838,18 @@ with nuxel.NuxelVecEnv(world, action_body_id="base_block", n_envs=32, n_workers=
         <p>Bench-V2-VLM scaling (N=600/1.2k/2.4k) is single-seed; Stage 1 strict dynamics exhibits minor Linux x86_64 (71%/63%) vs macOS ARM64 (67%/61%) contact float sensitivity. Cloth, foliage/hair, and fluid meshes remain outside core IR. Real object scans use the YCB Object &amp; Model Set (<code>CC-BY 4.0</code>) and ScanObjectNN.</p>
       </div>
     </div>
+  </section>
+
+  <section id="bibtex" class="wrap">
+    <h2>BibTeX</h2>
+    <p class="sec-sub">If you find Nuxel, its multi-part superquadric CSG benchmarks, or the interaction-native probing suite useful in your research, please cite:</p>
+    <pre class="snippet"><button class="copy-btn" onclick="copyCode(this)">Copy</button>@misc{nuxel2026,
+  title  = {Nuxel: A Canonical, Interaction-Native 3D World Representation for Physical AI},
+  author = {Nuxel Contributors},
+  year   = {2026},
+  url    = {https://github.com/olicy666/Nuxel},
+  note   = {Unified Open-Source Release}
+}</pre>
   </section>
 
   <footer class="wrap">
