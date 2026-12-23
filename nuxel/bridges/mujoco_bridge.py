@@ -1123,6 +1123,8 @@ class NuxelMuJoCoSession:
             sp_geom_names=self._sp_geom_names,
         )
         self.model = mj.MjModel.from_xml_string(self.xml)
+        # Disable MuJoCo 4.1+ sameframe body_simple specialization so symmetric-inertia hot-updates never fail mj_setConst!
+        self.model.body_simple[:] = 0
         self.data = mj.MjData(self.model)
         self._topology_key = _world_topology_key(world, self.hollow_collision)
         self.body_ids = {

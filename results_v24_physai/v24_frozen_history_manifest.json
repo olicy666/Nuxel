@@ -1,0 +1,49 @@
+{
+  "note": "Read-only SHA-256 snapshot of frozen v2.2/v2.3 core modules and historical result JSONs verified untouched during v2.4.",
+  "files": {
+    "nuxel/real_fit.py": {
+      "sha256": "25f308533348e843bfc6c235158b4beed5ed2a57a82a0d03015426b19fbffba1",
+      "bytes": 160696
+    },
+    "nuxel/online_id.py": {
+      "sha256": "600f36e81b8e83c032d249fe2679f41bfd8be12aecf8ad89c1921cf81585e6c0",
+      "bytes": 20486
+    },
+    "nuxel/envs/manipulation.py": {
+      "sha256": "ab3c830c0916259bf3895d26607973acb801180629e16ca606fc0a1ece5bb961",
+      "bytes": 39196
+    },
+    "nuxel/world_model.py": {
+      "sha256": "e6161388b8e51ba9e4d3f66fe5d27b1396fb2c892f0b8908d7c9b46a287fe002",
+      "bytes": 47258
+    },
+    "nuxel/bridges/mujoco_bridge.py": {
+      "sha256": "c813cab1cbae334ff4109785759f1c9a6c4053fe08e4c99ed162f04a3efed26e",
+      "bytes": 65574
+    },
+    "nuxel/_native/nuxel_fast.c": {
+      "sha256": "60e3970e69e607658bf23a77113068ff8895f25b0180c115e7d09ed7b1577fed",
+      "bytes": 14472
+    },
+    "experiments/_provenance.py": {
+      "sha256": "7246bba99bdda506103697b2cfa30e93d63dc0702d5850b5901075cf81ac5dd3",
+      "bytes": 2911
+    },
+    "results_v22_geowm/FROZEN_MANIFEST.json": {
+      "sha256": "ef0e08a4dae70c7cecf4aa7c8d3aa0e02e03721b1badb33cbaab48383e94adcb",
+      "bytes": 2177
+    },
+    "results_v22_geowm/v22_geowm_results.json": {
+      "sha256": "64b7acc78477a02f70e476afb858d4d98018658dc4bcf3e0e8d96f5c21e010b6",
+      "bytes": 270009
+    },
+    "results_v23_real/v23_real_to_nuxel_results.json": {
+      "sha256": "897e70bfd9341f2ac1af858482fdfdfdb576760dd4217c81614695d8732ff0ec",
+      "bytes": 933683
+    },
+    "results_v23_real/v23_real_to_geowm_results.json": {
+      "sha256": "d3fac220007eb0b5dc26d38288489a015464de20f85565004dbb871e720fc614",
+      "bytes": 1482510
+    }
+  }
+}

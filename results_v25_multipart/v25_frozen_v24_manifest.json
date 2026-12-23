@@ -1,0 +1,53 @@
+{
+  "description": "Pre-run fixed SHA-256 baseline of frozen v2.4 core & results",
+  "files": {
+    "nuxel/primitives.py": {
+      "sha256": "4c65e6c0f7ea351bc019da6be62d230cdbf8a3389086ea9e609d6e154c8af99e",
+      "bytes": 37802
+    },
+    "nuxel/real_fit.py": {
+      "sha256": "25f308533348e843bfc6c235158b4beed5ed2a57a82a0d03015426b19fbffba1",
+      "bytes": 160696
+    },
+    "nuxel/fast_fit.py": {
+      "sha256": "be639e253f3391a2f51d81aa154beab8364d91f2374220f209444296431ea07c",
+      "bytes": 19148
+    },
+    "nuxel/physai_bench.py": {
+      "sha256": "868185c40ae7585ff9bec4ad2641db9f761187a683bbe2f65251a84ae2f0d8c4",
+      "bytes": 77475
+    },
+    "nuxel/online_id.py": {
+      "sha256": "600f36e81b8e83c032d249fe2679f41bfd8be12aecf8ad89c1921cf81585e6c0",
+      "bytes": 20486
+    },
+    "nuxel/world_model.py": {
+      "sha256": "e6161388b8e51ba9e4d3f66fe5d27b1396fb2c892f0b8908d7c9b46a287fe002",
+      "bytes": 47258
+    },
+    "nuxel/envs/manipulation.py": {
+      "sha256": "ab3c830c0916259bf3895d26607973acb801180629e16ca606fc0a1ece5bb961",
+      "bytes": 39196
+    },
+    "nuxel/bridges/mujoco_bridge.py": {
+      "sha256": "c813cab1cbae334ff4109785759f1c9a6c4053fe08e4c99ed162f04a3efed26e",
+      "bytes": 65574
+    },
+    "nuxel/_native/nuxel_fast.c": {
+      "sha256": "60e3970e69e607658bf23a77113068ff8895f25b0180c115e7d09ed7b1577fed",
+      "bytes": 14472
+    },
+    "nuxel/_native/nuxel_fit_fast.c": {
+      "sha256": "3de972fb2d7ba720ff70440c89545824719f5525a47a4bd6011c523bd2f90e44",
+      "bytes": 35568
+    },
+    "experiments/_provenance.py": {
+      "sha256": "7246bba99bdda506103697b2cfa30e93d63dc0702d5850b5901075cf81ac5dd3",
+      "bytes": 2911
+    },
+    "results_v24_physai/v24_physai_showdown_results.json": {
+      "sha256": "6e8f1f7516e1848b4cbcc91dfcef36ddcea3e65bbbf54a2c430c671fac40db36",
+      "bytes": 3127897
+    }
+  }
+}

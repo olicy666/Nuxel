@@ -36,3 +36,6 @@ outputs/
 nuxel/_native/*.so
 nuxel/_native/*.dylib
 nuxel/_native/*.dll
+data_real/
+results_v22_geowm/checkpoints/
+results_v23_real/cache/

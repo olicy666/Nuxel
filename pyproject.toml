@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nuxel"
-version = "2.0.0"
+version = "2.3.0"
 description = "Nuxel: A Canonical, Language-Native 3D World Representation that Compiles Directly into Physics Engines"
 readme = "README.md"
 license = {text = "MIT"}
@@ -25,6 +25,7 @@ nuxel = "nuxel.cli:main"
 [project.optional-dependencies]
 torch = ["torch>=2.1", "transformers>=4.49", "peft>=0.14"]
 sim = ["mujoco>=3.1", "opencv-python-headless>=4.8"]
+benchmark = ["mujoco>=3.1", "torch>=2.1", "pyarrow>=15.0", "h5py>=3.10"]
 playground = ["gradio>=4.40", "mujoco>=3.1", "opencv-python-headless>=4.8"]
 blender = ["bpy>=4.2"]
 dev = ["pytest>=7.4"]

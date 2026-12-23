@@ -53,6 +53,14 @@ from .fitting import (
     fit_nuxels_torch,
     sample_free_space_along_rays,
 )
+from .real_fit import (
+    RealFitConfig,
+    RealFitResult,
+    chamfer_distance_and_fscore,
+    fit_obb_baseline,
+    fit_real_pointcloud_to_nuxel,
+    sample_body_surface,
+)
 from .tokenizer import (
     SUPPORTED_CODECS,
     NuxelTokenizer,
@@ -95,7 +103,7 @@ from .sdk import (
 from .native import build_native, is_native_available
 from .rl import NuxelBatchSimulator, NuxelVecEnv
 
-__version__ = "2.1.0"
+__version__ = "2.3.0"
 
 __all__ = [
     "__version__",
@@ -110,6 +118,8 @@ __all__ = [
     "world_to_local", "local_to_world",
     "FitConfig", "FitResult", "fit_nuxel_body", "fit_nuxel_body_adaptive",
     "fit_nuxels_numpy", "fit_nuxels_torch", "sample_free_space_along_rays",
+    "RealFitConfig", "RealFitResult", "fit_real_pointcloud_to_nuxel",
+    "fit_obb_baseline", "sample_body_surface", "chamfer_distance_and_fscore",
     "canonicalize_quat", "canonicalize_nuxel", "canonicalize_body", "canonicalize_world", "morton3d",
     "NuxelTokenizer", "SUPPORTED_CODECS", "encode_world_codec", "decode_world_codec",
     "ARCHETYPES", "MATERIAL_BANDS", "V04_GRAVITY_BANDS", "V04_NORMAL_LOAD_BANDS", "V04_SPRING_DX_MM",

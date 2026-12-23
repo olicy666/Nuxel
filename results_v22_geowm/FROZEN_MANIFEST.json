@@ -1,0 +1,22 @@
+{
+  "manifest_version": "1.0",
+  "purpose": "Full 64-character SHA-256 verification manifest for frozen Nuxel v2.2 GeoWM core modules and seed=2026 checkpoints.",
+  "frozen_core_modules_sha256": {
+    "nuxel/envs/manipulation.py": "ab3c830c0916259bf3895d26607973acb801180629e16ca606fc0a1ece5bb961",
+    "nuxel/world_model.py": "e6161388b8e51ba9e4d3f66fe5d27b1396fb2c892f0b8908d7c9b46a287fe002",
+    "nuxel/bridges/mujoco_bridge.py": "c813cab1cbae334ff4109785759f1c9a6c4053fe08e4c99ed162f04a3efed26e"
+  },
+  "frozen_checkpoints_seed2026_sha256": {
+    "results_v22_geowm/checkpoints/fragile_cup_seed2026.pt": "a8859021eaf835df7a619644b54bf1219e0246d637663c8982ec47e9fc85ce92",
+    "results_v22_geowm/checkpoints/eccentric_box_seed2026.pt": "a4e5d1e8ca62e54f5af198d28a1cb8c42b44faeb1f3615a467d9841e3ef08c5b",
+    "results_v22_geowm/checkpoints/oil_patch_slide_seed2026.pt": "6b8a1760d010ec6e2caef6d22be9a41c4147dc7822bb1e2f7157a3eb895bc430",
+    "results_v22_geowm/checkpoints/articulated_drawer_seed2026.pt": "a704e14a4600c03da74684acb5fac16729430712cc99ed6684dacf4b1592b062"
+  },
+  "v22_results_provenance_notes": {
+    "results_file": "results_v22_geowm/v22_geowm_results.json",
+    "recorded_timestamp_utc": "2026-12-21T10:40:28Z",
+    "run_v22_nuxel_geowm_py_digest_explanation": "v22_geowm_results.json recorded prefix 432775f38bddd63b at training completion; subsequent Round-6 hardening of _validate_incremental_provenance (CLI/resume provenance validation only; zero changes to run_task_seed, training, or evaluation logic) updated experiments/run_v22_nuxel_geowm.py to 3fa9ea813d8eb59a2dbd0a93160f74a3ab0015b32ef0752333f9564c0f32c6f2. Incremental resume intentionally aborts on mismatch unless --fresh is passed.",
+    "real_fit_py_note": "nuxel/real_fit.py is transitively imported via nuxel/__init__.py, but none of its functions or classes are called during v2.2 GeoWM training or evaluation; it evolved across v2.3 Real-to-Nuxel upgrades.",
+    "checkpoint_distribution": "Binary .pt checkpoints are excluded from git history via .gitignore (line 40) and distributed as verified GitHub Release assets matching the exact 64-char SHA-256 digests listed above."
+  }
+}
