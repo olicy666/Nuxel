@@ -1,0 +1,6 @@
+{
+  "ply_sha256": "5e58536e95b7a2ad57b7bd83ab5da3d3c65dcad7f445991ad646ce066c6cec27",
+  "train_time_s": 141.4340373640007,
+  "n_steps": 4500,
+  "sh_degree": 3
+}

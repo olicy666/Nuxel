@@ -394,7 +394,7 @@
     </p>
     <div class="paper-authors">Nuxel Contributors</div>
     <div class="paper-venue">
-      Unified Open-Source Release (MIT) &middot; MuJoCo 4.1.0 &middot; Blender 5.0.1 Cycles &middot; Qwen3-VL-4B &middot; <span>137/137 Linux Tests Pass</span>
+      Unified Open-Source Release (MIT) &middot; MuJoCo 4.1.0 &middot; gsplat 1.5.3 SH3 3DGS &middot; Blender 5.0.1 &middot; Qwen3-VL-4B &middot; <span>152 Linux Tests Pass (17/17 v2.6)</span>
     </div>
     <div class="cta-row">
       <a class="btn btn-primary" href="https://github.com/olicy666/Nuxel" target="_blank" rel="noopener">Code (GitHub) &nearr;</a>
@@ -500,14 +500,18 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
           Modern 3D visual representations such as 3D Gaussian Splatting, point clouds, and triangle meshes capture photorealistic appearance, yet carry no physical brain&mdash;lacking mass, eccentric centers of mass, yield limits, restitution, friction patches, joints, or uncertainty beliefs&mdash;while exceeding vision-language model (VLM) context budgets by <strong>134&times;&ndash;1,526&times;</strong>. Conversely, hand-authored simulator formats (URDF/MJCF) are verbose, non-canonical, and ill-suited for real-depth perception or online physical belief updates.
         </p>
         <p>
-          We present <strong>Nuxel</strong>, a canonical, continuous-decimal, interaction-native 3D world intermediate representation that compiles directly into MuJoCo, URDF, GLB, and Blender. Each Nuxel primitive encodes a Barr-deformed superquadric with subtractive open CSG cavities, exact analytical SDFs, physical properties with conservative uncertainty bounds, articulated joint anchors, and local surface patches in <strong>~110 bytes</strong>, updated in place via CBF-guarded active probing (<code>TokenPatch</code>) or online gradients (<code>GeoWM</code>). Across noisy real-depth YCB and ScanObjectNN scans, zero-circularity MuJoCo 4.1.0 manipulation suites, and single-GPU Qwen3-VL-4B evaluations, Nuxel achieves <strong>4.40 mm</strong> overall 24-YCB Chamfer and <strong>62.2%</strong> 80 mm grasp-and-lift via self-twin verification (vs. 43.3% CoACD at 133.3&times; smaller size), <strong>89.4%</strong> Sim-Verified hollow-vessel manipulation (vs. 13.1% CoACD), <strong>96&ndash;97%</strong> VLM scene generation (vs. 54&ndash;57% URDF), and <strong>3,751 rollouts/s</strong> on CPU with zero GPU.
+          We present <strong>Nuxel</strong>, a canonical, continuous-decimal, interaction-native 3D world intermediate representation that compiles directly into MuJoCo, URDF, GLB, Blender, and live <strong>3DGS (<code>.ply</code>)</strong> physics skinning. Each Nuxel primitive encodes a Barr-deformed superquadric with subtractive open CSG cavities, exact analytical SDFs, physical properties with conservative uncertainty bounds, articulated joint anchors, and local surface patches in <strong>~110 bytes</strong>, updated in place via CBF-guarded active probing (<code>TokenPatch</code>) or online gradients (<code>GeoWM</code>). Across cluttered 6-object YCB scenes, real <code>gsplat</code> SH3 3DGS captures, noisy ScanObjectNN/YCB scans, zero-circularity MuJoCo 4.1.0 manipulation suites, and single-GPU Qwen3-VL-4B evaluations, Nuxel drives real 3DGS scenes at <strong>72.1 FPS</strong> end-to-end from a <strong>4.45 KiB</strong> physical brain (<strong>2,675&times; smaller</strong> than the <code>11.62 MiB .ply</code>), achieves <strong>4.46 mm</strong> whole-scene Chamfer and <strong>69.4%</strong> clutter-safe grasp-lift (vs. 19.4% CoACD, 192&times; smaller, 10.7&times; C99 multi-part speedup), <strong>89.4%</strong> Sim-Verified hollow-vessel manipulation, <strong>96&ndash;97%</strong> VLM scene generation (vs. 54&ndash;57% URDF), and <strong>3,751 rollouts/s</strong> on CPU with zero GPU.
         </p>
       </div>
 
       <div class="kpi-grid">
       <div class="kpi">
-        <div class="kpi-val">4.40 mm <span>/ 62.2%</span></div>
-        <div class="kpi-lbl">Adaptive Multi-Part Real2Nuxel: #1 Chamfer across 24 real YCB scans (13/13 simple bit-exact) &middot; TwinSelect 80 mm grasp-lift 62.2% vs CoACD 43.3% (p=9.11e-4, 133.3&times; smaller, 1.65&times; faster)</div>
+        <div class="kpi-val">72.1 FPS <span>/ 4.45 KiB</span></div>
+        <div class="kpi-lbl">Real 3DGS (.ply) &harr; Nuxel &harr; MuJoCo 4.1.0: 49,112 SH3 splats (31.06 dB) driven live via C99 Wigner-D skinning &middot; 2,675&times; smaller than 11.62 MiB .ply (full 7-body NuxIR 9.09 KiB, 1,309&times;) &middot; 2/2 hollow catch vs 0/2 CoACD</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">4.46 mm <span>/ 69.4%</span></div>
+        <div class="kpi-lbl">12-Scene &times; 6-Obj Cluttered Showdown (72 YCB, 192&times; smaller than CoACD, 10.7&times; C99 speedup on multipart_11): 14/24 (58.3%) 360/360 hollow catch vs 0/24 baselines &middot; TwinSelect 25/36 vs CoACD 7/36 (p=2.77e-4)</div>
       </div>
       <div class="kpi">
         <div class="kpi-val">89.4% <span>vs 13.1%</span></div>
@@ -519,15 +523,11 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
       </div>
       <div class="kpi">
         <div class="kpi-val">44.2% &rarr; <span>73.3%</span></div>
-        <div class="kpi-lbl">Real-VLM active probing closed-loop (Bench-V2-VLM N=2.4k, +29.2 pp, McNemar 36&ndash;1, p=5.53e-10; 262 B/patch, 100% safe on A1&ndash;A3)</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-val">334 B <span>/ 0 SC</span></div>
-        <div class="kpi-lbl">Bench-Interact: 100% safe &amp; 100% physical manip (vs 54&ndash;81% native baselines) &middot; 5.9&times;&ndash;131.4&times; smaller than equal-policy sidecars</div>
+        <div class="kpi-lbl">Real-VLM active probing closed-loop (Bench-V2-VLM N=2.4k, +29.2 pp, McNemar 36&ndash;1, p=5.53e-10; 262 B/patch, 100% safe on A1&ndash;A3) &middot; Bench-Interact 100% safe (334 B / 0 sidecars)</div>
       </div>
       <div class="kpi">
         <div class="kpi-val">3,751 <span>rollouts/s</span></div>
-        <div class="kpi-lbl">GIL-free MuJoCo RL Engine (32 CPU threads, 0 GPU) &middot; 36.8&times; in-place DR reset (0.96 ms) &middot; C99 SDF up to 4.2&times; faster (&lt;1e-16 m parity)</div>
+        <div class="kpi-lbl">GIL-free MuJoCo RL Engine (32 CPU threads, 0 GPU) &middot; 36.8&times; in-place DR reset (0.96 ms) &middot; C99+OpenMP multi-part 10.7&times; faster (271 ms)</div>
       </div>
     </div>
     </div>
@@ -618,22 +618,23 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
     <h2>Scene-Level &amp; Embodied Live Physics (100% Real MuJoCo 4.1.0 Trajectories)</h2>
     <p class="sec-sub">Start with the <strong>11-body Scene-Level Workbench</strong> live MuJoCo rollout with real-time X-Ray sweep, then switch across 7-DoF anti-collapse planning, real 4B VLM perception, and one-token physics editing.</p>
     <div class="tabs" id="demo-tabs">
-      <button class="tab-btn active" data-src="assets/hero4_scene_workbench.mp4" data-cap="<strong>Scene-Level 11-Body Workbench (2,361 B / 2,228 BPE):</strong> Real MuJoCo 4.1.0 multi-object rollout (marbles settling into tapered mug, brass orb in hollow bowl, walnut chest opening 42.4&deg;, hollow drawer sliding 120 mm, bouncy puck rebounding 43 mm onto wet oil SP) with live holographic X-Ray wipe.">1. Scene-Level 11-Body X-Ray Wipe</button>
-      <button class="tab-btn" data-src="assets/nuxel_mujoco_physics_zoo.mp4" data-cap="<strong>Real MuJoCo 4.1.0 8-Phenomenon Physics Zoo (100% Native MuJoCo Renderer + Overlays):</strong> Rigid domino collision (106 N), restitution bounce (7/133/312 mm), friction vs. SP oil patch (138 vs 667 mm), hollow CSG capture (0/3 vs 3/3), eccentric CoM overhang (-55 mm), hinge/slider/locked joints (79.3&deg; / 145 mm / 0.00 mm), yield crush guard (61 N &gt; 18 N), and Moon/Earth/2G gravity.">2. Real MuJoCo 8-Phenomenon Physics Zoo</button>
-      <button class="tab-btn" data-src="assets/nuxel_v22_geowm_showcase.mp4" data-cap="<strong>Differentiable GeoWM + Online Gradient ID (Real MuJoCo 4.1.0):</strong> Online gradient identification adapts fragile cup grip (72.9% ID, 5.7% crush vs PPO 22.9% / 30.7% crush), eccentric box CoM (97.4% ID / 46.9% OOD), oil-patch slide, and articulated drawer opening (99.0% ID / 96.9% OOD).">3. Differentiable GeoWM + Online Grad-ID</button>
-      <button class="tab-btn" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield).">4. 7-DoF Cycles X-Ray Anti-Collapse</button>
-      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">5. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
-      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth gravity &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">6. One-Token Physics Edit</button>
-      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked cup (30%), Nuxel mental rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">7. 7-DoF Stack Pick</button>
-      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin hollow vessels (16.7%), Nuxel yield-capped grip adapts (93.3% / 96.7%).">8. 7-DoF Hollow Grasp</button>
-      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), Nuxel JointEdge guides compliant pulling (93.3% / 96.7%).">9. 7-DoF Drawer Pull</button>
-      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only 10%, Nuxel zero-shot adaptation 73.3% / 80.0%.">10. 7-DoF Lunar &amp; Ice</button>
+      <button class="tab-btn active" data-src="assets/nuxel_3dgs_physics_showcase.mp4" data-cap="<strong>Real 3DGS (.ply) &harr; Nuxel &harr; MuJoCo 4.1.0 at 72.1 FPS E2E (4.45 KiB 5-Obj Wire = 2,675&times; &lt; 11.62 MiB .ply; Full 7-Body NuxIR 9.09 KiB):</strong> Genuine gsplat 1.5.3 SH3 tabletop (49,112 splats, 31.06 dB test PSNR) driven live via C99 Wigner-D SH3 skinning: Nuxel catches the 8 mm marble inside the hollow mug (z=61.6 mm) while CoACD leaks to the floor (z=9.3 mm), then live serialized NuxIR edits flip Earth &rarr; Lunar Gravity (1 token, box 597.6 mm) and Icy Oil (15 friction tokens, can 444.0 mm / hammer 492.7 mm).">1. Real 3DGS &harr; Nuxel Physics (72 FPS)</button>
+      <button class="tab-btn" data-src="assets/hero4_scene_workbench.mp4" data-cap="<strong>Scene-Level 11-Body Workbench (2,361 B / 2,228 BPE):</strong> Real MuJoCo 4.1.0 multi-object rollout (marbles settling into tapered mug, brass orb in hollow bowl, walnut chest opening 42.4&deg;, hollow drawer sliding 120 mm, bouncy puck rebounding 43 mm onto wet oil SP) with live holographic X-Ray wipe.">2. Scene-Level 11-Body X-Ray Wipe</button>
+      <button class="tab-btn" data-src="assets/nuxel_mujoco_physics_zoo.mp4" data-cap="<strong>Real MuJoCo 4.1.0 8-Phenomenon Physics Zoo (100% Native MuJoCo Renderer + Overlays):</strong> Rigid domino collision (106 N), restitution bounce (7/133/312 mm), friction vs. SP oil patch (138 vs 667 mm), hollow CSG capture (0/3 vs 3/3), eccentric CoM overhang (-55 mm), hinge/slider/locked joints (79.3&deg; / 145 mm / 0.00 mm), yield crush guard (61 N &gt; 18 N), and Moon/Earth/2G gravity.">3. Real MuJoCo 8-Phenomenon Physics Zoo</button>
+      <button class="tab-btn" data-src="assets/nuxel_v22_geowm_showcase.mp4" data-cap="<strong>Differentiable GeoWM + Online Gradient ID (Real MuJoCo 4.1.0):</strong> Online gradient identification adapts fragile cup grip (72.9% ID, 5.7% crush vs PPO 22.9% / 30.7% crush), eccentric box CoM (97.4% ID / 46.9% OOD), oil-patch slide, and articulated drawer opening (99.0% ID / 96.9% OOD).">4. Differentiable GeoWM + Online Grad-ID</button>
+      <button class="tab-btn" data-src="assets/hero3_xray_physical_brain.mp4" data-cap="<strong>Appearance = Cycles PBR Skin &middot; Physical Brain = 441-Token Nuxel Core (476 B):</strong> Seed 13 in MuJoCo 4.1.0: Geometry-Only topples the fragile terracotta mug 90.0&deg; (364.5 N crush), while Nuxel's 52 ms mental rollout unstacks upright (0.0&deg; tilt, 5.8 N peak grip &lt; 10.7 N yield).">5. 7-DoF Cycles X-Ray Anti-Collapse</button>
+      <button class="tab-btn" data-src="assets/hero1_vision_to_physics.mp4" data-cap="Authentic Qwen3-VL-4B dual-view RGB prediction (mm6_test_0026, PosErr=3.00 mm) &rarr; canonical Nuxel tokens &rarr; live MuJoCo 4.1.0 simulation.">6. Real 4B VLM &rarr; Nuxel &rarr; Physics</button>
+      <button class="tab-btn" data-src="assets/hero2_one_token_physics_edit.mp4" data-cap="Strictly ONE friction token edited (mu=0.65 vs 0.12) under identical Earth gravity &amp; 3.6 N poke &rarr; sticks vs glides ~21 cm.">7. One-Token Physics Edit</button>
+      <button class="tab-btn" data-src="assets/embodied_anti_collapse_stack_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only collapses the stacked cup (30%), Nuxel mental rollout unstacks safely first (93.3% Exact / 96.7% Synth Noise).">8. 7-DoF Stack Pick</button>
+      <button class="tab-btn" data-src="assets/embodied_hollow_fragile_grasp_compare.mp4" data-cap="7-DoF Panda-style arm: Fixed industrial grip crushes thin hollow vessels (16.7%), Nuxel yield-capped grip adapts (93.3% / 96.7%).">9. 7-DoF Hollow Grasp</button>
+      <button class="tab-btn" data-src="assets/embodied_articulated_drawer_open_compare.mp4" data-cap="7-DoF Panda-style arm: Geometry-Only jams vertically (0%), Nuxel JointEdge guides compliant pulling (93.3% / 96.7%).">10. 7-DoF Drawer Pull</button>
+      <button class="tab-btn" data-src="assets/embodied_cross_physics_transport_compare.mp4" data-cap="7-DoF Panda-style arm across Lunar / Mars / Icy-Earth / High-G: Geometry-Only 10%, Nuxel zero-shot adaptation 73.3% / 80.0%.">11. 7-DoF Lunar &amp; Ice</button>
     </div>
     <div class="video-stage">
-      <video id="hero-video" controls autoplay loop muted playsinline poster="assets/scene_workbench_beauty.png" src="assets/hero4_scene_workbench.mp4"></video>
+      <video id="hero-video" controls autoplay loop muted playsinline poster="assets/fig39_nuxel_3dgs_physics_proof.png" src="assets/nuxel_3dgs_physics_showcase.mp4"></video>
       <div class="video-cap">
-        <span id="hero-caption"><strong>Scene-Level 11-Body Workbench (2,361 B / 2,228 BPE):</strong> Real MuJoCo 4.1.0 multi-object rollout (marbles settling into tapered mug, brass orb in hollow bowl, walnut chest opening 42.4&deg;, hollow drawer sliding 120 mm, bouncy puck rebounding 43 mm onto wet oil SP) with live holographic X-Ray wipe.</span>
-        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.78rem;">100% Real MuJoCo 4.1.0 &middot; Zero Fake Keyframes</span>
+        <span id="hero-caption"><strong>Real 3DGS (.ply) &harr; Nuxel &harr; MuJoCo 4.1.0 at 72.1 FPS E2E (4.45 KiB 5-Obj Wire = 2,675&times; &lt; 11.62 MiB .ply; Full 7-Body NuxIR 9.09 KiB):</strong> Genuine gsplat 1.5.3 SH3 tabletop (49,112 splats, 31.06 dB test PSNR) driven live via C99 Wigner-D SH3 skinning: Nuxel catches the 8 mm marble inside the hollow mug (z=61.6 mm) while CoACD leaks to the floor (z=9.3 mm), then live serialized NuxIR edits flip Earth &rarr; Lunar Gravity (1 token, box 597.6 mm) and Icy Oil (15 friction tokens, can 444.0 mm / hammer 492.7 mm).</span>
+        <span style="color:var(--cyan);font-family:var(--mono);font-size:0.78rem;">100% Real MuJoCo 4.1.0 + gsplat SH3 &middot; Zero Fake Keyframes</span>
       </div>
     </div>
   </section>
@@ -673,7 +674,9 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
           <tr><td>World Payload (4-scene mean / Bench-Interact)</td><td class="no">40.9&ndash;784.0 KiB (123&ndash;1,526&times;)</td><td class="part">1.9&ndash;3.2 KiB (5.9&ndash;6.3&times;)</td><td class="yes">~0.5 KiB</td><td class="yes">334&ndash;526 B (1.0&times;, 0 sidecars)</td></tr>
           <tr><td>Exact Qwen3-VL BPE (100 OOD Worlds)</td><td class="no">Cannot fit VLM context</td><td class="no">895&ndash;942 BPE (2.87&ndash;2.88&times;)</td><td class="yes">~259 BPE</td><td class="yes">311&ndash;328 BPE (1.0&times;)</td></tr>
           <tr><td>Hollow CSG + Barr D + Yield + Uncertainty + SP</td><td class="no">Appearance skin only</td><td class="no">Primitive export drops 47/47 cavities</td><td class="part">Partial</td><td class="yes">Native (sign=-1, D, M, SP, JP, &mu;&plusmn;&sigma;)</td></tr>
-          <tr class="hl-row"><td>Real-Depth 24-YCB Fit &amp; 80 mm Grasp-Lift</td><td class="part">CoACD: 6.52 mm / 43.3% (147.8 KiB, 42.0 s)</td><td class="no">Not depth-reconstructed</td><td class="no">&mdash;</td><td class="yes">4.40 mm / 62.2% TwinSelect (p=9.11e-4, 1.1 KiB, 25.5 s)</td></tr>
+          <tr class="hl-row"><td>Real 3DGS (.ply) Physics Driving &amp; Law Edits</td><td class="no">Static 11.62 MiB .ply (CoACD: 844 KiB, 0/2 hollow)</td><td class="no">No splat skinning</td><td class="no">&mdash;</td><td class="yes">72.1 FPS E2E &middot; 4.45 KiB (2,675&times;) &middot; 2/2 hollow &middot; 1-tok Lunar / 15-tok Ice</td></tr>
+          <tr class="hl-row"><td>Cluttered 6-Obj Tabletop (12 Scenes, 72 YCB)</td><td class="part">CoACD: 6.63 mm / 19.4% lift (876 KiB, 120 s)</td><td class="no">Hand-authored</td><td class="no">&mdash;</td><td class="yes">4.46 mm / 69.4% lift (p=2.77e-4, 4.56 KiB, 8.31 s, 14/24 hollow)</td></tr>
+          <tr class="hl-row"><td>Real-Depth 24-YCB Fit &amp; 80 mm Grasp-Lift</td><td class="part">CoACD: 6.52 mm / 43.3% (147.8 KiB, 42.0 s)</td><td class="no">Not depth-reconstructed</td><td class="no">&mdash;</td><td class="yes">4.40 mm (10.7&times; C99) / 62.2% TwinSelect (p=9.11e-4, 1.1 KiB)</td></tr>
           <tr class="hl-row"><td>Zero-Circularity PhysAI-Bench (N=160)</td><td class="no">CoACD: 13.1% SV (85.9 KiB, 204 s) &middot; Voxel: 5.0%</td><td class="no">Static hand-authored</td><td class="no">&mdash;</td><td class="yes">89.4% SV / 64.4% SV-10mm (267 B, 259 ms, p &le; 4.57e-23)</td></tr>
           <tr><td>Hollow Contact SDF + Normal (4k pts, 1 Thread)</td><td class="no">17.2 ms (3DGS 30% cav) &middot; 0.97&ndash;3.88 s (Trimesh)</td><td class="no">No native SDF</td><td class="no">Needs decode</td><td class="yes">1.49&ndash;3.10 ms (311&ndash;1,250&times; vs Trimesh; C99 &lt;1e-16 m)</td></tr>
           <tr><td>MuJoCo 4.1.0 Throughput (CPU-Only, 0 GPU)</td><td class="part">7.76&ndash;9.48 ms (Mesh / 17-part)</td><td class="part">Depends on geoms</td><td class="no">&mdash;</td><td class="yes">4.46 ms (224/s 1T) &middot; 3,751/s (32T) &middot; 0.96 ms DR reset</td></tr>
@@ -686,8 +689,26 @@ P 0 0 -0.0650 -0.1130 0.1250 0 0 0 0.0260 0.0260 0.0260 1.00 1.00 0.16 0.40 4200
 
   <!-- SECTION 6: VERIFIED BENCHMARKS -->
   <section id="benchmarks" class="wrap">
-    <h2>Verified Benchmarks: Multi-Part Real2Nuxel, PhysAI-Bench, GeoWM, Real-VLM &amp; RL Engine</h2>
-    <p class="sec-sub">Every benchmark figure below is 100% JSON-driven, verified across <strong>137/137 Linux pytest PASS</strong> and independent read-only <strong>Astra High Sign-Offs (0 P0 / 0 P1 / 0 P2)</strong>, with all non-significant pairings and failure boundaries disclosed alongside wins (YCB Object &amp; Model Set, <code>CC-BY 4.0</code>).</p>
+    <h2>Verified Benchmarks: Real 3DGS Physics, Cluttered Scenes, Multi-Part Real2Nuxel, PhysAI-Bench &amp; Real-VLM</h2>
+    <p class="sec-sub">Every benchmark figure below is 100% JSON-driven, verified across <strong>152 Linux pytest PASS (17/17 v2.6 GPU+CPU)</strong> and independent read-only <strong>Astra High Sign-Offs (0 P0 / 0 P1 / 0 P2)</strong>, with all non-significant pairings, protocol assumptions, and failure boundaries disclosed alongside wins (YCB Object &amp; Model Set, <code>CC-BY 4.0</code>).</p>
+
+    <div class="fig-card" style="margin-bottom:24px;">
+      <img src="assets/fig39_nuxel_3dgs_physics_proof.png" alt="Real 3DGS (.ply) to Nuxel to MuJoCo 4.1.0 Interactive Physics Proof and Counterfactual Gravity/Friction Edits" />
+      <div class="fig-cap">
+        <strong>Figure 39 &mdash; Real <code>3DGS (.ply) &harr; Nuxel &harr; MuJoCo 4.1.0</code> Interactive Physics Engine (Astra High R7 0/0/0, Visual QA STRICT PASS):</strong>
+        Trained a genuine <code>gsplat 1.5.3</code> SH3 <code>.ply</code> (<code>49,112</code> splats, <code>11.62 MiB</code>, <code>141.4 s</code> train, <code>33.15 dB</code> train / <code>31.06 dB</code> 6-view held-out test PSNR). Unsupervised extraction directly from the <code>.ply</code> (zero GT mesh vertices; marble <code>0.41 mm</code> center error, zero fallback) yields <strong>4.48 mm</strong> Chamfer (<code>72.4%</code> F@5mm) in <strong>16.45 s</strong> (<strong>14.0&times; faster</strong> than CoACD <code>230.6 s</code>) using <strong>4.45 KiB</strong> 5-obj wire (<strong>2,675&times; smaller</strong> than <code>.ply</code>; full 7-body NuxIR <code>9.09 KiB</code> = <code>1,309&times;</code>) with <strong>2/2</strong> Suite-A hollow catches vs <strong>0/2</strong> for CoACD &amp; Voxel. Bound in <code>154.2 ms</code> (<code>4,429</code> shadow splats inpainted), live MuJoCo 4.1.0 + C99 Wigner-D SH3 skinning + <code>gsplat</code> runs at <strong>72.1 FPS E2E</strong> (<code>mj 0.53 + fwd 0.05 + SH3 8.71 + gsplat 4.74 ms</code>): Nuxel catches the marble inside the mug (<code>z=61.6 mm</code>) while CoACD leaks to the floor (<code>z=9.3 mm</code>), and real serialized NuxIR edits produce live <strong>Lunar Gravity</strong> (<code>1</code> token, <code>73.2 FPS</code>, box <code>597.6 mm</code>) and <strong>Icy Oil</strong> (<code>15</code> friction tokens, <code>71.9 FPS</code>, can <code>444.0 mm</code>, hammer <code>492.7 mm</code>).
+      </div>
+    </div>
+
+    <div class="fig-card" style="margin-bottom:24px;">
+      <img src="assets/fig38_nuxel_scene_showdown.png" alt="C99 OpenMP 24-YCB Speedup and 12-Scene 6-Object Cluttered Tabletop Showdown" />
+      <div class="fig-cap">
+        <strong>Figure 38 &mdash; Native C99+OpenMP Multi-Part Engine &amp; 12-Scene &times; 6-Object Cluttered Showdown (Astra High R7 0/0/0, 72 Real YCB Objects):</strong>
+        (A) Matched-budget live 24-YCB timing (<code>OMP_NUM_THREADS=1</code> incl. wire): <code>simple_13</code> <strong>13/13 bit-identical</strong> (<code>1.11e-16 m</code> SDF parity), <code>multipart_11</code> <strong>4.17&times;</strong> (1w: <code>698 ms</code>) / <strong>10.73&times;</strong> (4w: <code>271 ms</code>), <code>all_24</code> <strong>7.94&times;</strong> (<code>175 ms</code>, <code>4.40 mm</code> mean Chamfer; 5/11 per-object shifts disclosed);
+        (B&ndash;C) Whole-scene 6-object clutter (instance-guided, 6 threads, <code>scene_cache_hits=0</code>): <code>Scene_Nuxel_Fast</code> leads at <strong>4.46 mm</strong> (<code>75.4%</code> F@5mm), <strong>8.31 s</strong> (<code>14.4&times;</code> vs CoACD <code>120.0 s</code>), <strong>4.56 KiB</strong> (<strong>192&times; smaller</strong> than CoACD <code>876.0 KiB</code>), <strong>18.9 kFPS</strong> (<code>23</code> geoms vs Voxel <code>1.5 kFPS</code> / <code>3,924</code> geoms), COM drift <code>5.81 / 9.49 mm</code>;
+        (D) Full 6-object cluttered hollow catch (<code>360/360</code> 1&deg; watertight rays, <code>0</code> gaps): <strong>14/24 (58.3%)</strong> vs <strong>0/24</strong> all baselines; clutter-safe 80 mm grasp-lift (<code>N=36</code>, full-trajectory <code>&lt;35 mm</code> neighbor gate): <strong><code>Scene_Nuxel_TwinSelect</code> 25/36 (69.4%, 78.0 mm lift)</strong> beats CoACD <code>7/36</code> (McNemar <code>p=2.77e-4</code>, scene sign-flip <code>p=0.003</code>), Voxel <code>8/36</code> (<code>p=2.21e-4</code>), OBB <code>7/36</code> (<code>p=1.21e-4</code>), and open-loop <code>SurfaceThin</code> <code>12/36</code> (<code>p=0.011</code>).
+      </div>
+    </div>
 
     <div class="fig-card" style="margin-bottom:24px;">
       <img src="assets/fig36_nuxel_v25_multipart_showdown.png" alt="Adaptive Multi-Part Real2Nuxel 24-YCB Reconstruction and 90-Episode 80 mm Grasp-and-Lift Showdown" />
@@ -813,6 +834,10 @@ with nuxel.NuxelVecEnv(world, action_body_id="base_block", n_envs=32, n_workers=
     <h2>Honest Limitations &amp; Failure Boundaries</h2>
     <p class="sec-sub">Every benchmark figure in this repository is published alongside its exact failure modes, non-significant pairings, platform sensitivities, and simulator assumptions.</p>
     <div class="lim-grid">
+      <div class="lim-card">
+        <h4>Cluttered Scene &amp; 3DGS Benchmark Scope</h4>
+        <p>The 12-scene cluttered benchmark supplies instance masks alongside noisy 4-view depth (unsupervised clustering in <code>scene_fit.py</code> assumes separated objects). The 3DGS <code>.ply</code> is trained from 48 calibrated synthetic Blender Cycles views with noisy RGB-D init; <code>.ply</code> extraction uses zero GT mesh vertices with known <code>table_z=0</code> &amp; nearest-train-camera visibility rays, and assigns known YCB masses equally to Nuxel &amp; CoACD. Real smartphone/COLMAP 3DGS &amp; learned instance segmentation remain next-phase goals.</p>
+      </div>
       <div class="lim-card">
         <h4>Multi-Part Grasp-Lift &amp; Statistical Scope</h4>
         <p>In Multi-Part Suite M-B (N=90), open-loop <code>Nuxel_MultiPart_SurfaceThin</code> (50.0%) vs <code>Mesh_CoACD_SurfaceThin</code> (43.3%) is n.s. (10&ndash;4, p=0.1796); significant lift gains come from self-twin verification <code>TwinSelect</code> (62.2%, p=9.11e-4), while TwinSelect vs single-proposal GT_Oracle (53.3%) is n.s. (p=0.1153). Wide-handle vessels (pitcher 2/15, mug 6/15) remain hard for 80 mm jaws.</p>

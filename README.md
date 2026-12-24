@@ -8,10 +8,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284c7.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-38bdf8.svg)](pyproject.toml)
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
-[![Multi-Part Real2Nuxel](https://img.shields.io/badge/Multi--Part%20Real2Nuxel-4.40%20mm%20%7C%2062.2%25%20Grasp--Lift-0284c7.svg)](experiments/run_v25_multipart_showdown.py)
+[![3DGS Physics](https://img.shields.io/badge/3DGS%E2%86%94Nuxel%E2%86%94MuJoCo-72%20FPS%20%7C%204.45%20KiB%20(2675%C3%97)-0ea5e9.svg)](experiments/run_v26_3dgs_physics.py)
+[![Scene Showdown](https://img.shields.io/badge/Cluttered%20Scene-4.46%20mm%20%7C%2069.4%25%20Lift-0284c7.svg)](experiments/run_v26_scene_showdown.py)
+[![Multi-Part Real2Nuxel](https://img.shields.io/badge/Multi--Part%20Real2Nuxel-4.40%20mm%20%7C%2010.7%C3%97%20C99%20Speedup-0284c7.svg)](experiments/run_v26_c99_24ycb_speedup.py)
 [![PhysAI-Bench](https://img.shields.io/badge/PhysAI--Bench-89.4%25%20Sim--Verified%20%7C%20267%20B-0d9488.svg)](experiments/run_v24_physai_showdown.py)
 [![Bench-Interact](https://img.shields.io/badge/Bench--Interact-100%25%20Safe%20%7C%20334%20B%20%7C%200%20Sidecars-059669.svg)](experiments/run_v20_bench_interact.py)
-[![Tests & Audit](https://img.shields.io/badge/Tests-137%2F137%20Linux%20Pass%20%7C%20Astra%200%2F0%2F0-10b981.svg)](PROGRESS.md)
+[![Tests & Audit](https://img.shields.io/badge/Tests-152%20Pass%20(17%2F17%20v2.6)%20%7C%20Astra%200%2F0%2F0-10b981.svg)](PROGRESS.md)
 [![Project Page](https://img.shields.io/badge/Interactive%20Project%20Page-olicy666.github.io%2FNuxel-f472b6.svg)](https://olicy666.github.io/Nuxel/)
 [![中文文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-fbbf24.svg)](README_CN.md)
 
@@ -33,6 +35,61 @@
 
 <div align="center">
   <img src="docs/assets/fig27_nuxel_v20_scene_workbench.png" width="96%" alt="Side-by-Side Scene-Level PBR vs Pixel-Aligned Nuxel Physical Brain X-Ray" />
+</div>
+
+---
+
+## Scene-Level C99 Engine &amp; Real `3DGS ↔ Nuxel ↔ MuJoCo 4.1.0` Interactive Physics
+
+Does Nuxel scale cleanly from single objects to **cluttered multi-object tabletop scenes** and **genuine photorealistic 3D Gaussian Splatting (`.ply`) scenes**—giving static 3DGS splats real hollow-vessel physics, multi-body collisions, and live token-level counterfactual law editing?
+
+**Nuxel v2.6** adds three strictly additive modules (`nuxel/_native/nuxel_scene_fast.c`, `nuxel/multipart_fast.py`, `nuxel/scene_fit.py`, `nuxel/gs_bridge.py`) with **zero modifications** to any frozen `v2.2–v2.5` source or result file, verified on Linux x86\_64 (`17/17` v2.6 GPU+CPU pytest PASS, `152` passed / `1` macOS-gated skip full repo, `68/68` SHA-256 provenance hashes verified, **Astra High Round 7 FINAL SIGN-OFF: `0 P0 / 0 P1 / 0 P2` PASS**):
+
+### 1. Native C99 + OpenMP Fast Multi-Part Engine (`nuxel/multipart_fast.py`)
+
+Under live same-process sequential matched-budget timing (`OMP_NUM_THREADS=1`, inclusive of wire serialization across all 24 real laser-scanned YCB scans):
+- **`simple_13` Zero-Regression Parity**: **`13/13` bit-identical** to `v2.5` (`2.95 mm` Chamfer, `88.6%` F@5mm, `99.2%` F@10mm, `0/13` false splits, max C99-vs-Python SDF diff **`1.11e-16 m`**).
+- **`multipart_11` Speedup**: live `v2.5 1w` **`2,908.9 ms`** → `v2.6 C99 1w` **`698.3 ms` (`4.17×`)** → `v2.6 C99 4w` **`271.0 ms` (`10.73×`)** at `6.11 mm` mean Chamfer (`64.0%` F@5mm).
+- **`all_24` Speedup**: **`1,387.9 ms`** → **`370.5 ms` (`3.75×`, 1w)** → **`174.7 ms` (`7.94×`, 4w)** at **`4.40 mm`** mean Chamfer (`77.3%` F@5mm, `93.8%` F@10mm). *(Honest per-object trade-off: mean Chamfer improves `4.404 → 4.400 mm`, while 5/11 individual multi-part tools shift slightly higher due to the 384-pt C99 MDL / top-2 cavity acceleration.)*
+
+### 2. Cluttered 12-Scene × 6-Object Tabletop Showdown (`72` Real YCB Objects, Matched 6-Thread Budget)
+
+Reconstructing 12 cluttered 6-object tabletop scenes from noisy 4-view depth (`1.1 mm` noise, `1.2%` outliers, instance-guided masks, `scene_cache_hits=0`), tested on **full 6-object cluttered hollow marble catch** (requiring `360/360` `1°` horizontal watertight enclosure rays, `0` gaps) and **`N = 36` clutter-safe 80 mm grasp-and-lift episodes** on external CoACD ground truth (full-trajectory max neighbor displacement `< 35 mm`):
+
+| Scene Representation (`12` Scenes × `6` Obj = `72` Obj) | Whole-Scene Chamfer / F@5mm | Fit + Wire Time *(6 threads)* | Whole-Scene UTF-8 Size | 6-Obj Sim FPS *(Geoms)* | COM Settling Drift *(mean-max / max)* | Full 6-Obj Hollow Catch (`360/360`) | Clutter-Safe 80 mm Grasp-Lift (`N=36`) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `Scene_OBB` | 11.25 mm / 24.6% | **0.04 s** | **2.10 KiB** | **25.7 kFPS** *(7)* | 49.63 / 299.38 mm | 0/24 (0.0%) | 7/36 *(19.4%)* |
+| `Scene_Voxel_Closed` *(6 mm)* | 4.96 mm / 68.2% | 0.07 s | 226.35 KiB | 1.5 kFPS *(3,924)* | **4.75** / 9.87 mm | 0/24 (0.0%) | 8/36 *(22.2%)* |
+| `Scene_Mesh_CoACD` | 6.63 mm / 38.0% | 120.00 s | 875.99 KiB | 17.1 kFPS *(121)* | 14.65 / 57.04 mm | 0/24 (0.0%) | 7/36 *(19.4%)* |
+| `Scene_Nuxel_Fast` *(open-loop `SurfaceThin`)* | **4.46 mm / 75.4%** | **8.31 s** *(14.4× vs CoACD)* | **4.56 KiB** *(192× vs CoACD)* | **18.9 kFPS** *(23)* | 5.81 / **9.49 mm** | **14/24 (58.3%)** | 12/36 *(33.3%)* |
+| **`Scene_Nuxel_TwinSelect` (Ours)** | **4.46 mm / 75.4%** | **8.31 s** *(+1.92 s plan)* | **4.56 KiB** *(192× vs CoACD)* | **18.9 kFPS** *(23)* | 5.81 / **9.49 mm** | **14/24 (58.3%)** | **25/36 *(69.4% · 78.0 mm lift)*** |
+
+- **Statistically Significant Cluttered Dominance**: **`Scene_Nuxel_TwinSelect` (`25/36 = 69.4%`)** beats `Scene_Mesh_CoACD` (`21–3`, exact McNemar $p = 2.77\times 10^{-4}$, exact `2^12` scene-level sign-flip $p = 3.42\times 10^{-3}$), `Scene_Voxel_Closed` (`19–2`, McNemar $p = 2.21\times 10^{-4}$, scene sign-flip $p = 3.91\times 10^{-3}$), `Scene_OBB` (`20–2`, McNemar $p = 1.21\times 10^{-4}$, scene sign-flip $p = 1.95\times 10^{-3}$), and open-loop `Scene_Nuxel_SurfaceThin` (`18–5`, McNemar $p = 0.0106$, scene sign-flip $p = 0.0215$). All `14/14` caught hollow vessels pass `360/360` watertight enclosure (`0` open rays).
+
+<div align="center">
+  <img src="docs/assets/fig38_nuxel_scene_showdown.png" width="96%" alt="C99 OpenMP 24-YCB Speedup and 12-Scene 6-Object Cluttered Tabletop Showdown" />
+</div>
+
+### 3. Real `3DGS (.ply) ↔ Nuxel ↔ MuJoCo 4.1.0` Interactive Physics Engine (`nuxel/gs_bridge.py`)
+
+We train a genuine **`gsplat 1.5.3` SH3 3D Gaussian Splatting `.ply`** (`49,112` splats, `11.62 MiB`, `141.4 s` train time, **`33.15 dB` train / `31.06 dB` 6-view held-out test PSNR** from 42/48 calibrated synthetic Blender 5.0.1 Cycles views initialized with noisy training-view RGB-D depth), then extract physics **unsupervised directly from the `.ply`** (zero GT mesh vertices; matched 6-thread budget; floating 8 mm marble extracted unsupervised with **`0.41 mm`** center error and zero fallback), bind all `49,112` Gaussians in **`154.2 ms`** (inpainting `4,429` baked table shadow splats), and run live coupled MuJoCo `4.1.0` + C99 exact Wigner-D SH3 skinning + `gsplat` rendering under **verified equal world-frame COM impulse** (`v_com_diff = 0.0 m/s`, `omega_diff = 5.33e-15 rad/s`):
+
+| 3DGS-to-Physics Pipeline (`11.62 MiB .ply`) | Unsupervised Extract Time | Chamfer / F@5mm | 5-Obj Wire Size *(vs `.ply`)* | Suite-A Hollow Catch | Live MuJoCo + C99 SH3 + `gsplat` E2E FPS | Coupled Mug Catch (`Earth`) |
+|---|---:|---:|---:|---:|---:|---|
+| `3DGS + Voxel_Closed` *(6 mm)* | **0.66 s** | 4.90 mm / 63.3% | 371.83 KiB *(32×)* | 0/2 *(LEAKED)* | — | — |
+| `3DGS + Mesh_CoACD` | 230.59 s | 7.03 mm / 34.8% | 844.31 KiB *(14×)* | 0/2 *(LEAKED)* | 67.8 FPS *(mj 1.17 ms)* | **FAIL** *(z=9.3 mm, floor)* |
+| **`3DGS + Nuxel` (Ours)** | **16.45 s** *(14.0× vs CoACD)* | **4.48 mm / 72.4%** | **4.45 KiB *(2,675×)*** *(Full 7-body NuxIR: 9.09 KiB / 1,309×)* | **2/2 *(CAUGHT)*** | **72.1 FPS** *(mj 0.53 + fwd 0.05 + SH3 8.71 + gsplat 4.74 ms)* | **CAUGHT** *(z=61.6 mm, up_con=1)* |
+
+- **Real Serialized NuxIR Counterfactual Law Editing on Live 3DGS**: Editing **`1` gravity token** (`-9.81 → -1.62` in the serialized `9.09 KiB` NuxIR) turns the exact same `.ply` into **Lunar Gravity** (`73.2 FPS` E2E, `cracker_box` launches `597.6 mm` vs Earth `69.6 mm`, marble still caught at `z=64.4 mm`); editing **`15` friction tokens** (`0.65 → 0.04`) turns the tabletop into **Icy Oil** (`71.9 FPS` E2E, `soup_can` slides `444.0 mm` & `hammer` slides `492.7 mm` vs Earth `2.9 / 0.4 mm`).
+
+<div align="center">
+  <img src="docs/assets/nuxel_3dgs_physics_showcase.gif" width="96%" alt="Real 3DGS (.ply) Driven by Nuxel + MuJoCo 4.1.0 at 72 FPS with Live Counterfactual Gravity and Friction Edits" />
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/assets/fig39_nuxel_3dgs_physics_proof.png" width="96%" alt="Real 3DGS-Nuxel-MuJoCo Quantitative Extraction Table, Hollow Mug Catch vs CoACD Leak, and Live Counterfactual Rollouts" />
 </div>
 
 ---
@@ -352,6 +409,7 @@ We publish our real failure boundaries alongside our results:
    - In Multi-Part `Real2Nuxel` Suite M-B (`N=90`), open-loop `Nuxel_MultiPart_SurfaceThin` (`50.0%`) vs `Mesh_CoACD_SurfaceThin` (`43.3%`) is **not significant** (`10–4`, McNemar $p=0.1796$); the significant lift gain comes specifically from closed-loop **`TwinSelect`** (`62.2%` vs `43.3%`, $p=9.11\times 10^{-4}$), while `TwinSelect` vs single-proposal `GT_Oracle_Reference` (`53.3%`) is not significant ($p=0.1153$). Complex thin-rimmed/large-handle vessels (`019_pitcher_base`: `2/15`, `025_mug`: `6/15`) remain challenging for an `80 mm` parallel jaw.
    - In `Nuxel-PhysAI-Bench` Suite B (`N=160`), blind overall execution success without internal twin verification shows no significant difference between `Nuxel_Full_JointID_MPC` (`89.4%`) and equal-budget `Mesh_CoACD_JointID` (`91.9%`, $p=0.388$) or `Voxel_Closed_JointID` (`86.2%`, $p=0.302$); Nuxel's decisive advantage is in **`Sim-Verified` fidelity (`89.4%` vs `13.1%` / `5.0%`)**, high-precision `≤10 mm` placement vs CoACD (`64.4%` vs `52.5%`, $p=0.0271$), and `329×–790×` lower size/latency.
    - In zero-shot YCB `Real2GeoWM` (`N=156`), `GeoWM_JointGradID_Real2Nuxel` cuts axial error `-48.1%` and rescues `LegacyGradID` (`+12.82 pp`), but **ties** `GeoWM_PriorOnly_Real2Nuxel` on overall task success (`105/156 = 67.31%` both, `10–10`); in `GeoWM` OOD `oil_patch_slide`, `OnlineGradID` (`38.0%`) trails `KnownPhi` (`66.1%`) and `MLP_WM_KnownPhi` (`72.9%`).
+   - In `v2.6` Scene-Level & 3DGS benchmarks: the 12-scene cluttered showdown provides ground-truth instance masks (`gt_instance_masks_provided`) alongside noisy 4-view depth (`1.1 mm` noise, `1.2%` outliers), while unsupervised clustering in `nuxel/scene_fit.py` assumes spatially separated objects (physically touching clutter still requires instance segmentation). In the 3DGS `.ply` physics benchmark, multi-view training images come from 48 calibrated synthetic Blender 5.0.1 Cycles views with noisy training-view Z-buffer RGB-D initialization, `.ply` extraction uses known `table_z=0.0` + tabletop bounds + nearest-training-camera visibility rays (zero GT mesh vertices), and dynamic MuJoCo rollouts assign known per-object YCB masses (uniform `friction=0.65`) equally to both Nuxel and CoACD; real-world smartphone/COLMAP 3DGS captures and learned semantic-instance segmentation remain next-phase milestones. In the 24-YCB C99 speedup benchmark, mean Chamfer improves slightly (`4.404 → 4.400 mm`), while 5/11 individual multi-part objects show minor per-object shifts from the 384-pt C99 MDL / top-2 cavity trade-off.
    - *Dataset Attribution*: Real laser-scanned object benchmarks use the **YCB Object and Model Set** (Calli et al., `CC-BY 4.0`) and **ScanObjectNN** (Uy et al., ICCV 2019).
 
 ---
@@ -361,22 +419,25 @@ We publish our real failure boundaries alongside our results:
 ```text
 nuxel/
 ├── nuxel/                 # Core pip-installable SDK (primitives, field, canonical, tokenizer, interact, sdk, cli, playground)
-│   ├── _native/           # Zero-dependency ANSI C99 kernels (nuxel_fast.c SDF + nuxel_fit_fast.c IRLS LM fitter)
+│   ├── _native/           # Zero-dependency ANSI C99 (+ OpenMP) kernels (nuxel_fast.c, nuxel_fit_fast.c, nuxel_scene_fast.c)
 │   ├── bridges/           # Native compilers: MuJoCo MJCF (in-place session + VecEnv), URDF, GLB/OBJ/STL Mesh, Blender 5
 │   ├── embodied/          # Self-contained 7-DoF Panda-style MuJoCo arm, DLS-IK & 4-task closed-loop benchmark
 │   ├── envs/              # Differentiable manipulation environments for GeoWM & RL
 │   ├── fast_fit.py        # Native C99 Real2Nuxel_Fast fitter (~123 ms/object + open CSG cavity recovery)
+│   ├── gs_bridge.py       # Real 3DGS (.ply) ↔ Nuxel ↔ MuJoCo engine (unsupervised extraction, C99 Wigner-D SH3 skinning)
+│   ├── multipart_fast.py  # Native C99 + OpenMP fast multi-part Real2Nuxel (10.7× faster on multipart_11, 13/13 bit-exact simple_13)
 │   ├── multipart_fit.py   # Adaptive Multi-Part Real2Nuxel (bit-exact simple_13 + 2–5 part complex tool decomposition)
 │   ├── multipart_bench.py # Zero-circularity real-YCB CoACD 80 mm grasp-and-lift & TwinSelect benchmark harness
 │   ├── physai_bench.py    # Nuxel-PhysAI-Bench 6-representation showdown & 160-episode zero-circularity suite
 │   ├── real_fit.py        # Adaptive Real2Nuxel point-cloud fitter & exact multi-part zero-isosurface sampler
+│   ├── scene_fit.py       # Cluttered multi-object tabletop Real2Nuxel + exact trust-region minimax deoverlap solver
 │   ├── world_model.py     # Differentiable Geometric World Model (GeoWM)
 │   └── online_id.py       # Joint geometry-physics online gradient identification
 ├── benchmarks/nuxel_bench/# Clean Nuxel-Bench evaluation facade
 ├── docs/                  # Interactive GitHub Pages showcase (docs/index.html) & verified figures/MP4/GIF assets
-├── experiments/           # Reproducible scaling, embodied, Bench-Speed, Bench-Interact, GeoWM, PhysAI & Multi-Part runners
+├── experiments/           # Reproducible scaling, embodied, Bench-Speed, Bench-Interact, GeoWM, PhysAI, Multi-Part, Scene & 3DGS runners
 ├── scripts/               # HuggingFace release bundler & model server
-├── tests/                 # Full unit, physics, RL, GeoWM, Real2Nuxel, PhysAI & Multi-Part regression suite (137/137 Linux pass)
+├── tests/                 # Full unit, physics, RL, GeoWM, Real2Nuxel, PhysAI, Multi-Part, Scene & 3DGS suite (152 pass, 17/17 v2.6)
 └── app.py                 # One-click HuggingFace Spaces Gradio entrypoint
 ```
 

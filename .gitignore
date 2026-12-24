@@ -39,3 +39,8 @@ nuxel/_native/*.dll
 data_real/
 results_v22_geowm/checkpoints/
 results_v23_real/cache/
+results_v26_scene_3dgs/*.ply
+results_v26_scene_3dgs/multiview_rgb/
+results_v26_scene_3dgs/keyframes/
+results_v26_scene_3dgs/gt_scene_coacd_cache/
+results_v26_scene_3dgs/tmp_*/

@@ -8,10 +8,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0284c7.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-38bdf8.svg)](pyproject.toml)
 [![MuJoCo 4.1](https://img.shields.io/badge/Physics-MuJoCo%204.1-0d9488.svg)](nuxel/bridges/mujoco_bridge.py)
-[![Multi-Part Real2Nuxel](https://img.shields.io/badge/%E5%A4%9A%E9%83%A8%E4%BB%B6%20Real2Nuxel-4.40%20mm%20%7C%2062.2%25%20%E7%A8%B3%E6%8A%93%E6%8F%90%E5%8D%87-0284c7.svg)](experiments/run_v25_multipart_showdown.py)
+[![3DGS 物理引擎](https://img.shields.io/badge/3DGS%E2%86%94Nuxel%E2%86%94MuJoCo-72%20FPS%20%7C%204.45%20KiB%20(2675%C3%97)-0ea5e9.svg)](experiments/run_v26_3dgs_physics.py)
+[![杂乱场景对决](https://img.shields.io/badge/%E6%9D%82%E4%B9%B1%E5%A4%9A%E7%89%A9%E4%BD%93%E5%9C%BA%E6%99%AF-4.46%20mm%20%7C%2069.4%25%20%E7%A8%B3%E6%8A%93-0284c7.svg)](experiments/run_v26_scene_showdown.py)
+[![Multi-Part Real2Nuxel](https://img.shields.io/badge/%E5%A4%9A%E9%83%A8%E4%BB%B6%20Real2Nuxel-4.40%20mm%20%7C%2010.7%C3%97%20C99%20%E5%8A%A0%E9%80%9F-0284c7.svg)](experiments/run_v26_c99_24ycb_speedup.py)
 [![PhysAI-Bench](https://img.shields.io/badge/PhysAI--Bench-89.4%25%20%E4%BB%BF%E7%9C%9F%E5%8F%AF%E9%AA%8C%E8%AF%81%20%7C%20267%20B-0d9488.svg)](experiments/run_v24_physai_showdown.py)
 [![Bench-Interact](https://img.shields.io/badge/Bench--Interact-100%25%20%E5%AE%89%E5%85%A8%20%7C%20334%20B%20%7C%200%20%E5%A4%96%E6%8C%82-059669.svg)](experiments/run_v20_bench_interact.py)
-[![Audit](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%8E%E5%AE%A1%E8%AE%A1-137%2F137%20Linux%20%E9%80%9A%E8%BF%87%20%7C%20Astra%200%2F0%2F0-10b981.svg)](PROGRESS.md)
+[![Audit](https://img.shields.io/badge/%E6%B5%8B%E8%AF%95%E4%B8%8E%E5%AE%A1%E8%AE%A1-152%20%E9%80%9A%E8%BF%87%20(17%2F17%20v2.6)%20%7C%20Astra%200%2F0%2F0-10b981.svg)](PROGRESS.md)
 [![Project Page](https://img.shields.io/badge/%E4%BA%A4%E4%BA%92%E9%A1%B9%E7%9B%AE%E4%B8%BB%E9%A1%B5-olicy666.github.io%2FNuxel-f472b6.svg)](https://olicy666.github.io/Nuxel/)
 [![English README](https://img.shields.io/badge/Docs-English-fbbf24.svg)](README.md)
 
@@ -33,6 +35,61 @@
 
 <div align="center">
   <img src="docs/assets/fig27_nuxel_v20_scene_workbench.png" width="96%" alt="场景级写实 PBR 外观与像素级对齐的 Nuxel 物理大脑 X 光并排展示" />
+</div>
+
+---
+
+## 场景级 C99 加速引擎与真实 `3DGS ↔ Nuxel ↔ MuJoCo 4.1.0` 交互物理驱动
+
+Nuxel 能否从单物体平滑扩展到**杂乱多物体桌面场景**，并直接为**真实 3D Gaussian Splatting (`.ply`) 照片级场景**注入可碰撞、可盛放弹珠、可改写物理规律的实时交互物理大脑？
+
+**Nuxel v2.6** 以纯增量方式新增三个核心模块（`nuxel/_native/nuxel_scene_fast.c`、`nuxel/multipart_fast.py`、`nuxel/scene_fit.py`、`nuxel/gs_bridge.py`），对全部冻结的 `v2.2–v2.5` 代码与结果文件**零修改**；经 Linux x86\_64 全量核验（`17/17` v2.6 GPU+CPU pytest 全绿，全仓 `152` 通过 / `1` macOS 门控跳过，`68/68` 源码 SHA-256 逐字节吻合，**独立只读 Astra High Round 7 正式签核 `0 P0 / 0 P1 / 0 P2` PASS**）：
+
+### 1. 原生 C99 + OpenMP 多部件加速引擎（`nuxel/multipart_fast.py`）
+
+同进程串行、严格匹配线程预算（`OMP_NUM_THREADS=1`，含线协议序列化）实测全部 24 个真 YCB 激光扫描物体：
+- **`simple_13` 零退化位级一致**：**`13/13` 与 `v2.5` 逐位一致**（`2.95 mm` Chamfer，`88.6%` F@5mm，`99.2%` F@10mm，`0/13` 误拆，C99 与 Python 最大 SDF 误差仅 **`1.11e-16 m`**）。
+- **`multipart_11` 加速**：实时 `v2.5 1w` **`2,908.9 ms`** → `v2.6 C99 1w` **`698.3 ms`（`4.17×`）** → `v2.6 C99 4w` **`271.0 ms`（`10.73×`）**，平均 Chamfer `6.11 mm`（`64.0%` F@5mm）。
+- **`all_24` 加速**：**`1,387.9 ms`** → **`370.5 ms`（`3.75×`, 1w）** → **`174.7 ms`（`7.94×`, 4w）**，平均 Chamfer **`4.40 mm`**（`77.3%` F@5mm，`93.8%` F@10mm）。*（诚实披露：均值略有改善 `4.404 → 4.400 mm`，但受 384 点 C99 MDL / top-2 空腔加速权衡影响，有 5/11 个单物体误差略有微升。）*
+
+### 2. 12 场景 × 6 物体杂乱桌面全景对决（`72` 真 YCB 物体 · 匹配 6 线程预算）
+
+基于带噪 4 视角深度（`1.1 mm` 噪声、`1.2%` 离群点、实例掩码引导、`scene_cache_hits=0`）重建 12 个 6 物体杂乱场景，评测**完整 6 物体杂乱场景空心接球**（严苛 `360/360` `1°` 水平密闭射线检验、`0` 缺口）与外部 CoACD 真值下的 **`N = 36` 杂乱邻物安全 80 mm 稳抓提升**（全程轨迹任意邻物最大位移 `< 35 mm`）：
+
+| 场景级 3D 表征（`12` 场景 × `6` 物体 = `72` 物体） | 整场 Chamfer / F@5mm | 整场拟合 + 线协议耗时 *(6 线程)* | 整场 UTF-8 体积 | 6 物体仿真 FPS *(碰撞体)* | 统一质心沉降漂移 *(均最值 / 全局最值)* | 完整 6 物体空心接球 (`360/360`) | 杂乱安全 80 mm 稳抓提升 (`N=36`) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `Scene_OBB` | 11.25 mm / 24.6% | **0.04 s** | **2.10 KiB** | **25.7 kFPS** *(7)* | 49.63 / 299.38 mm | 0/24 (0.0%) | 7/36 *(19.4%)* |
+| `Scene_Voxel_Closed` *(6 mm)* | 4.96 mm / 68.2% | 0.07 s | 226.35 KiB | 1.5 kFPS *(3,924)* | **4.75** / 9.87 mm | 0/24 (0.0%) | 8/36 *(22.2%)* |
+| `Scene_Mesh_CoACD` | 6.63 mm / 38.0% | 120.00 s | 875.99 KiB | 17.1 kFPS *(121)* | 14.65 / 57.04 mm | 0/24 (0.0%) | 7/36 *(19.4%)* |
+| `Scene_Nuxel_Fast` *(开环 `SurfaceThin`)* | **4.46 mm / 75.4%** | **8.31 s** *（比 CoACD 快 `14.4×`）* | **4.56 KiB** *（比 CoACD 小 `192×`）* | **18.9 kFPS** *(23)* | 5.81 / **9.49 mm** | **14/24 (58.3%)** | 12/36 *(33.3%)* |
+| **`Scene_Nuxel_TwinSelect`（Ours）** | **4.46 mm / 75.4%** | **8.31 s** *(+1.92 s 规划)* | **4.56 KiB** *（比 CoACD 小 `192×`）* | **18.9 kFPS** *(23)* | 5.81 / **9.49 mm** | **14/24 (58.3%)** | **25/36 *(69.4% · 均值抬升 78.0 mm)*** |
+
+- **显著超越全部基线**：**`Scene_Nuxel_TwinSelect`（`25/36 = 69.4%`）** 在回合级 McNemar 与场景级精确 `2^12` 符号翻转检验上均显著击败 `Scene_Mesh_CoACD`（`21–3`, $p=2.77\times 10^{-4}$ / 场景级 $p=3.42\times 10^{-3}$）、`Scene_Voxel_Closed`（`19–2`, $p=2.21\times 10^{-4}$ / $p=3.91\times 10^{-3}$）、`Scene_OBB`（`20–2`, $p=1.21\times 10^{-4}$ / $p=1.95\times 10^{-3}$）及开环 `Scene_Nuxel_SurfaceThin`（`18–5`, $p=0.0106$ / $p=0.0215$）；全部 `14/14` 成功接球空心容器均通过 `360/360` 射线零缺口验证。
+
+<div align="center">
+  <img src="docs/assets/fig38_nuxel_scene_showdown.png" width="96%" alt="C99 OpenMP 24-YCB 加速与 12 场景 6 物体杂乱桌面全景对决" />
+</div>
+
+### 3. 真实 `3DGS (.ply) ↔ Nuxel ↔ MuJoCo 4.1.0` 实时交互物理引擎（`nuxel/gs_bridge.py`）
+
+从 48 视角标定合成 Blender 5.0.1 Cycles 桌面场景（42 训练 / 6 留出视角，噪声训练视角 Z-buffer RGB-D 初始化）训练真实 **`gsplat 1.5.3` SH3 3DGS `.ply`**（`49,112` 个高斯球，`11.62 MiB`，训练 `141.4 s`，**训练 PSNR `33.15 dB` / 6 留出视角测试 PSNR `31.06 dB`**），随后**无监督直接从 `.ply` 提取物理大脑**（零 GT 网格顶点、匹配 6 线程预算；空中 8 mm 弹珠 100% 无监督提取，中心误差仅 **`0.41 mm`**、零回退），在 **`154.2 ms`** 内完成全部 `49,112` 个高斯球绑定与 `4,429` 个桌面烘焙阴影球修复，并在**经验证严格相等的世界系质心冲量**（`v_com_diff = 0.0 m/s`, `omega_diff = 5.33e-15 rad/s`）下实时驱动 MuJoCo `4.1.0` + 原生 C99 精确 Wigner-D SH3 旋转蒙皮 + `gsplat` 渲染：
+
+| 3DGS 物理驱动方案（`11.62 MiB .ply`） | 无监督提取耗时 | Chamfer / F@5mm | 5 物体线协议体积 *(较 `.ply`)* | Suite-A 空心接球 | MuJoCo + C99 SH3 + `gsplat` 端到端 FPS | 实时耦合接球 (`Earth`) |
+|---|---:|---:|---:|---:|---:|---|
+| `3DGS + Voxel_Closed` *(6 mm)* | **0.66 s** | 4.90 mm / 63.3% | 371.83 KiB *(32×)* | 0/2 *(穿底漏出)* | — | — |
+| `3DGS + Mesh_CoACD` | 230.59 s | 7.03 mm / 34.8% | 844.31 KiB *(14×)* | 0/2 *(穿底漏出)* | 67.8 FPS *(mj 1.17 ms)* | **失败** *(z=9.3 mm 落桌)* |
+| **`3DGS + Nuxel`（Ours）** | **16.45 s** *（比 CoACD 快 `14.0×`）* | **4.48 mm / 72.4%** | **4.45 KiB *(2,675×)*** *（完整 7 物体 NuxIR: 9.09 KiB / 1,309×）* | **2/2 *(稳稳接住)*** | **72.1 FPS** *(mj 0.53 + fwd 0.05 + SH3 8.71 + gsplat 4.74 ms)* | **稳稳接住** *(z=61.6 mm, up_con=1)* |
+
+- **在真实 3DGS 上直接做序列化 NuxIR 反事实物理律编辑**：仅修改 `9.09 KiB` 序列化 NuxIR 中的 **`1` 个重力 Token**（`-9.81 → -1.62`）即可将同一份 `.ply` 切换至**月球低重力**（`73.2 FPS` E2E，饼干盒腾空飞移 `597.6 mm` vs 地球 `69.6 mm`，弹珠仍被稳接在 `z=64.4 mm`）；修改 **`15` 个摩擦系数 Token**（`0.65 → 0.04`）即可切换为**冰面油渍桌面**（`71.9 FPS` E2E，汤罐滑出 `444.0 mm`、锤子滑出 `492.7 mm` vs 地球 `2.9 / 0.4 mm`）。
+
+<div align="center">
+  <img src="docs/assets/nuxel_3dgs_physics_showcase.gif" width="96%" alt="真实 3DGS (.ply) 由 Nuxel + MuJoCo 4.1.0 以 72 FPS 实时驱动及反事实重力/摩擦编辑实景" />
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/assets/fig39_nuxel_3dgs_physics_proof.png" width="96%" alt="真实 3DGS-Nuxel-MuJoCo 提取指标、空心杯接球对比 CoACD 穿底与反事实推演证据图" />
 </div>
 
 ---
@@ -335,4 +392,5 @@ nuxel playground --port 7860   # 启动 Gradio 交互工作台
    - 多部件 `Real2Nuxel` Suite M-B（`N=90`）中，开环 `Nuxel_MultiPart_SurfaceThin`（`50.0%`）相对 `Mesh_CoACD_SurfaceThin`（`43.3%`）差异**未达统计显著**（`10–4`, $p=0.1796$），统计显著优势来源于闭环自孪生筛选 **`TwinSelect`**（`62.2%` vs `43.3%`, $p=9.11\times 10^{-4}$）；同时 `TwinSelect` 相对无闭环校验的单候选 `GT_Oracle_Reference`（`53.3%`）亦未达显著（$p=0.1153$），大宽柄/薄口容器（`019_pitcher_base`: `2/15`、`025_mug`: `6/15`）在 `80 mm` 夹爪行程下仍具挑战。
    - `Nuxel-PhysAI-Bench` Suite B（`N=160`）中，若刻意忽略内部物理仿真验证，仅看盲执行总成功率，`Nuxel_Full_JointID_MPC`（`89.4%`）与等预算 `Mesh_CoACD_JointID`（`91.9%`, $p=0.388$）或 `Voxel_Closed_JointID`（`86.2%`, $p=0.302$）无显著差异；Nuxel 的核心优势体现在 **`Sim-Verified` 端到端可用性（`89.4%` vs `13.1%` / `5.0%`）**、高精度 `≤10 mm` 盲执行（对比 CoACD `64.4%` vs `52.5%`, $p=0.0271$）及 `329×–790×` 体积/耗时优势。
    - 零样本 YCB `Real2GeoWM`（`N=156`）中，`GeoWM_JointGradID_Real2Nuxel` 将轴向误差削减 `-48.1%` 并显著修复 `LegacyGradID`（`+12.82 pp`），但总成功率与 `GeoWM_PriorOnly_Real2Nuxel` 持平（均 `105/156 = 67.31%`，`10–10`）；`GeoWM` 域外 `oil_patch_slide` 上 `OnlineGradID`（`38.0%`）落后于 `KnownPhi`（`66.1%`）与 `MLP_WM_KnownPhi`（`72.9%`）。
+   - `v2.6` 杂乱场景与 3DGS 基准诚实边界：12 场景杂乱桌面基准使用带噪 4 视角深度与真值实例掩码引导（`gt_instance_masks_provided`），`nuxel/scene_fit.py` 中的无监督聚类仅适用于空间分离物体（物理紧贴场景仍需实例分割）；3DGS `.ply` 物理基准采用 48 视角标定合成 Blender 5.0.1 Cycles 渲染与带噪训练视角 Z-buffer RGB-D 初始化，`.ply` 物理提取零 GT 网格顶点但使用已知桌面 `table_z=0.0`、桌面范围与最近训练相机可见射线，动态仿真对 Nuxel 与 CoACD 均等赋予已知 YCB 物体质量（统一摩擦 `0.65`），真实手机/COLMAP 拍摄 3DGS 与端到端实例分割属后续方向；24-YCB C99 加速基准总均值略优（`4.404 → 4.400 mm`），但有 5/11 个多部件单物体误差有轻微权衡浮动。
    - *数据集归属声明*：真实物体扫描评测使用 **YCB Object and Model Set**（Calli et al., `CC-BY 4.0`）与 **ScanObjectNN**（Uy et al., ICCV 2019）。
